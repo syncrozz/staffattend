@@ -114,7 +114,7 @@
     },
     "Event": {
       "title": "Event",
-      "description": "Institution event and attendance context",
+      "description": "Institution session/event instance with DRAFT/OPEN/CLOSED/ARCHIVED lifecycle and optional department audience",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -125,14 +125,21 @@
         "startTime": { "type": "string", "minLength": 4, "maxLength": 10 },
         "endTime": { "type": "string", "minLength": 4, "maxLength": 10 },
         "location": { "type": "string", "minLength": 1, "maxLength": 150 },
-        "status": { "type": "string", "enum": ["OPEN", "CLOSED", "ARCHIVED"] },
+        "status": { "type": "string", "enum": ["DRAFT", "OPEN", "CLOSED", "ARCHIVED"] },
+        "targetDepartments": { "type": "array", "description": "Optional target department allowlist; null targets all active institution staff" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "openedAt": { "type": "string", "format": "date-time" },
+        "openedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "closedAt": { "type": "string", "format": "date-time" },
+        "closedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "audienceSnapshotCount": { "type": "number" },
         "description": { "type": "string", "maxLength": 1000 },
         "targetCount": { "type": "number" },
         "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "institutionId", "name", "category", "date", "startTime", "endTime", "location", "status", "createdByUid", "createdAt", "updatedAt"]
+      "required": ["id", "institutionId", "name", "status", "createdByUid", "createdAt", "updatedAt"]
     },
     "AttendanceRecord": {
       "title": "Attendance Record",
@@ -201,7 +208,7 @@
     },
     "/institutions/{institutionId}/events/{eventId}": {
       "schema": "Event",
-      "description": "Institution events and OPEN/CLOSED/ARCHIVED context"
+      "description": "Institution events/sessions and DRAFT/OPEN/CLOSED/ARCHIVED context"
     },
     "/institutions/{institutionId}/attendanceRecords/{recordId}": {
       "schema": "AttendanceRecord",
