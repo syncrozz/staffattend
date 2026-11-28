@@ -37,7 +37,6 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
   });
   const [memberForm, setMemberForm] = useState({
     institutionId: activeInstitutionId || '',
-    uid: '',
     email: '',
     displayName: '',
     role: 'INSTITUTION_ADMIN' as InstitutionRole
@@ -82,12 +81,14 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     }
     setBusy(true);
     try {
-      await assignInstitutionMember({
+      const result = await assignInstitutionMember({
         ...memberForm,
         institutionId: targetInstId
       });
-      setStatusMsg(`Keahlian ${memberForm.email} (${memberForm.role}) berjaya didaftarkan pada ${targetInstId}.`);
-      setMemberForm((prev) => ({ ...prev, uid: '', email: '', displayName: '' }));
+      setStatusMsg(result.status === 'ACTIVE'
+        ? `${result.email} kini ahli aktif (${result.role}) di ${targetInstId}.`
+        : `Jemputan untuk ${result.email} disimpan di ${targetInstId}. Minta penerima log masuk dengan Google untuk mengaktifkan akses.`);
+      setMemberForm((prev) => ({ ...prev, email: '', displayName: '' }));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mendaftar ahli institusi.');
     } finally {
@@ -199,14 +200,14 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-400 mb-1">Firebase UID Pengguna *</label>
+              <label className="block text-slate-400 mb-1">Emel Google Penerima *</label>
               <input
-                type="text"
+                type="email"
                 required
-                placeholder="UID daripada skrin Pending Access"
-                value={memberForm.uid}
-                onChange={(e) => setMemberForm({ ...memberForm, uid: e.target.value })}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono"
+                placeholder="nama@mara.gov.my"
+                value={memberForm.email}
+                onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
               />
             </div>
             <div>
@@ -222,36 +223,27 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
               </select>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div>
             <div>
-              <label className="block text-slate-400 mb-1">Emel Google *</label>
-              <input
-                type="email"
-                required
-                placeholder="admin@institusi.edu.my"
-                value={memberForm.email}
-                onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-400 mb-1">Nama Paparan *</label>
+              <label className="block text-slate-400 mb-1">Nama Paparan (Pilihan)</label>
               <input
                 type="text"
-                required
-                placeholder="Nama Pentadbir"
+                placeholder="Nama penerima"
                 value={memberForm.displayName}
                 onChange={(e) => setMemberForm({ ...memberForm, displayName: e.target.value })}
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
               />
             </div>
           </div>
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            UID dipadankan secara automatik. Jika penerima belum pernah log masuk, jemputan akan menunggu sehingga mereka menggunakan akaun Google tersebut.
+          </p>
           <button
             type="submit"
             disabled={busy}
             className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl cursor-pointer"
           >
-            Simpan Keahlian Institusi
+            Jemput / Tetapkan Peranan
           </button>
         </form>
       </div>

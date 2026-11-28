@@ -69,6 +69,14 @@ export interface InstitutionMember {
   updatedAt: string;
 }
 
+export interface InstitutionInvitation {
+  id: string;
+  email: string;
+  displayName: string;
+  role: InstitutionRole;
+  createdAt: string | null;
+}
+
 export interface ScannerDevice {
   id: string;
   institutionId: string;

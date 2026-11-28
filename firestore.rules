@@ -260,6 +260,11 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Pending role grants are managed exclusively by trusted callable functions.
+    match /institutionInvitations/{invitationId} {
+      allow read, write: if false;
+    }
+
     // =========================================================================
     // USER PROFILES & MEMBERSHIP INDEX
     // =========================================================================
@@ -292,6 +297,7 @@ service cloud.firestore {
         allow create: if isValidId(uid)
           && isValidId(institutionId)
           && (isPlatformOwner() || isInstitutionAdmin(institutionId))
+          && uid == request.auth.uid
           && isValidUserMembership(incoming(), uid, institutionId)
           && incoming().updatedAt == request.time;
 
@@ -373,7 +379,9 @@ service cloud.firestore {
         allow create: if isValidId(institutionId)
           && isValidId(memberUid)
           && (isPlatformOwner() || isInstitutionAdmin(institutionId))
+          && memberUid == request.auth.uid
           && isValidInstitutionMember(incoming(), institutionId, memberUid)
+          && incoming().email == request.auth.token.email.lower()
           && incoming().assignedByUid == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;

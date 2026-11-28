@@ -1,18 +1,9 @@
-import React, { useState } from 'react';
-import { Clock, Copy, Check, LogOut, ShieldAlert } from 'lucide-react';
+import React from 'react';
+import { Clock, LogOut, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 export const PendingAccessView: React.FC = () => {
-  const { user, signOutUser } = useAuth();
-  const [copied, setCopied] = useState(false);
-
-  const handleCopyUid = () => {
-    if (!user?.uid) return;
-    navigator.clipboard?.writeText(user.uid).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
+  const { user, signOutUser, invitationClaimError } = useAuth();
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
@@ -22,7 +13,7 @@ export const PendingAccessView: React.FC = () => {
             <Clock className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white">Menunggu Penugasan Institusi</h2>
+            <h2 className="text-lg font-bold text-white">Menunggu Jemputan Institusi</h2>
             <p className="text-xs text-slate-400">Log masuk Google berjaya, namun akaun anda belum didaftarkan ke mana-mana institusi.</p>
           </div>
         </div>
@@ -32,29 +23,20 @@ export const PendingAccessView: React.FC = () => {
             <span className="text-slate-400">Emel Google Disahkan:</span>
             <span className="text-white font-semibold">{user?.email}</span>
           </div>
-          <div className="flex justify-between items-center gap-2">
-            <span className="text-slate-400">Firebase UID Anda:</span>
-            <div className="flex items-center space-x-1.5">
-              <code className="text-indigo-300 font-mono bg-indigo-950/60 border border-indigo-500/30 px-2 py-0.5 rounded">
-                {user?.uid}
-              </code>
-              <button
-                onClick={handleCopyUid}
-                className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 cursor-pointer"
-                title="Salin UID"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-slate-800/60 border border-slate-700/60 text-xs text-slate-300 flex items-start space-x-2">
           <ShieldAlert className="w-4 h-4 text-indigo-400 flex-shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            Log masuk Google tidak memberikan akses pentadbir secara automatik. Sila serahkan <strong>Emel</strong> dan <strong>Firebase UID</strong> di atas kepada Pentadbir Institusi atau Platform Owner untuk penugasan peranan.
+            Log masuk tidak memberikan peranan secara automatik. Berikan emel Google di atas kepada admin institusi supaya mereka boleh menjemput anda. Selepas jemputan dibuat, akses akan dipautkan kepada akaun ini secara automatik—UID tidak perlu disalin.
           </p>
         </div>
+
+        {invitationClaimError && (
+          <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-200">
+            {invitationClaimError}
+          </p>
+        )}
 
         <button
           onClick={signOutUser}

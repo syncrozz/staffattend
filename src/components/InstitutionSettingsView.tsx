@@ -3,7 +3,7 @@ import { Settings, Users, TabletSmartphone, UserPlus, Trash2, CheckCircle2, Ban 
 import { useAuth } from '../contexts/AuthContext';
 import { useInstitution } from '../contexts/InstitutionContext';
 import { attendanceEngine } from '../services/attendanceEngine';
-import { InstitutionMember, InstitutionRole, ScannerDevice } from '../types';
+import { InstitutionInvitation, InstitutionMember, InstitutionRole, ScannerDevice } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
 
 export const InstitutionSettingsView: React.FC = () => {
@@ -14,11 +14,14 @@ export const InstitutionSettingsView: React.FC = () => {
     activeSettings,
     isInstitutionAdmin,
     assignInstitutionMember,
+    listInstitutionInvitations,
+    cancelInstitutionInvitation,
     revokeInstitutionMember,
     updateInstitutionSettings
   } = useInstitution();
 
   const [members, setMembers] = useState<InstitutionMember[]>([]);
+  const [invitations, setInvitations] = useState<InstitutionInvitation[]>([]);
   const [devices, setDevices] = useState<ScannerDevice[]>([]);
 
   const [settingsForm, setSettingsForm] = useState({
@@ -30,7 +33,6 @@ export const InstitutionSettingsView: React.FC = () => {
   });
 
   const [memberForm, setMemberForm] = useState({
-    uid: '',
     email: '',
     displayName: '',
     role: 'OPERATOR' as InstitutionRole
@@ -38,6 +40,8 @@ export const InstitutionSettingsView: React.FC = () => {
 
   const [deviceLabel, setDeviceLabel] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [memberError, setMemberError] = useState<string | null>(null);
+  const [memberBusy, setMemberBusy] = useState(false);
 
   useEffect(() => {
     if (activeSettings) {
@@ -54,17 +58,30 @@ export const InstitutionSettingsView: React.FC = () => {
   useEffect(() => {
     if (!activeInstitutionId || (!isInstitutionAdmin && !isPlatformOwner)) {
       setMembers([]);
+      setInvitations([]);
       setDevices([]);
       return;
     }
 
     const unsubMembers = attendanceEngine.subscribeMembers(activeInstitutionId, setMembers);
     const unsubDevices = attendanceEngine.subscribeScannerDevices(activeInstitutionId, setDevices);
+    let isCurrentInstitution = true;
+    setInvitations([]);
+    listInstitutionInvitations(activeInstitutionId)
+      .then((nextInvitations) => {
+        if (isCurrentInstitution) setInvitations(nextInvitations);
+      })
+      .catch((error) => {
+        if (isCurrentInstitution) {
+          setMemberError(error instanceof Error ? error.message : 'Gagal memuatkan jemputan.');
+        }
+      });
     return () => {
+      isCurrentInstitution = false;
       unsubMembers();
       unsubDevices();
     };
-  }, [activeInstitutionId, isInstitutionAdmin, isPlatformOwner]);
+  }, [activeInstitutionId, isInstitutionAdmin, isPlatformOwner, listInstitutionInvitations]);
 
   if (!activeInstitutionId || !activeInstitution) {
     return (
@@ -90,12 +107,36 @@ export const InstitutionSettingsView: React.FC = () => {
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    await assignInstitutionMember({
-      institutionId: activeInstitutionId,
-      ...memberForm
-    });
-    setMemberForm({ uid: '', email: '', displayName: '', role: 'OPERATOR' });
-    setNotice('Ahli institusi berjaya dikemaskini.');
+    setMemberBusy(true);
+    setMemberError(null);
+    try {
+      const result = await assignInstitutionMember({
+        institutionId: activeInstitutionId,
+        ...memberForm
+      });
+      setMemberForm({ email: '', displayName: '', role: 'OPERATOR' });
+      if (result.status === 'ACTIVE') {
+        setNotice(`${result.email} kini ahli aktif dengan peranan ${result.role}.`);
+      } else {
+        setNotice(`Jemputan untuk ${result.email} disimpan. Minta penerima log masuk dengan Google untuk mengaktifkan akses.`);
+        await listInstitutionInvitations(activeInstitutionId).then(setInvitations);
+      }
+    } catch (error) {
+      setMemberError(error instanceof Error ? error.message : 'Jemputan ahli tidak dapat diproses.');
+    } finally {
+      setMemberBusy(false);
+    }
+  };
+
+  const handleCancelInvitation = async (invitationId: string) => {
+    setMemberError(null);
+    try {
+      await cancelInstitutionInvitation(activeInstitutionId, invitationId);
+      setInvitations((current) => current.filter((invitation) => invitation.id !== invitationId));
+      setNotice('Jemputan berjaya dibatalkan.');
+    } catch (error) {
+      setMemberError(error instanceof Error ? error.message : 'Jemputan tidak dapat dibatalkan.');
+    }
   };
 
   const handleRegisterDevice = async (e: React.FormEvent) => {
@@ -123,6 +164,11 @@ export const InstitutionSettingsView: React.FC = () => {
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{notice}</span>
         </div>
+      )}
+      {memberError && (
+        <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-xs text-rose-200">
+          {memberError}
+        </p>
       )}
 
       {/* Institution Settings */}
@@ -204,13 +250,15 @@ export const InstitutionSettingsView: React.FC = () => {
 
           <form onSubmit={handleAddMember} className="space-y-2.5 p-3 bg-slate-800/50 rounded-xl border border-slate-700/60">
             <div className="grid grid-cols-2 gap-2">
+              <label className="sr-only" htmlFor="institution-member-email">Emel Google *</label>
               <input
-                type="text"
+                id="institution-member-email"
+                type="email"
                 required
-                placeholder="Firebase UID *"
-                value={memberForm.uid}
-                onChange={(e) => setMemberForm({ ...memberForm, uid: e.target.value })}
-                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono"
+                placeholder="Emel Google *"
+                value={memberForm.email}
+                onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
+                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"
               />
               <select
                 value={memberForm.role}
@@ -222,32 +270,50 @@ export const InstitutionSettingsView: React.FC = () => {
                 <option value="VIEWER">VIEWER</option>
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="email"
-                required
-                placeholder="Emel Google *"
-                value={memberForm.email}
-                onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
-                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"
-              />
+            <div>
               <input
                 type="text"
-                required
-                placeholder="Nama *"
+                placeholder="Nama paparan (pilihan)"
                 value={memberForm.displayName}
                 onChange={(e) => setMemberForm({ ...memberForm, displayName: e.target.value })}
-                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"
               />
             </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              UID dipadankan secara automatik. Jika akaun belum pernah log masuk, jemputan menunggu sehingga pemilik emel log masuk dengan Google.
+            </p>
             <button
               type="submit"
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-1.5 rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer"
+              disabled={memberBusy}
+              className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-1.5 rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Tambah / Kemaskini Ahli</span>
+              <span>{memberBusy ? 'Memproses...' : 'Jemput / Tetapkan Peranan'}</span>
             </button>
           </form>
+
+          {invitations.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="font-bold text-amber-200">Jemputan Menunggu ({invitations.length})</h4>
+              {invitations.map((invitation) => (
+                <div key={invitation.id} className="p-2.5 rounded-xl bg-amber-950/20 border border-amber-500/20 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-white truncate">{invitation.displayName}</div>
+                    <div className="text-[10px] text-slate-400 truncate">{invitation.email}</div>
+                    <div className="text-[10px] font-mono text-amber-200">{invitation.role}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCancelInvitation(invitation.id)}
+                    className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
+                    title="Batalkan jemputan"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {members.map((m) => (

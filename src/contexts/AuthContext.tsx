@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   doc,
@@ -10,6 +11,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import {
+  app,
   auth,
   authInitError,
   db,
@@ -21,6 +23,8 @@ import {
 } from '../services/firebase';
 import { PlatformOwner, UserMembershipSummary } from '../types';
 
+const functions = getFunctions(app, 'asia-southeast1');
+
 export const APPROVED_PLATFORM_OWNER_EMAILS = new Set([
   'khaikerr@gmail.com',
   'festivalseni.kpmbp@gmail.com'
@@ -31,6 +35,7 @@ interface AuthContextValue {
   authReady: boolean;
   isSigningIn: boolean;
   authError: string | null;
+  invitationClaimError: string | null;
   platformOwner: PlatformOwner | null;
   isPlatformOwner: boolean;
   memberships: UserMembershipSummary[];
@@ -46,6 +51,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authReady, setAuthReady] = useState<boolean>(!auth);
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [invitationClaimError, setInvitationClaimError] = useState<string | null>(null);
   const [platformOwner, setPlatformOwner] = useState<PlatformOwner | null>(null);
   const [memberships, setMemberships] = useState<UserMembershipSummary[]>([]);
   const [membershipsLoaded, setMembershipsLoaded] = useState<boolean>(!auth);
@@ -74,6 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         setPlatformOwner(null);
         setMemberships([]);
+        setInvitationClaimError(null);
         setMembershipsLoaded(true);
         setAuthReady(true);
         return;
@@ -93,6 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setUser(firebaseUser);
       setAuthError(null);
+      setInvitationClaimError(null);
       setMembershipsLoaded(false);
 
       const normalizedEmail = firebaseUser.email.toLowerCase();
@@ -117,6 +125,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
       } catch (err) {
         console.warn('User profile sync warning:', err);
+      }
+
+      // Claim invitations only after Firebase confirms this verified Google identity.
+      try {
+        const claimInvitations = httpsCallable<unknown, { claimedCount: number }>(
+          functions,
+          'claimInstitutionInvitations'
+        );
+        await claimInvitations({});
+      } catch (err) {
+        console.warn('Institution invitation claim notice:', err);
+        setInvitationClaimError('Jemputan belum dapat disahkan. Muat semula halaman untuk mencuba semula.');
       }
 
       // Dual Platform Owner verified UID bootstrap + Firestore-enforced resolution
@@ -258,6 +278,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authReady,
         isSigningIn,
         authError,
+        invitationClaimError,
         platformOwner,
         isPlatformOwner,
         memberships,

@@ -4,6 +4,11 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { selectEligibleAudienceMembers } from './sessionAudience.js';
+import {
+  findClaimableInvitations,
+  invitationDocumentId,
+  normalizeInvitationEmail
+} from './memberInvitations.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -220,4 +225,305 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   });
 
   return { eventId, status };
+});
+
+async function requireInstitutionMemberAdmin(uid, institutionId) {
+  if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
+    throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
+  }
+
+  const [institutionSnapshot, memberSnapshot, ownerSnapshot, userRecord] = await Promise.all([
+    db.doc(`institutions/${institutionId}`).get(),
+    db.doc(`institutions/${institutionId}/members/${uid}`).get(),
+    db.doc(`platformOwners/${uid}`).get(),
+    auth.getUser(uid)
+  ]);
+
+  const member = memberSnapshot.data();
+  const owner = ownerSnapshot.data();
+  const isInstitutionAdmin = memberSnapshot.exists &&
+    member?.uid === uid &&
+    member?.status === 'ACTIVE' &&
+    member?.role === 'INSTITUTION_ADMIN';
+  const isPlatformOwner = ownerSnapshot.exists &&
+    owner?.uid === uid &&
+    owner?.status === 'ACTIVE' &&
+    owner?.role === 'PLATFORM_OWNER';
+
+  if (
+    userRecord.disabled ||
+    !institutionSnapshot.exists ||
+    institutionSnapshot.data()?.status !== 'ACTIVE' ||
+    (!isInstitutionAdmin && !isPlatformOwner)
+  ) {
+    throw new HttpsError('permission-denied', 'Akses pengurusan ahli institusi tidak dibenarkan.');
+  }
+
+  return institutionSnapshot;
+}
+
+function normalizeInvitationRole(value) {
+  if (!['INSTITUTION_ADMIN', 'OPERATOR', 'VIEWER'].includes(value)) {
+    throw new HttpsError('invalid-argument', 'Peranan ahli tidak sah.');
+  }
+  return value;
+}
+
+function invitationError(error) {
+  if (error instanceof HttpsError) return error;
+  if (error instanceof Error && error.message.startsWith('Emel')) {
+    return new HttpsError('invalid-argument', error.message);
+  }
+  return new HttpsError('internal', 'Jemputan ahli tidak dapat diproses. Sila cuba lagi.');
+}
+
+async function assertNoOtherActiveMemberForEmail(institutionId, email, uid) {
+  const duplicateSnapshot = await db.collection(`institutions/${institutionId}/members`)
+    .where('email', '==', email)
+    .get();
+  if (duplicateSnapshot.docs.some((document) => document.id !== uid && document.data().status === 'ACTIVE')) {
+    throw new HttpsError(
+      'already-exists',
+      'Emel ini terikat kepada ahli aktif dengan UID lain. Tarik balik keahlian lama dahulu.'
+    );
+  }
+}
+
+async function writeInstitutionMembership({
+  institutionId,
+  institution,
+  uid,
+  email,
+  displayName,
+  role,
+  assignedByUid,
+  invitationRef = null,
+  requirePendingInvitation = false
+}) {
+  const memberRef = db.doc(`institutions/${institutionId}/members/${uid}`);
+  const membershipRef = db.doc(`users/${uid}/memberships/${institutionId}`);
+
+  await db.runTransaction(async (transaction) => {
+    const reads = await Promise.all([
+      transaction.get(memberRef),
+      transaction.get(membershipRef),
+      transaction.get(db.doc(`institutions/${institutionId}`)),
+      ...(invitationRef ? [transaction.get(invitationRef)] : [])
+    ]);
+    const [memberSnapshot, membershipSnapshot, institutionSnapshot, invitationSnapshot] = reads;
+    if (!institutionSnapshot.exists || institutionSnapshot.data()?.status !== 'ACTIVE') {
+      throw new HttpsError('failed-precondition', 'Institusi tidak aktif.');
+    }
+    if (
+      invitationRef &&
+      ((invitationSnapshot.exists &&
+        (invitationSnapshot.data()?.institutionId !== institutionId ||
+          invitationSnapshot.data()?.email !== email)) ||
+        (requirePendingInvitation &&
+          (!invitationSnapshot.exists || invitationSnapshot.data()?.status !== 'PENDING')))
+    ) {
+      throw new HttpsError('failed-precondition', 'Jemputan ini tidak lagi aktif.');
+    }
+
+    const currentMember = memberSnapshot.data();
+    if (memberSnapshot.exists && currentMember?.email?.toLowerCase() !== email) {
+      throw new HttpsError('already-exists', 'UID ini telah dipautkan kepada emel lain dalam institusi.');
+    }
+    const now = FieldValue.serverTimestamp();
+    transaction.set(memberRef, {
+      uid,
+      institutionId,
+      email,
+      displayName,
+      role,
+      status: 'ACTIVE',
+      assignedByUid,
+      ...(!memberSnapshot.exists ? { createdAt: now } : {}),
+      updatedAt: now
+    });
+    transaction.set(membershipRef, {
+      uid,
+      institutionId,
+      institutionName: institutionSnapshot.data().name || institution.name || institutionId,
+      institutionCode: institutionSnapshot.data().code || institution.code || institutionId.toUpperCase(),
+      role,
+      status: 'ACTIVE',
+      updatedAt: now
+    });
+    if (invitationRef && invitationSnapshot?.exists) {
+      transaction.update(invitationRef, {
+        status: 'ACCEPTED',
+        acceptedUid: uid,
+        acceptedAt: now,
+        updatedAt: now
+      });
+    }
+  });
+}
+
+export const createInstitutionInvitation = onCall({ region: REGION }, async (request) => {
+  const actorUid = requireSignedIn(request);
+  const { institutionId } = request.data || {};
+  let email;
+  try {
+    email = normalizeInvitationEmail(request.data?.email);
+  } catch (error) {
+    throw invitationError(error);
+  }
+  const role = normalizeInvitationRole(request.data?.role);
+  const requestedName = typeof request.data?.displayName === 'string'
+    ? request.data.displayName.trim().slice(0, 120)
+    : '';
+  const institutionSnapshot = await requireInstitutionMemberAdmin(actorUid, institutionId);
+  const institution = institutionSnapshot.data();
+  const invitationRef = db.collection('institutionInvitations')
+    .doc(invitationDocumentId(institutionId, email));
+
+  let targetUser;
+  try {
+    targetUser = await auth.getUserByEmail(email);
+  } catch (error) {
+    if (error?.code !== 'auth/user-not-found') {
+      throw invitationError(error);
+    }
+  }
+
+  if (targetUser) {
+    if (targetUser.disabled) {
+      throw new HttpsError('failed-precondition', 'Akaun Google penerima tidak aktif.');
+    }
+    if (targetUser.email?.toLowerCase() !== email) {
+      throw new HttpsError('permission-denied', 'Emel akaun Google tidak sepadan dengan jemputan.');
+    }
+    if (!targetUser.emailVerified || !targetUser.providerData.some((provider) => provider.providerId === 'google.com')) {
+      throw new HttpsError('failed-precondition', 'Penerima perlu menggunakan akaun Google yang disahkan.');
+    }
+    await assertNoOtherActiveMemberForEmail(institutionId, email, targetUser.uid);
+    const displayName = requestedName || targetUser.displayName || email.split('@')[0];
+    await writeInstitutionMembership({
+      institutionId,
+      institution,
+      uid: targetUser.uid,
+      email,
+      displayName,
+      role,
+      assignedByUid: actorUid,
+      invitationRef
+    });
+    return { status: 'ACTIVE', email, role };
+  }
+
+  await assertNoOtherActiveMemberForEmail(institutionId, email, '');
+  try {
+    await db.runTransaction(async (transaction) => {
+      const [currentInstitution, existingInvitation] = await Promise.all([
+        transaction.get(db.doc(`institutions/${institutionId}`)),
+        transaction.get(invitationRef)
+      ]);
+      if (!currentInstitution.exists || currentInstitution.data()?.status !== 'ACTIVE') {
+        throw new HttpsError('failed-precondition', 'Institusi tidak aktif.');
+      }
+      const now = FieldValue.serverTimestamp();
+      transaction.set(invitationRef, {
+        institutionId,
+        email,
+        displayName: requestedName || email.split('@')[0],
+        role,
+        status: 'PENDING',
+        invitedByUid: actorUid,
+        ...(!existingInvitation.exists ? { createdAt: now } : {}),
+        updatedAt: now
+      });
+    });
+  } catch (error) {
+    throw invitationError(error);
+  }
+
+  return { status: 'PENDING', email, role };
+});
+
+export const claimInstitutionInvitations = onCall({ region: REGION }, async (request) => {
+  const uid = requireSignedIn(request);
+  let email;
+  try {
+    email = normalizeInvitationEmail(request.auth?.token?.email);
+  } catch (error) {
+    throw new HttpsError('permission-denied', 'Akaun Google tidak mempunyai emel yang disahkan.');
+  }
+  const userRecord = await auth.getUser(uid);
+  if (userRecord.disabled || !userRecord.emailVerified || userRecord.email?.toLowerCase() !== email) {
+    throw new HttpsError('permission-denied', 'Akaun Google tidak dapat disahkan.');
+  }
+
+  const invitationSnapshot = await db.collection('institutionInvitations').where('email', '==', email).get();
+  const invitations = findClaimableInvitations(
+    invitationSnapshot.docs.map((document) => ({ id: document.id, ...document.data() })),
+    email
+  );
+  let claimedCount = 0;
+
+  for (const invitation of invitations) {
+    const institutionId = invitation.institutionId;
+    if (typeof institutionId !== 'string' || !validId.test(institutionId)) continue;
+    const institutionSnapshot = await db.doc(`institutions/${institutionId}`).get();
+    if (!institutionSnapshot.exists || institutionSnapshot.data()?.status !== 'ACTIVE') continue;
+    const role = normalizeInvitationRole(invitation.role);
+    await assertNoOtherActiveMemberForEmail(institutionId, email, uid);
+    const displayName = invitation.displayName || userRecord.displayName || email.split('@')[0];
+    await writeInstitutionMembership({
+      institutionId,
+      institution: institutionSnapshot.data(),
+      uid,
+      email,
+      displayName,
+      role,
+      assignedByUid: invitation.invitedByUid,
+      invitationRef: db.doc(`institutionInvitations/${invitation.id}`),
+      requirePendingInvitation: true
+    });
+    claimedCount += 1;
+  }
+
+  return { claimedCount };
+});
+
+export const listInstitutionInvitations = onCall({ region: REGION }, async (request) => {
+  const uid = requireSignedIn(request);
+  const { institutionId } = request.data || {};
+  await requireInstitutionMemberAdmin(uid, institutionId);
+  const snapshot = await db.collection('institutionInvitations').where('institutionId', '==', institutionId).get();
+  const invitations = snapshot.docs
+    .map((document) => ({ id: document.id, ...document.data() }))
+    .filter((invitation) => invitation.status === 'PENDING')
+    .map(({ id, email, displayName, role, createdAt }) => ({
+      id,
+      email,
+      displayName,
+      role,
+      createdAt: createdAt?.toDate?.().toISOString() || null
+    }));
+  return { invitations };
+});
+
+export const cancelInstitutionInvitation = onCall({ region: REGION }, async (request) => {
+  const uid = requireSignedIn(request);
+  const { institutionId, invitationId } = request.data || {};
+  await requireInstitutionMemberAdmin(uid, institutionId);
+  if (typeof invitationId !== 'string' || !/^[a-f0-9]{64}$/.test(invitationId)) {
+    throw new HttpsError('invalid-argument', 'Jemputan tidak sah.');
+  }
+  const invitationRef = db.doc(`institutionInvitations/${invitationId}`);
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(invitationRef);
+    if (!snapshot.exists || snapshot.data()?.institutionId !== institutionId || snapshot.data()?.status !== 'PENDING') {
+      throw new HttpsError('not-found', 'Jemputan aktif tidak ditemui.');
+    }
+    transaction.update(invitationRef, {
+      status: 'REVOKED',
+      revokedByUid: uid,
+      revokedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { status: 'REVOKED' };
 });

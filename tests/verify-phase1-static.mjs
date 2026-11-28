@@ -20,6 +20,10 @@ const institutionContext = fs.readFileSync('src/contexts/InstitutionContext.tsx'
 const staffDirectory = fs.readFileSync('src/components/StaffDirectoryView.tsx', 'utf8');
 const eventManagement = fs.readFileSync('src/components/EventManagementView.tsx', 'utf8');
 const app = fs.readFileSync('src/App.tsx', 'utf8');
+const institutionSettings = fs.readFileSync('src/components/InstitutionSettingsView.tsx', 'utf8');
+const platformAdmin = fs.readFileSync('src/components/PlatformAdminView.tsx', 'utf8');
+const authContext = fs.readFileSync('src/contexts/AuthContext.tsx', 'utf8');
+const memberFunctions = fs.readFileSync('functions/src/index.js', 'utf8');
 
 test('Firebase CLI target is explicitly pinned to syncrozzstaffattend and never syncrozz2', () => {
   assert.equal(firebaserc.projects?.default, 'syncrozzstaffattend');
@@ -164,4 +168,20 @@ test('session activation is trusted and opening one session does not close anoth
   assert.match(functionsSource, /openedAt:\s*FieldValue\.serverTimestamp\(\)/);
   assert.match(rules, /allow create: if false;/);
   assert.match(rules, /allow update: if false;/);
+});
+
+test('institution role assignment uses email invitations and never asks admins for the target UID', () => {
+  assert.doesNotMatch(institutionSettings, /Firebase UID \*/);
+  assert.doesNotMatch(platformAdmin, /Firebase UID Pengguna \*/);
+  assert.match(institutionSettings, /Emel Google \*[\s\S]*?type="email"/);
+  assert.match(platformAdmin, /Emel Google Penerima \*[\s\S]*?type="email"/);
+  assert.match(institutionContext, /createInstitutionInvitation/);
+  assert.match(institutionContext, /listInstitutionInvitations/);
+  assert.match(institutionContext, /cancelInstitutionInvitation/);
+  assert.match(authContext, /claimInstitutionInvitations/);
+  assert.match(memberFunctions, /auth\.getUserByEmail\(email\)/);
+  assert.match(memberFunctions, /findClaimableInvitations/);
+  assert.match(memberFunctions, /const actorUid = requireSignedIn\(request\)/);
+  assert.match(memberFunctions, /const uid = requireSignedIn\(request\)/);
+  assert.match(rules, /match \/institutionInvitations\/\{invitationId\}[\s\S]*?allow read, write: if false;/);
 });

@@ -425,6 +425,17 @@ test('6. Institution admin can read tenant-scoped events but cannot create or mu
   await assertFails(setDoc(doc(events, 'EVT-NEW'), quickDraft));
   await assertFails(updateDoc(doc(events, 'EVT-OLD'), { status: 'CLOSED', updatedAt: serverTimestamp() }));
   await assertFails(setDoc(doc(events, 'EVT-OPEN'), { ...quickDraft, status: 'OPEN' }));
+  await assertFails(setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', THIRD_PARTY_UID), {
+    uid: THIRD_PARTY_UID,
+    institutionId: 'kpmbp',
+    email: THIRD_PARTY_EMAIL,
+    displayName: 'Third Party',
+    role: 'INSTITUTION_ADMIN',
+    status: 'ACTIVE',
+    assignedByUid: INST_A_ADMIN_UID,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
 });
 
 test('7. Attendance for a session with an audience snapshot is limited to snapshot participants', async () => {
@@ -477,4 +488,17 @@ test('7. Attendance for a session with an audience snapshot is limited to snapsh
 
   await assertFails(setDoc(doc(attendanceCollection, 'EVT-SNAPSHOT__ST-OUT'), attendanceRecord('ST-OUT')));
   await assertSucceeds(setDoc(doc(attendanceCollection, 'EVT-SNAPSHOT__ST-IN'), attendanceRecord('ST-IN')));
+});
+
+test('8. Clients cannot read or write server-managed institution invitations', async () => {
+  const db = testEnv.authenticatedContext(
+    INST_A_ADMIN_UID,
+    googleAuth(INST_A_ADMIN_UID, 'admin.a@inst.edu.my')
+  ).firestore();
+  const invitationRef = doc(db, 'institutionInvitations', 'private-hash');
+
+  await assertFails(getDoc(invitationRef));
+  await assertFails(setDoc(invitationRef, {
+    institutionId: 'kpmbp', email: 'tahira@mara.gov.my', role: 'INSTITUTION_ADMIN', status: 'PENDING'
+  }));
 });

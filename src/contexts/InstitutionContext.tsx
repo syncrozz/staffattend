@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   collection,
   doc,
@@ -12,6 +13,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import {
+  app,
   db,
   handleFirestoreError,
   normalizeTimestamp,
@@ -22,8 +24,11 @@ import {
   Institution,
   InstitutionMember,
   InstitutionRole,
+  InstitutionInvitation,
   InstitutionSettings
 } from '../types';
+
+const functions = getFunctions(app, 'asia-southeast1');
 
 const ACTIVE_INSTITUTION_STORAGE_KEY = 'staffattend_active_institution_v2';
 
@@ -43,11 +48,12 @@ interface InstitutionContextValue {
   toggleInstitutionStatus: (institutionId: string, status: 'ACTIVE' | 'SUSPENDED') => Promise<void>;
   assignInstitutionMember: (input: {
     institutionId: string;
-    uid: string;
     email: string;
     displayName: string;
     role: InstitutionRole;
-  }) => Promise<void>;
+  }) => Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }>;
+  listInstitutionInvitations: (institutionId: string) => Promise<InstitutionInvitation[]>;
+  cancelInstitutionInvitation: (institutionId: string, invitationId: string) => Promise<void>;
   revokeInstitutionMember: (institutionId: string, uid: string) => Promise<void>;
   updateInstitutionSettings: (settings: Partial<InstitutionSettings>) => Promise<void>;
 }
@@ -359,80 +365,41 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const assignInstitutionMember = useCallback(
     async (input: {
       institutionId: string;
-      uid: string;
       email: string;
       displayName: string;
       role: InstitutionRole;
-    }) => {
+    }): Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }> => {
       if (!user) throw new Error('Sila log masuk dahulu.');
-      const targetInst =
-        allInstitutions.find((i) => i.id === input.institutionId) ||
-        (activeInstitution?.id === input.institutionId ? activeInstitution : null);
-
-      const instName = targetInst?.name || input.institutionId;
-      const instCode = targetInst?.code || input.institutionId.toUpperCase();
-      const cleanUid = input.uid.trim();
-      const cleanEmail = input.email.trim().toLowerCase();
-      const cleanName = (input.displayName.trim() || cleanEmail.split('@')[0] || 'Pengguna').slice(0, 120);
-
-      const memberRef = doc(db, 'institutions', input.institutionId, 'members', cleanUid);
-      const userMembershipRef = doc(db, 'users', cleanUid, 'memberships', input.institutionId);
-      const [memberSnap, userMembershipSnap] = await Promise.all([
-        getDoc(memberRef),
-        getDoc(userMembershipRef)
-      ]);
-
-      const batch = writeBatch(db);
-      if (memberSnap.exists()) {
-        batch.update(memberRef, {
-          role: input.role,
-          status: 'ACTIVE',
-          displayName: cleanName,
-          assignedByUid: user.uid,
-          updatedAt: serverTimestamp()
-        });
-      } else {
-        batch.set(memberRef, {
-          uid: cleanUid,
-          institutionId: input.institutionId,
-          email: cleanEmail,
-          displayName: cleanName,
-          role: input.role,
-          status: 'ACTIVE',
-          assignedByUid: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-      }
-
-      if (userMembershipSnap.exists()) {
-        batch.update(userMembershipRef, {
-          institutionName: instName.slice(0, 150),
-          institutionCode: instCode.slice(0, 32),
-          role: input.role,
-          status: 'ACTIVE',
-          updatedAt: serverTimestamp()
-        });
-      } else {
-        batch.set(userMembershipRef, {
-          uid: cleanUid,
-          institutionId: input.institutionId,
-          institutionName: instName.slice(0, 150),
-          institutionCode: instCode.slice(0, 32),
-          role: input.role,
-          status: 'ACTIVE',
-          updatedAt: serverTimestamp()
-        });
-      }
-
       try {
-        await batch.commit();
+        const invite = httpsCallable<
+          { institutionId: string; email: string; displayName: string; role: InstitutionRole },
+          { status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }
+        >(functions, 'createInstitutionInvitation');
+        const result = await invite(input);
+        return result.data;
       } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `institutions/${input.institutionId}/members/${cleanUid}`);
+        throw error instanceof Error ? error : new Error('Jemputan ahli tidak dapat diproses.');
       }
     },
-    [user, allInstitutions, activeInstitution]
+    [user]
   );
+
+  const listInstitutionInvitations = useCallback(async (institutionId: string) => {
+    const list = httpsCallable<{ institutionId: string }, { invitations: InstitutionInvitation[] }>(
+      functions,
+      'listInstitutionInvitations'
+    );
+    const result = await list({ institutionId });
+    return result.data.invitations;
+  }, []);
+
+  const cancelInstitutionInvitation = useCallback(async (institutionId: string, invitationId: string) => {
+    const cancel = httpsCallable<
+      { institutionId: string; invitationId: string },
+      { status: 'REVOKED' }
+    >(functions, 'cancelInstitutionInvitation');
+    await cancel({ institutionId, invitationId });
+  }, []);
 
   const revokeInstitutionMember = useCallback(
     async (institutionId: string, uid: string) => {
@@ -517,6 +484,8 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         createInstitution,
         toggleInstitutionStatus,
         assignInstitutionMember,
+        listInstitutionInvitations,
+        cancelInstitutionInvitation,
         revokeInstitutionMember,
         updateInstitutionSettings
       }}

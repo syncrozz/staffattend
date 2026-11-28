@@ -7,7 +7,8 @@
     "node": "22"
   },
   "scripts": {
-    "lint": "node --check src/index.js && node --check src/sessionAudience.js"
+    "lint": "node --check src/index.js && node --check src/sessionAudience.js && node --check src/memberInvitations.js",
+    "test": "node --test src/*.test.mjs"
   },
   "dependencies": {
     "firebase-admin": "^13.4.0",
