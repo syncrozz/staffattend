@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectAudienceStaff } from '../src/utils/sessionAudience.js';
+import { selectAudienceStaff } from '../src/utils/sessionAudience.ts';
 
 test('selectAudienceStaff counts active staff once across selected departments', () => {
   const staff = [
