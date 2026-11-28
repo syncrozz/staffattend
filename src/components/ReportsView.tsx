@@ -260,7 +260,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <option value="ALL">Semua Program / Event ({events.length})</option>
               {events.map((ev) => (
                 <option key={ev.id} value={ev.id}>
-                  {ev.name} ({ev.date})
+                  {ev.name} ({ev.date || 'Tarikh tidak dinyatakan'})
                 </option>
               ))}
             </select>

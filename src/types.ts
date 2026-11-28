@@ -1,4 +1,4 @@
-export type EventStatus = 'OPEN' | 'CLOSED' | 'ARCHIVED';
+export type EventStatus = 'DRAFT' | 'OPEN' | 'CLOSED' | 'ARCHIVED';
 
 export type EventCategory = 'Mesyuarat' | 'Program' | 'Kursus' | 'Taklimat' | 'Aktiviti' | 'Lain-lain';
 
@@ -97,12 +97,18 @@ export interface EventItem {
   id: string;
   institutionId: string;
   name: string;
-  category: EventCategory;
-  date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
-  location: string;
+  category?: EventCategory;
+  date?: string; // Legacy scheduled date; absent on quick-created sessions
+  startTime?: string; // Legacy scheduled time; absent on quick-created sessions
+  endTime?: string; // Legacy scheduled time; absent on quick-created sessions
+  location?: string;
   status: EventStatus;
+  ownerUid?: string;
+  targetDepartments?: string[] | null;
+  openedAt?: string;
+  openedByUid?: string;
+  closedAt?: string;
+  closedByUid?: string;
   description?: string;
   targetCount?: number;
   createdByUid?: string;

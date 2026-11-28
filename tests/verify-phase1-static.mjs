@@ -15,6 +15,7 @@ const firebaseJson = JSON.parse(fs.readFileSync('firebase.json', 'utf8'));
 const appletConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8'));
 const rules = fs.readFileSync('firestore.rules', 'utf8');
 const attendanceEngine = fs.readFileSync('src/services/attendanceEngine.ts', 'utf8');
+const functionsSource = fs.readFileSync('functions/src/index.js', 'utf8');
 const institutionContext = fs.readFileSync('src/contexts/InstitutionContext.tsx', 'utf8');
 const staffDirectory = fs.readFileSync('src/components/StaffDirectoryView.tsx', 'utf8');
 const eventManagement = fs.readFileSync('src/components/EventManagementView.tsx', 'utf8');
@@ -24,7 +25,7 @@ test('Firebase CLI target is explicitly pinned to syncrozzstaffattend and never 
   assert.equal(firebaserc.projects?.default, 'syncrozzstaffattend');
   assert.equal(firebaseJson.firestore?.rules, 'firestore.rules');
   assert.equal(firebaseJson.storage, undefined);
-  assert.equal(firebaseJson.functions, undefined);
+  assert.equal(firebaseJson.functions?.source, 'functions');
   assert.doesNotMatch(JSON.stringify(firebaserc), /syncrozz2/i);
   assert.doesNotMatch(JSON.stringify(firebaseJson), /syncrozz2/i);
 });
@@ -65,16 +66,10 @@ test('firestore.rules enforces Default Deny, dual-owner UID binding, immutabilit
   assert.match(rules, /status == 'ACTIVE'/);
 });
 
-test('all OPEN event queries prove institution scope required by the event list rule', () => {
+test('attendance engine has no implicit OPEN event query or automatic session switch', () => {
   const openStatusFilterCount = [...attendanceEngine.matchAll(/where\('status',\s*'==',\s*'OPEN'\)/g)].length;
-  const tenantScopedOpenQueryCount = [
-    ...attendanceEngine.matchAll(
-      /query\(\s*collection\(db, 'institutions', institutionId, 'events'\),[\s\S]*?where\('status',\s*'==',\s*'OPEN'\),[\s\S]*?where\('institutionId',\s*'==',\s*institutionId\)\s*\)/g
-    )
-  ].length;
-
-  assert.equal(openStatusFilterCount, 3, 'the attendance engine has three OPEN event queries');
-  assert.equal(tenantScopedOpenQueryCount, openStatusFilterCount);
+  assert.equal(openStatusFilterCount, 0, 'explicit session selection replaces implicit OPEN queries');
+  assert.doesNotMatch(attendanceEngine, /openSnap\.docs\[0\]/);
 });
 
 test('staff, events, and attendance listeners use tenant-scoped Firestore queries', () => {
@@ -136,7 +131,7 @@ test('staff directory renders aligned horizontal rows with a mobile scroll regio
   assert.match(staffDirectory, /onClick=\{handleExportCSV\}/);
 });
 
-test('event creation targets active staff departments and generates session remarks', () => {
+test('quick create only asks for a title and department audience', () => {
   const createStart = eventManagement.indexOf('{/* Modal: Create New Event */}');
   const detailStart = eventManagement.indexOf('{/* Modal: Event Detail Attendee List */}', createStart);
   const createForm = eventManagement.slice(createStart, detailStart);
@@ -144,10 +139,29 @@ test('event creation targets active staff departments and generates session rema
   assert.match(eventManagement, /staffList:\s*Staff\[\]/);
   assert.match(app, /<EventManagementView[\s\S]*?staffList=\{staffList\}/);
   assert.match(eventManagement, /staffList\.filter\(\(staff\) => staff\.status === 'ACTIVE'\)/);
-  assert.match(eventManagement, /targetCount:\s*targetStaff\.length/);
-  assert.match(eventManagement, /location:\s*'Tidak dinyatakan'/);
-  assert.match(eventManagement, /buildSessionRemarks\(/);
+  assert.match(eventManagement, /new Set\(targetStaff\.map\(\(staff\) => staff\.id\)\)/);
+  assert.match(eventManagement, /\{targetStaffCount\}\s*staf aktif/);
+  assert.match(functionsSource, /status:\s*'DRAFT'/);
   assert.match(createForm, /Sasaran Bahagian/);
   assert.match(createForm, /Semua Bahagian/);
-  assert.doesNotMatch(createForm, /Lokasi Acara/);
+  assert.doesNotMatch(createForm, /Kategori|type="date"|type="time"/);
+});
+
+test('session activation is trusted and opening one session does not close another', () => {
+  const createStart = attendanceEngine.indexOf('public async createEvent(');
+  const statusStart = attendanceEngine.indexOf('public async setEventStatus(', createStart);
+  const createMethod = attendanceEngine.slice(createStart, statusStart);
+  assert.match(attendanceEngine, /httpsCallable/);
+  assert.match(createMethod, /createSessionDraft/);
+  assert.doesNotMatch(createMethod, /status:\s*'CLOSED'/);
+  assert.match(attendanceEngine, /activateSession/);
+  assert.match(attendanceEngine, /setSessionStatus/);
+  assert.match(app, /selectedEventId/);
+  assert.match(app, /activeEventId:\s*eventId/);
+  assert.match(app, /events\.find\(\(event\) => event\.id === selectedEventId && event\.status === 'OPEN'\)/);
+  assert.match(functionsSource, /status:\s*'DRAFT'/);
+  assert.match(functionsSource, /participantSnapshot/);
+  assert.match(functionsSource, /openedAt:\s*FieldValue\.serverTimestamp\(\)/);
+  assert.match(rules, /allow create: if false;/);
+  assert.match(rules, /allow update: if false;/);
 });

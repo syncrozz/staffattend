@@ -123,19 +123,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </h3>
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300">
-                <div className="flex items-center space-x-1">
-                  <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>{activeEvent.date} ({activeEvent.startTime} - {activeEvent.endTime})</span>
-                </div>
-                <div className="flex items-center space-x-1">
-                  <Building2 className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>{activeEvent.location}</span>
-                </div>
-                <div className="flex items-center space-x-1">
-                  <span className="bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded text-[10px]">
-                    Kategori: {activeEvent.category}
-                  </span>
-                </div>
+                {(activeEvent.date || activeEvent.startTime || activeEvent.endTime) && (
+                  <div className="flex items-center space-x-1">
+                    <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{[activeEvent.date, activeEvent.startTime && activeEvent.endTime ? `${activeEvent.startTime} - ${activeEvent.endTime}` : activeEvent.startTime || activeEvent.endTime].filter(Boolean).join(' • ')}</span>
+                  </div>
+                )}
+                {activeEvent.location && activeEvent.location !== 'Tidak dinyatakan' && (
+                  <div className="flex items-center space-x-1">
+                    <Building2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{activeEvent.location}</span>
+                  </div>
+                )}
+                {activeEvent.category && (
+                  <div className="flex items-center space-x-1">
+                    <span className="bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded text-[10px]">
+                      Kategori: {activeEvent.category}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 

@@ -32,8 +32,7 @@ const {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
-  writeBatch
+  where
 } = await import('firebase/firestore');
 
 const PROJECT_ID = 'syncrozzstaffattend';
@@ -361,7 +360,7 @@ test('5. Strict multi-institution tenant isolation (Inst A cannot access Inst B)
   checkName(true);
 });
 
-test('6. Institution admin can create an OPEN event after tenant-scoped query and atomic close/create batch', async () => {
+test('6. Institution admin can read tenant-scoped events but cannot create or mutate sessions directly', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const adminDb = ctx.firestore();
     await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
@@ -411,26 +410,71 @@ test('6. Institution admin can create an OPEN event after tenant-scoped query an
   const openEvents = await assertSucceeds(
     getDocs(query(events, where('status', '==', 'OPEN'), where('institutionId', '==', 'kpmbp')))
   );
-  const batch = writeBatch(adminDb);
-  openEvents.forEach((eventDoc) => {
-    batch.update(eventDoc.ref, { status: 'CLOSED', updatedAt: serverTimestamp() });
-  });
-  batch.set(doc(events, 'EVT-NEW'), {
+  const quickDraft = {
     id: 'EVT-NEW',
     institutionId: 'kpmbp',
-    name: 'Event Baharu',
-    category: 'Mesyuarat',
-    date: '2026-11-28',
-    startTime: '09:00',
-    endTime: '12:00',
-    location: 'Dewan Utama',
-    status: 'OPEN',
-    description: '',
-    targetCount: 20,
+    name: 'Sesi Quick Create',
+    targetDepartments: ['IT'],
+    status: 'DRAFT',
+    ownerUid: INST_A_ADMIN_UID,
     createdByUid: INST_A_ADMIN_UID,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
+  };
+
+  await assertFails(setDoc(doc(events, 'EVT-NEW'), quickDraft));
+  await assertFails(updateDoc(doc(events, 'EVT-OLD'), { status: 'CLOSED', updatedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(events, 'EVT-OPEN'), { ...quickDraft, status: 'OPEN' }));
+});
+
+test('7. Attendance for a session with an audience snapshot is limited to snapshot participants', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'institutions', 'kpmbp'), {
+      id: 'kpmbp', name: 'KPMBP', code: 'KPMBP', status: 'ACTIVE', createdByUid: OWNER_1_UID,
+      createdAt: new Date(), updatedAt: new Date()
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID, institutionId: 'kpmbp', email: 'admin.a@inst.edu.my', displayName: 'Admin A',
+      role: 'INSTITUTION_ADMIN', status: 'ACTIVE', assignedByUid: OWNER_1_UID,
+      createdAt: new Date(), updatedAt: new Date()
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'events', 'EVT-SNAPSHOT'), {
+      id: 'EVT-SNAPSHOT', institutionId: 'kpmbp', name: 'Sesi Sasaran', status: 'OPEN',
+      audienceSnapshotCount: 1, createdByUid: INST_A_ADMIN_UID, ownerUid: INST_A_ADMIN_UID,
+      createdAt: new Date(), updatedAt: new Date()
+    });
+    for (const staffId of ['ST-IN', 'ST-OUT']) {
+      await setDoc(doc(db, 'institutions', 'kpmbp', 'staff', staffId), {
+        id: staffId, institutionId: 'kpmbp', name: staffId, department: 'IT', position: 'Officer',
+        email: `${staffId.toLowerCase()}@inst.edu.my`, status: 'ACTIVE', updatedByUid: INST_A_ADMIN_UID,
+        updatedAt: new Date()
+      });
+    }
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'events', 'EVT-SNAPSHOT', 'participantSnapshot', 'ST-IN'), {
+      staffId: 'ST-IN', staffName: 'ST-IN', staffDepartment: 'IT', snapshotAt: new Date()
+    });
   });
 
-  await assertSucceeds(batch.commit());
+  const db = testEnv.authenticatedContext(
+    INST_A_ADMIN_UID,
+    googleAuth(INST_A_ADMIN_UID, 'admin.a@inst.edu.my')
+  ).firestore();
+  const attendanceCollection = collection(db, 'institutions', 'kpmbp', 'attendanceRecords');
+  const attendanceRecord = (staffId) => ({
+    id: `EVT-SNAPSHOT__${staffId}`,
+    institutionId: 'kpmbp',
+    eventId: 'EVT-SNAPSHOT',
+    eventName: 'Sesi Sasaran',
+    staffId,
+    staffName: staffId,
+    staffDepartment: 'IT',
+    timestamp: serverTimestamp(),
+    formattedTime: '09:00 AM',
+    method: 'MANUAL_OVERRIDE',
+    recordedByUid: INST_A_ADMIN_UID
+  });
+
+  await assertFails(setDoc(doc(attendanceCollection, 'EVT-SNAPSHOT__ST-OUT'), attendanceRecord('ST-OUT')));
+  await assertSucceeds(setDoc(doc(attendanceCollection, 'EVT-SNAPSHOT__ST-IN'), attendanceRecord('ST-IN')));
 });

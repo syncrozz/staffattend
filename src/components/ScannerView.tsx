@@ -16,12 +16,15 @@ import { formatDisplayName } from '../utils/staffUtils';
 
 interface ScannerViewProps {
   activeEvent: EventItem | null;
+  events: EventItem[];
+  selectedEventId: string;
+  onSelectEvent: (eventId: string | null) => void;
   staffList: Staff[];
   isInstitutionAdmin: boolean;
   canScan: boolean;
   allowManualOverride: boolean;
   qrPrefix?: string;
-  onProcessScan: (qrString: string, method: ScanMethod) => Promise<ScanResult>;
+  onProcessScan: (qrString: string, method: ScanMethod, eventId: string) => Promise<ScanResult>;
   onGoToEvents: () => void;
   soundEnabled: boolean;
   onToggleSound: (enabled: boolean) => void;
@@ -29,6 +32,9 @@ interface ScannerViewProps {
 
 export const ScannerView: React.FC<ScannerViewProps> = ({
   activeEvent,
+  events,
+  selectedEventId,
+  onSelectEvent,
   staffList,
   isInstitutionAdmin,
   canScan,
@@ -59,14 +65,14 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   }, [canUseSimulator, scanMode]);
 
   const handleExecuteScan = async (rawQr: string, method: ScanMethod) => {
-    if (isPaused || isSubmitting || !canScan) return;
+    if (isPaused || isSubmitting || !canScan || !activeEvent) return;
 
     setIsSubmitting(true);
     setIsPaused(true);
     setPauseCountdown(2);
 
     try {
-      const result = await onProcessScan(rawQr, method);
+      const result = await onProcessScan(rawQr, method, activeEvent.id);
       setScanResult(result);
     } finally {
       setIsSubmitting(false);
@@ -88,7 +94,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     let isMounted = true;
 
     const startScanner = async () => {
-      if (scanMode !== 'CAMERA' || !canScan) {
+      if (scanMode !== 'CAMERA' || !canScan || !activeEvent) {
         return;
       }
 
@@ -171,7 +177,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         if (el) el.innerHTML = '';
       }
     };
-  }, [scanMode, canScan]);
+  }, [scanMode, canScan, activeEvent?.id]);
 
   if (!canScan) {
     return (
@@ -213,6 +219,26 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           </div>
         </div>
 
+        <div>
+          <label htmlFor="scanner-session-select" className="block text-xs font-semibold text-slate-300 mb-1.5">
+            Sesi untuk peranti ini
+          </label>
+          <select
+            id="scanner-session-select"
+            value={selectedEventId}
+            onChange={(event) => onSelectEvent(event.target.value || null)}
+            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+          >
+            <option value="">Pilih sesi aktif...</option>
+            {events.filter((event) => event.status === 'OPEN').map((event) => (
+              <option key={event.id} value={event.id}>{event.name}</option>
+            ))}
+          </select>
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            Pilihan disimpan pada pelayar ini. Imbasan tidak aktif sehingga sesi dipilih.
+          </p>
+        </div>
+
         {activeEvent ? (
           <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl p-3.5 flex items-center justify-between text-xs">
             <div className="flex items-center space-x-3">
@@ -223,9 +249,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               <div>
                 <span className="text-emerald-400 font-bold uppercase tracking-wider">KONTEKS EVENT AKTIF: </span>
                 <span className="text-white font-semibold">{activeEvent.name}</span>
-                <span className="text-slate-400 ml-2 font-mono">
-                  ({activeEvent.category}{activeEvent.location !== 'Tidak dinyatakan' ? ` • ${activeEvent.location}` : ''})
-                </span>
+                {activeEvent.category && (
+                  <span className="text-slate-400 ml-2 font-mono">({activeEvent.category})</span>
+                )}
               </div>
             </div>
             <span className="bg-emerald-500/20 text-emerald-300 font-mono px-2 py-0.5 rounded text-[11px] font-bold">
@@ -236,7 +262,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           <div className="bg-rose-950/50 border border-rose-500/30 rounded-xl p-3.5 flex items-center justify-between text-xs text-rose-200">
             <div className="flex items-center space-x-2">
               <AlertTriangle className="w-4 h-4 text-rose-400" />
-              <span>TIADA EVENT AKTIF (OPEN). Sila buka sekurang-kurangnya 1 event di Pengurusan Event.</span>
+              <span>Tiada sesi dipilih. Pilih sesi OPEN di atas sebelum mengimbas.</span>
             </div>
             <button
               onClick={onGoToEvents}
@@ -365,7 +391,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                     key={staf.id}
                     id={`scan-card-staff-${staf.id}`}
                     onClick={() => handleExecuteScan(`${qrPrefix}|${staf.id}`, 'SIMULATOR')}
-                    disabled={isPaused || isSubmitting}
+                    disabled={isPaused || isSubmitting || !activeEvent}
                     className="p-3 bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 hover:border-indigo-500/50 rounded-xl transition-all text-left cursor-pointer group flex items-center space-x-3 disabled:opacity-50"
                   >
                     <div className="min-w-0 flex-1 overflow-hidden">

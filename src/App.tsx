@@ -5,7 +5,6 @@ import {
   EventItem,
   Staff,
   AttendanceRecord,
-  EventStatus,
   ScanResult,
   ScanMethod
 } from './types';
@@ -53,6 +52,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isCSVModalOpen, setIsCSVModalOpen] = useState<boolean>(false);
@@ -86,6 +86,9 @@ export default function App() {
       return;
     }
 
+    setStaffList([]);
+    setEvents([]);
+    setAttendanceRecords([]);
     const unsubStaff = attendanceEngine.subscribeStaff(activeInstitutionId, setStaffList);
     const unsubEvents = attendanceEngine.subscribeEvents(activeInstitutionId, setEvents);
     const unsubRecords = attendanceEngine.subscribeAttendanceRecords(
@@ -99,6 +102,32 @@ export default function App() {
       unsubRecords();
     };
   }, [user, activeInstitutionId, isViewer]);
+
+  useEffect(() => {
+    if (!activeInstitutionId) {
+      setSelectedEventId(null);
+      return;
+    }
+    try {
+      setSelectedEventId(localStorage.getItem(`staffattend:selected-session:${activeInstitutionId}`));
+    } catch {
+      setSelectedEventId(null);
+    }
+  }, [activeInstitutionId]);
+
+  useEffect(() => {
+    if (!selectedEventId || events.length === 0) return;
+    if (!events.some((event) => event.id === selectedEventId && event.status === 'OPEN')) {
+      setSelectedEventId(null);
+      if (activeInstitutionId) {
+        try {
+          localStorage.removeItem(`staffattend:selected-session:${activeInstitutionId}`);
+        } catch {
+          // Selection remains cleared in memory when browser storage is unavailable.
+        }
+      }
+    }
+  }, [activeInstitutionId, events, selectedEventId]);
 
   // Route guard when role or institution context changes
   useEffect(() => {
@@ -135,21 +164,44 @@ export default function App() {
     return <PendingAccessView />;
   }
 
-  const activeEvent = events.find((e) => e.status === 'OPEN') || null;
+  const activeEvent = events.find((event) => event.id === selectedEventId && event.status === 'OPEN') || null;
 
-  const handleSetEventStatus = async (eventId: string, newStatus: EventStatus): Promise<void> => {
+  const handleSelectEvent = (eventId: string | null) => {
+    const nextEventId = eventId && events.some((event) => event.id === eventId && event.status === 'OPEN')
+      ? eventId
+      : null;
+    setSelectedEventId(nextEventId);
+    if (activeInstitutionId) {
+      try {
+        const storageKey = `staffattend:selected-session:${activeInstitutionId}`;
+        if (nextEventId) localStorage.setItem(storageKey, nextEventId);
+        else localStorage.removeItem(storageKey);
+      } catch {
+        // Keep the explicit selection in memory for the current page session.
+      }
+    }
+  };
+
+  const handleSetEventStatus = async (eventId: string, newStatus: 'CLOSED' | 'ARCHIVED'): Promise<void> => {
     if (!activeInstitutionId || !isInstitutionAdmin) return;
     await attendanceEngine.setEventStatus(activeInstitutionId, eventId, newStatus);
+    if (newStatus === 'CLOSED' && selectedEventId === eventId) handleSelectEvent(null);
   };
 
   const handleCreateEvent = async (
-    newEventData: Omit<EventItem, 'id' | 'institutionId' | 'createdAt' | 'updatedAt' | 'createdByUid'>
+    newEventData: { name: string; targetDepartments: string[] | null }
   ): Promise<void> => {
     if (!activeInstitutionId || !isInstitutionAdmin) return;
-    await attendanceEngine.createEvent(activeInstitutionId, newEventData, user.uid);
+    await attendanceEngine.createEvent(activeInstitutionId, newEventData);
   };
 
-  const handleProcessScan = async (qrString: string, method: ScanMethod): Promise<ScanResult> => {
+  const handleActivateEvent = async (eventId: string): Promise<void> => {
+    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    await attendanceEngine.activateEvent(activeInstitutionId, eventId);
+    handleSelectEvent(eventId);
+  };
+
+  const handleProcessScan = async (qrString: string, method: ScanMethod, eventId = activeEvent?.id): Promise<ScanResult> => {
     if (!activeInstitutionId || !isOperator) {
       return {
         status: 'PERMISSION_DENIED',
@@ -163,7 +215,7 @@ export default function App() {
       qrString,
       method,
       recordedByUid: user.uid,
-      activeEventId: activeEvent?.id,
+      activeEventId: eventId,
       qrPrefix: activeSettings?.qrPrefix || 'STAFF'
     });
   };
@@ -279,6 +331,9 @@ export default function App() {
               canScan={isOperator}
               allowManualOverride={activeSettings?.allowManualOverride ?? true}
               qrPrefix={activeSettings?.qrPrefix || 'STAFF'}
+              events={events}
+              selectedEventId={activeEvent?.id || ''}
+              onSelectEvent={handleSelectEvent}
               onProcessScan={handleProcessScan}
               onGoToEvents={() => setActiveTab('events')}
               soundEnabled={soundEnabled}
@@ -294,10 +349,8 @@ export default function App() {
               isInstitutionAdmin={isInstitutionAdmin}
               canScan={isOperator}
               onSetEventStatus={handleSetEventStatus}
+              onActivateEvent={handleActivateEvent}
               onCreateEvent={handleCreateEvent}
-              onOpenScannerForEvent={() => {
-                if (isOperator) setActiveTab('scanner');
-              }}
             />
           )}
 

@@ -11,7 +11,9 @@ import {
   where,
   serverTimestamp
 } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
+  app,
   db,
   sanitizeForFirestore,
   normalizeTimestamp,
@@ -23,13 +25,14 @@ import {
   EventItem,
   AttendanceRecord,
   ScanResult,
-  EventStatus,
   ScanMethod,
   ScannerDevice,
   InstitutionMember
 } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
 import { soundService } from './soundService';
+
+const functions = getFunctions(app, 'asia-southeast1');
 
 class AttendanceEngine {
   // Parse QR string into StaffID (preserves STAFF|{id}, custom prefix, JSON, or raw ID)
@@ -142,6 +145,12 @@ class AttendanceEngine {
             endTime: d.endTime,
             location: d.location,
             status: d.status,
+            ownerUid: d.ownerUid,
+            targetDepartments: Array.isArray(d.targetDepartments) ? d.targetDepartments : d.targetDepartments === null ? null : undefined,
+            openedAt: d.openedAt ? normalizeTimestamp(d.openedAt) : undefined,
+            openedByUid: d.openedByUid,
+            closedAt: d.closedAt ? normalizeTimestamp(d.closedAt) : undefined,
+            closedByUid: d.closedByUid,
             description: d.description,
             targetCount: d.targetCount,
             createdByUid: d.createdByUid,
@@ -149,7 +158,7 @@ class AttendanceEngine {
             updatedAt: normalizeTimestamp(d.updatedAt)
           });
         });
-        list.sort((a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime());
+        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         onData(list);
       },
       (error) => {
@@ -335,82 +344,35 @@ class AttendanceEngine {
     }
   }
 
-  // Events CRUD with atomic single-OPEN-event guarantee
+  // Session lifecycle: DRAFT creation and authoritative activation are separate operations.
   public async createEvent(
     institutionId: string,
-    newEventData: Omit<EventItem, 'id' | 'institutionId' | 'createdAt' | 'updatedAt' | 'createdByUid'>,
-    actorUid: string
+    newEventData: Pick<EventItem, 'name' | 'targetDepartments'>
   ): Promise<string> {
-    const eventId = `EVT-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-    const path = `institutions/${institutionId}/events/${eventId}`;
-
     try {
-      const batch = writeBatch(db);
-      if (newEventData.status === 'OPEN') {
-        const openSnap = await getDocs(
-          query(
-            collection(db, 'institutions', institutionId, 'events'),
-            where('status', '==', 'OPEN'),
-            where('institutionId', '==', institutionId)
-          )
-        );
-        openSnap.forEach((docSnap) => {
-          batch.update(docSnap.ref, {
-            status: 'CLOSED',
-            updatedAt: serverTimestamp()
-          });
-        });
-      }
-
-      batch.set(
-        doc(db, 'institutions', institutionId, 'events', eventId),
-        sanitizeForFirestore({
-          ...newEventData,
-          id: eventId,
-          institutionId,
-          createdByUid: actorUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        })
-      );
-
-      await batch.commit();
-      return eventId;
+      const createSession = httpsCallable<typeof newEventData & { institutionId: string }, { eventId: string }>(functions, 'createSessionDraft');
+      const result = await createSession({ ...newEventData, institutionId });
+      return result.data.eventId;
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+      throw error instanceof Error ? error : new Error('Gagal mencipta sesi DRAFT.');
     }
   }
 
-  public async setEventStatus(institutionId: string, eventId: string, newStatus: EventStatus): Promise<void> {
-    const path = `institutions/${institutionId}/events/${eventId}`;
+  public async activateEvent(institutionId: string, eventId: string): Promise<void> {
     try {
-      const batch = writeBatch(db);
-      if (newStatus === 'OPEN') {
-        const openSnap = await getDocs(
-          query(
-            collection(db, 'institutions', institutionId, 'events'),
-            where('status', '==', 'OPEN'),
-            where('institutionId', '==', institutionId)
-          )
-        );
-        openSnap.forEach((docSnap) => {
-          if (docSnap.id !== eventId) {
-            batch.update(docSnap.ref, {
-              status: 'CLOSED',
-              updatedAt: serverTimestamp()
-            });
-          }
-        });
-      }
-
-      batch.update(doc(db, 'institutions', institutionId, 'events', eventId), {
-        status: newStatus,
-        updatedAt: serverTimestamp()
-      });
-
-      await batch.commit();
+      const activate = httpsCallable<{ institutionId: string; eventId: string }, { eventId: string; status: 'OPEN'; targetCount: number }>(functions, 'activateSession');
+      await activate({ institutionId, eventId });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      throw error instanceof Error ? error : new Error('Gagal mengaktifkan sesi.');
+    }
+  }
+
+  public async setEventStatus(institutionId: string, eventId: string, newStatus: 'CLOSED' | 'ARCHIVED'): Promise<void> {
+    try {
+      const setStatus = httpsCallable<{ institutionId: string; eventId: string; status: 'CLOSED' | 'ARCHIVED' }, { eventId: string; status: 'CLOSED' | 'ARCHIVED' }>(functions, 'setSessionStatus');
+      await setStatus({ institutionId, eventId, status: newStatus });
+    } catch (error) {
+      throw error instanceof Error ? error : new Error('Gagal mengubah status sesi.');
     }
   }
 
@@ -447,20 +409,8 @@ class AttendanceEngine {
     }
 
     try {
-      // 2. Resolve target OPEN event
-      let targetEventId = activeEventId;
-      if (!targetEventId) {
-        const openSnap = await getDocs(
-          query(
-            collection(db, 'institutions', institutionId, 'events'),
-            where('status', '==', 'OPEN'),
-            where('institutionId', '==', institutionId)
-          )
-        );
-        if (!openSnap.empty) {
-          targetEventId = openSnap.docs[0].id;
-        }
-      }
+      // 2. Require an explicitly selected OPEN Session Instance; never choose the first OPEN event.
+      const targetEventId = activeEventId;
 
       if (!targetEventId) {
         soundService.playError();

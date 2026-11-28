@@ -173,17 +173,24 @@ service cloud.firestore {
     }
 
     function isValidEvent(data, institutionId, eventId) {
-      return data.keys().hasAll(['id', 'institutionId', 'name', 'category', 'date', 'startTime', 'endTime', 'location', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'institutionId', 'name', 'category', 'date', 'startTime', 'endTime', 'location', 'status', 'description', 'targetCount', 'createdByUid', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['id', 'institutionId', 'name', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'institutionId', 'name', 'category', 'date', 'startTime', 'endTime', 'location', 'status', 'description', 'targetCount', 'targetDepartments', 'ownerUid', 'openedAt', 'openedByUid', 'closedAt', 'closedByUid', 'audienceSnapshotCount', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.id) && data.id == eventId
         && isValidId(data.institutionId) && data.institutionId == institutionId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
-        && data.category in ['Mesyuarat', 'Program', 'Kursus', 'Taklimat', 'Aktiviti', 'Lain-lain']
-        && data.date is string && data.date.size() == 10
-        && data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 10
-        && data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 10
-        && data.location is string && data.location.size() >= 1 && data.location.size() <= 150
-        && data.status in ['OPEN', 'CLOSED', 'ARCHIVED']
+        && (!('category' in data) || data.category in ['Mesyuarat', 'Program', 'Kursus', 'Taklimat', 'Aktiviti', 'Lain-lain'])
+        && (!('date' in data) || (data.date is string && data.date.size() == 10))
+        && (!('startTime' in data) || (data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 10))
+        && (!('endTime' in data) || (data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 10))
+        && (!('location' in data) || (data.location is string && data.location.size() >= 1 && data.location.size() <= 150))
+        && data.status in ['DRAFT', 'OPEN', 'CLOSED', 'ARCHIVED']
+        && (!('targetDepartments' in data) || data.targetDepartments == null || (data.targetDepartments is list && data.targetDepartments.size() > 0 && data.targetDepartments.size() <= 100))
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && (!('openedAt' in data) || data.openedAt is timestamp)
+        && (!('openedByUid' in data) || isValidId(data.openedByUid))
+        && (!('closedAt' in data) || data.closedAt is timestamp)
+        && (!('closedByUid' in data) || isValidId(data.closedByUid))
+        && (!('audienceSnapshotCount' in data) || (data.audienceSnapshotCount is number && data.audienceSnapshotCount >= 0 && data.audienceSnapshotCount <= 100000))
         && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
         && (!('targetCount' in data) || (data.targetCount is number && data.targetCount >= 0 && data.targetCount <= 100000))
         && isValidId(data.createdByUid)
@@ -416,24 +423,11 @@ service cloud.firestore {
         allow get: if isValidId(institutionId) && isValidId(eventId) && isInstitutionViewer(institutionId);
         allow list: if isValidId(institutionId) && isInstitutionViewer(institutionId) && existing().institutionId == institutionId;
 
-        allow create: if isValidId(institutionId)
-          && isValidId(eventId)
-          && isInstitutionAdmin(institutionId)
-          && isValidEvent(incoming(), institutionId, eventId)
-          && incoming().createdByUid == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
+        // Creation and lifecycle changes are performed by trusted callable functions.
+        allow create: if false;
 
-        allow update: if isValidId(institutionId)
-          && isValidId(eventId)
-          && isInstitutionAdmin(institutionId)
-          && isValidEvent(incoming(), institutionId, eventId)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'date', 'startTime', 'endTime', 'location', 'status', 'description', 'targetCount', 'updatedAt'])
-          && incoming().id == existing().id
-          && incoming().institutionId == existing().institutionId
-          && incoming().createdByUid == existing().createdByUid
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time;
+        // Lifecycle updates and audience snapshot writes are server-owned callable operations.
+        allow update: if false;
 
         allow delete: if isValidId(institutionId) && isValidId(eventId) && isInstitutionAdmin(institutionId);
       }
@@ -450,6 +444,10 @@ service cloud.firestore {
           && incoming().timestamp == request.time
           && exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId))
           && get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)).data.status == 'OPEN'
+          && (
+            !('audienceSnapshotCount' in get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)).data)
+            || exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)/participantSnapshot/$(incoming().staffId))
+          )
           && exists(/databases/$(database)/documents/institutions/$(institutionId)/staff/$(incoming().staffId))
           && get(/databases/$(database)/documents/institutions/$(institutionId)/staff/$(incoming().staffId)).data.status == 'ACTIVE'
           && (

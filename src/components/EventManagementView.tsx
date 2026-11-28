@@ -9,8 +9,9 @@ import {
   Eye,
   Users
 } from 'lucide-react';
-import { EventItem, EventStatus, EventCategory, AttendanceRecord, Staff } from '../types';
+import { EventItem, EventStatus, AttendanceRecord, Staff } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
+import { selectAudienceStaff } from '../utils/sessionAudience';
 
 interface EventManagementViewProps {
   events: EventItem[];
@@ -18,24 +19,9 @@ interface EventManagementViewProps {
   staffList: Staff[];
   isInstitutionAdmin: boolean;
   canScan: boolean;
-  onSetEventStatus: (eventId: string, newStatus: EventStatus) => Promise<void>;
-  onCreateEvent: (
-    newEvent: Omit<EventItem, 'id' | 'institutionId' | 'createdAt' | 'updatedAt' | 'createdByUid'>
-  ) => Promise<void>;
-  onOpenScannerForEvent: (eventId: string) => void;
-}
-
-function buildSessionRemarks(date: string, startTime: string, endTime: string, audience: string): string {
-  const formattedDate = new Date(`${date}T00:00:00`).toLocaleDateString('ms-MY', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
-
-  return `Jadual buka sesi: ${formattedDate}, ${startTime}.\nJadual tutup sesi: ${formattedDate}, ${endTime}.\nSasaran bahagian: ${audience}.`.slice(
-    0,
-    1000
-  );
+  onSetEventStatus: (eventId: string, newStatus: 'CLOSED' | 'ARCHIVED') => Promise<void>;
+  onActivateEvent: (eventId: string) => Promise<void>;
+  onCreateEvent: (newEvent: { name: string; targetDepartments: string[] | null }) => Promise<void>;
 }
 
 export const EventManagementView: React.FC<EventManagementViewProps> = ({
@@ -45,22 +31,19 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   isInstitutionAdmin,
   canScan,
   onSetEventStatus,
+  onActivateEvent,
   onCreateEvent,
-  onOpenScannerForEvent
 }) => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | EventStatus>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<EventItem | null>(null);
 
   // New Event Form State
   const [formData, setFormData] = useState({
     name: '',
-    category: 'Mesyuarat' as EventCategory,
-    date: new Date().toISOString().split('T')[0],
-    startTime: '09:00',
-    endTime: '12:00',
     targetDepartments: null as string[] | null
   });
 
@@ -68,23 +51,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const availableDepartments = Array.from(
     new Set<string>(activeStaff.map((staff) => staff.department.trim()).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b));
-  const targetStaff = activeStaff.filter(
-    (staff) =>
-      formData.targetDepartments === null || formData.targetDepartments.includes(staff.department.trim())
-  );
-  const targetAudience =
-    formData.targetDepartments === null
-      ? 'Semua bahagian'
-      : formData.targetDepartments.length > 0
-      ? formData.targetDepartments.join(', ')
-      : 'Tiada bahagian dipilih';
-  const sessionRemarks = buildSessionRemarks(formData.date, formData.startTime, formData.endTime, targetAudience);
+  const targetStaff = selectAudienceStaff(activeStaff, formData.targetDepartments);
+  const targetStaffCount = new Set(targetStaff.map((staff) => staff.id)).size;
 
   const filteredEvents = events.filter((e) => {
     const matchesStatus = statusFilter === 'ALL' || e.status === statusFilter;
     const matchesSearch =
       e.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.location.toLowerCase().includes(searchTerm.toLowerCase());
+      (e.location || '').toLowerCase().includes(searchTerm.toLowerCase());
     return matchesStatus && matchesSearch;
   });
 
@@ -96,38 +70,30 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     try {
       await onCreateEvent({
         name: formData.name.trim(),
-        category: formData.category,
-        date: formData.date,
-        startTime: formData.startTime,
-        endTime: formData.endTime,
-        location: 'Tidak dinyatakan',
-        status: 'OPEN',
-        description: sessionRemarks,
-        targetCount: targetStaff.length
+        targetDepartments: formData.targetDepartments
       });
 
       setIsCreateModalOpen(false);
       setFormData({
         name: '',
-        category: 'Mesyuarat',
-        date: new Date().toISOString().split('T')[0],
-        startTime: '09:00',
-        endTime: '12:00',
         targetDepartments: null
       });
+      setCreateError(null);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Gagal mencipta sesi. Sila cuba lagi.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleToggleEventStatus = async (eventId: string, newStatus: EventStatus) => {
+  const handleToggleEventStatus = async (eventId: string, newStatus: 'CLOSED' | 'ARCHIVED') => {
     if (!isInstitutionAdmin || isSubmitting) return;
     setIsSubmitting(true);
     try {
       await onSetEventStatus(eventId, newStatus);
-      if (newStatus === 'OPEN' && canScan) {
-        onOpenScannerForEvent(eventId);
-      }
+      setCreateError(null);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Gagal mengubah status sesi.');
     } finally {
       setIsSubmitting(false);
     }
@@ -142,7 +108,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
             <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
               Context Engine
             </span>
-            <span className="text-slate-400 text-xs">Lifecycle: OPEN &rarr; CLOSED &rarr; ARCHIVED</span>
+            <span className="text-slate-400 text-xs">Lifecycle: DRAFT &rarr; OPEN &rarr; CLOSED &rarr; ARCHIVED</span>
           </div>
           <h2 className="text-xl font-bold tracking-tight text-white mt-1">
             Pengurusan Acara & Program (Events)
@@ -169,10 +135,16 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
         )}
       </div>
 
+      {createError && !isCreateModalOpen && (
+        <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+          {createError}
+        </p>
+      )}
+
       {/* Filters & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-xl border border-slate-800">
         <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar">
-          {(['ALL', 'OPEN', 'CLOSED', 'ARCHIVED'] as const).map((st) => (
+          {(['ALL', 'DRAFT', 'OPEN', 'CLOSED', 'ARCHIVED'] as const).map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -186,6 +158,8 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 ? 'Semua Event'
                 : st === 'OPEN'
                 ? 'Aktif (OPEN)'
+                : st === 'DRAFT'
+                ? 'Draf (DRAFT)'
                 : st === 'CLOSED'
                 ? 'Ditutup (CLOSED)'
                 : 'Arkib (ARCHIVED)'}
@@ -238,6 +212,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                         <span>OPEN (AKTIF)</span>
                       </span>
+                    ) : event.status === 'DRAFT' ? (
+                      <span className="bg-amber-950/60 border border-amber-500/40 text-amber-300 font-bold text-[10px] px-2.5 py-0.5 rounded-full flex items-center space-x-1">
+                        <span>DRAFT</span>
+                      </span>
                     ) : event.status === 'CLOSED' ? (
                       <span className="bg-slate-800 text-slate-400 font-bold text-[10px] px-2.5 py-0.5 rounded-full flex items-center space-x-1">
                         <Lock className="w-3 h-3" />
@@ -255,23 +233,31 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     <h3 className="font-bold text-white text-base leading-snug line-clamp-2">
                       {event.name}
                     </h3>
-                    <span className="inline-block mt-1 bg-indigo-500/10 text-indigo-300 text-[10px] font-medium px-2 py-0.5 rounded border border-indigo-500/20">
-                      {event.category}
-                    </span>
+                    {event.category && (
+                      <span className="inline-block mt-1 bg-indigo-500/10 text-indigo-300 text-[10px] font-medium px-2 py-0.5 rounded border border-indigo-500/20">
+                        {event.category}
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-1.5 text-xs text-slate-400">
-                    <div className="flex items-center space-x-2">
-                      <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                      <span>
-                        {event.date} • {event.startTime} - {event.endTime}
-                      </span>
-                    </div>
-                    {event.location !== 'Tidak dinyatakan' && (
+                    {(event.date || event.startTime || event.endTime) && (
+                      <div className="flex items-center space-x-2">
+                        <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>{[event.date, event.startTime && event.endTime ? `${event.startTime} - ${event.endTime}` : event.startTime || event.endTime].filter(Boolean).join(' • ')}</span>
+                      </div>
+                    )}
+                    {event.location && event.location !== 'Tidak dinyatakan' && (
                       <div className="flex items-center space-x-2">
                         <MapPin className="w-3.5 h-3.5 text-indigo-400" />
                         <span>{event.location}</span>
                       </div>
+                    )}
+                    {event.targetDepartments && event.targetDepartments.length > 0 && (
+                      <p className="text-[11px] text-slate-500">Bahagian sasaran: {event.targetDepartments.join(', ')}</p>
+                    )}
+                    {event.targetDepartments === null && (
+                      <p className="text-[11px] text-slate-500">Bahagian sasaran: Semua bahagian</p>
                     )}
                     {event.description && (
                       <p className="whitespace-pre-line text-[11px] leading-relaxed text-slate-500 line-clamp-3">
@@ -312,15 +298,24 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
                   {isInstitutionAdmin && (
                     <div className="flex items-center space-x-1">
-                      {event.status !== 'OPEN' ? (
+                      {event.status === 'DRAFT' ? (
                         <button
                           disabled={isSubmitting}
-                          onClick={() => handleToggleEventStatus(event.id, 'OPEN')}
+                          onClick={async () => {
+                            setIsSubmitting(true);
+                            try {
+                              await onActivateEvent(event.id);
+                            } catch (error) {
+                              setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi.');
+                            } finally {
+                              setIsSubmitting(false);
+                            }
+                          }}
                           className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
                         >
-                          Buka (OPEN)
+                          Aktifkan
                         </button>
-                      ) : (
+                      ) : event.status === 'OPEN' ? (
                         <button
                           disabled={isSubmitting}
                           onClick={() => handleToggleEventStatus(event.id, 'CLOSED')}
@@ -328,7 +323,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         >
                           Tutup (CLOSE)
                         </button>
-                      )}
+                      ) : null}
 
                       {event.status === 'CLOSED' && (
                         <button
@@ -356,6 +351,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
             <h3 className="text-lg font-bold">Tambah Acara / Program Baharu</h3>
 
             <form onSubmit={handleSubmitNewEvent} className="space-y-3 text-xs">
+              {createError && (
+                <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-rose-200">
+                  {createError}
+                </p>
+              )}
               <div>
                 <label className="block text-slate-400 mb-1 font-semibold">Nama Acara / Program *</label>
                 <input
@@ -368,61 +368,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-400 mb-1 font-semibold">Kategori</label>
-                  <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value as EventCategory })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
-                  >
-                    <option value="Mesyuarat">Mesyuarat</option>
-                    <option value="Program">Program</option>
-                    <option value="Kursus">Kursus</option>
-                    <option value="Taklimat">Taklimat</option>
-                    <option value="Aktiviti">Aktiviti</option>
-                    <option value="Lain-lain">Lain-lain</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-slate-400 mb-1 font-semibold">Tarikh *</label>
-                  <input
-                    type="date"
-                    required
-                    value={formData.date}
-                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-400 mb-1 font-semibold">Masa Mula</label>
-                  <input
-                    type="time"
-                    value={formData.startTime}
-                    onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-400 mb-1 font-semibold">Masa Tamat</label>
-                  <input
-                    type="time"
-                    value={formData.endTime}
-                    onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
               <div>
                 <div className="flex items-center justify-between gap-3">
                   <label className="block text-slate-400 font-semibold">Sasaran Bahagian</label>
-                  <span className="text-[11px] text-indigo-300">{targetStaff.length} staf aktif</span>
+                    <span className="text-[11px] text-indigo-300">{targetStaffCount} staf aktif</span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">Pilih bahagian yang dijemput. Jumlah peserta dikira automatik.</p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -436,13 +385,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
                     }`}
                   >
-                    Semua Bahagian ({activeStaff.length})
+                    Semua Bahagian ({new Set(activeStaff.map((staff) => staff.id)).size})
                   </button>
                   {availableDepartments.map((department) => {
                     const selected = formData.targetDepartments?.includes(department) ?? false;
-                    const departmentCount = activeStaff.filter(
-                      (staff) => staff.department.trim() === department
-                    ).length;
+                    const departmentCount = selectAudienceStaff(activeStaff, [department]).length;
 
                     return (
                       <button
@@ -476,16 +423,9 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     Tiada staf aktif ditemui. Tambah atau import staf untuk mengira sasaran bahagian.
                   </p>
                 )}
-                <div className="mt-3 rounded-xl border border-slate-700/70 bg-slate-800/60 p-3">
-                  <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold text-slate-300">
-                    <Users className="h-3.5 w-3.5 text-indigo-400" />
-                    Nota sesi automatik
-                  </div>
-                  <p className="whitespace-pre-line text-[11px] leading-relaxed text-slate-400">{sessionRemarks}</p>
-                  <p className="mt-2 text-[10px] text-slate-500">
-                    Sesi akan terus berstatus OPEN selepas disimpan; waktu di atas ialah jadual sesi.
-                  </p>
-                </div>
+                <p className="mt-3 text-[11px] text-slate-500">
+                  Sesi dicipta sebagai DRAFT. Aktifkan apabila sedia untuk mula mengimbas; waktu sebenar direkod secara automatik.
+                </p>
               </div>
 
               <div className="pt-3 flex items-center justify-end space-x-2">
@@ -498,10 +438,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || !formData.name.trim() || targetStaffCount === 0}
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl shadow-md cursor-pointer"
                 >
-                  Simpan & Buka Event
+                  Cipta Sesi
                 </button>
               </div>
             </form>
@@ -517,8 +457,8 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
               <div>
                 <h3 className="font-bold text-base">{selectedEventForDetail.name}</h3>
                 <p className="text-xs text-slate-400">
-                  {selectedEventForDetail.date}
-                  {selectedEventForDetail.location !== 'Tidak dinyatakan' && ` • ${selectedEventForDetail.location}`}
+                  {[selectedEventForDetail.date, selectedEventForDetail.startTime && selectedEventForDetail.endTime ? `${selectedEventForDetail.startTime} - ${selectedEventForDetail.endTime}` : selectedEventForDetail.startTime || selectedEventForDetail.endTime].filter(Boolean).join(' • ')}
+                  {selectedEventForDetail.location && selectedEventForDetail.location !== 'Tidak dinyatakan' && ` • ${selectedEventForDetail.location}`}
                 </p>
                 {selectedEventForDetail.description && (
                   <p className="mt-1 whitespace-pre-line text-[11px] leading-relaxed text-slate-500">
