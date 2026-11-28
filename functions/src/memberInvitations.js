@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function normalizeInvitationEmail(value) {
-  if (typeof value !== 'string') throw new Error('Emel Google yang sah diperlukan.');
+  if (typeof value !== 'string') throw new Error('Emel akaun yang sah diperlukan.');
   const email = value.trim().toLowerCase();
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
-    throw new Error('Emel Google yang sah diperlukan.');
+    throw new Error('Emel akaun yang sah diperlukan.');
   }
   return email;
 }

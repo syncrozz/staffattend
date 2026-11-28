@@ -9,6 +9,12 @@ import {
   invitationDocumentId,
   normalizeInvitationEmail
 } from './memberInvitations.js';
+import {
+  assertSignedInRequest,
+  assertVerifiedFirebaseUserRecord,
+  isVerifiedPlatformOwnerRecord,
+  resolveVerifiedClaimEmail
+} from './authGuard.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -20,19 +26,10 @@ const ACTIVATION_LOCK_TTL_MS = 15 * 60 * 1000;
 const validId = /^[a-zA-Z0-9_-]{1,128}$/;
 
 function requireSignedIn(request) {
-  const uid = request.auth?.uid;
-  const token = request.auth?.token;
-  if (
-    !uid ||
-    token?.email_verified !== true ||
-    token?.firebase?.sign_in_provider !== 'google.com'
-  ) {
-    throw new HttpsError('unauthenticated', 'Sila log masuk dengan akaun Google institusi yang sah.');
-  }
-  return uid;
+  return assertSignedInRequest(request, HttpsError);
 }
 
-async function requireInstitutionAdmin(uid, institutionId) {
+async function requireInstitutionAdmin(uid, institutionId, signInProvider = null) {
   if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
     throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
   }
@@ -43,8 +40,9 @@ async function requireInstitutionAdmin(uid, institutionId) {
     auth.getUser(uid)
   ]);
 
+  assertVerifiedFirebaseUserRecord(userRecord, signInProvider, HttpsError, 'permission-denied');
+
   if (
-    userRecord.disabled ||
     !institutionSnapshot.exists ||
     institutionSnapshot.data()?.status !== 'ACTIVE' ||
     !memberSnapshot.exists ||
@@ -83,13 +81,13 @@ function writeAudit(transaction, eventRef, actorUid, action) {
 }
 
 export const createSessionDraft = onCall({ region: REGION }, async (request) => {
-  const uid = requireSignedIn(request);
+  const { uid, signInProvider } = requireSignedIn(request);
   const { institutionId, name } = request.data || {};
   if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 200) {
     throw new HttpsError('invalid-argument', 'Nama sesi diperlukan (maksimum 200 aksara).');
   }
   const targetDepartments = normalizeDepartments(request.data?.targetDepartments);
-  await requireInstitutionAdmin(uid, institutionId);
+  await requireInstitutionAdmin(uid, institutionId, signInProvider);
 
   const eventRef = db.collection('institutions').doc(institutionId).collection('events').doc();
   const event = {
@@ -112,12 +110,12 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
 });
 
 export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
-  const uid = requireSignedIn(request);
+  const { uid, signInProvider } = requireSignedIn(request);
   const { institutionId, eventId } = request.data || {};
   if (typeof eventId !== 'string' || !validId.test(eventId)) {
     throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
   }
-  await requireInstitutionAdmin(uid, institutionId);
+  await requireInstitutionAdmin(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   const lockRef = eventRef.collection('_system').doc('activation');
@@ -173,7 +171,7 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
     await batch.commit();
   }
 
-  await requireInstitutionAdmin(uid, institutionId);
+  await requireInstitutionAdmin(uid, institutionId, signInProvider);
   await db.runTransaction(async (transaction) => {
     const [currentEvent, currentLock] = await Promise.all([transaction.get(eventRef), transaction.get(lockRef)]);
     if (!currentEvent.exists || currentEvent.data()?.status !== 'DRAFT') {
@@ -198,12 +196,12 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
 });
 
 export const setSessionStatus = onCall({ region: REGION }, async (request) => {
-  const uid = requireSignedIn(request);
+  const { uid, signInProvider } = requireSignedIn(request);
   const { institutionId, eventId, status } = request.data || {};
   if (typeof eventId !== 'string' || !validId.test(eventId) || !['CLOSED', 'ARCHIVED'].includes(status)) {
     throw new HttpsError('invalid-argument', 'Perubahan status sesi tidak sah.');
   }
-  await requireInstitutionAdmin(uid, institutionId);
+  await requireInstitutionAdmin(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   await db.runTransaction(async (transaction) => {
@@ -227,7 +225,7 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   return { eventId, status };
 });
 
-async function requireInstitutionMemberAdmin(uid, institutionId) {
+async function requireInstitutionMemberAdmin(uid, institutionId, { email: tokenEmail, signInProvider }) {
   if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
     throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
   }
@@ -239,19 +237,23 @@ async function requireInstitutionMemberAdmin(uid, institutionId) {
     auth.getUser(uid)
   ]);
 
+  assertVerifiedFirebaseUserRecord(userRecord, signInProvider, HttpsError, 'permission-denied');
+
   const member = memberSnapshot.data();
-  const owner = ownerSnapshot.data();
   const isInstitutionAdmin = memberSnapshot.exists &&
     member?.uid === uid &&
     member?.status === 'ACTIVE' &&
     member?.role === 'INSTITUTION_ADMIN';
-  const isPlatformOwner = ownerSnapshot.exists &&
-    owner?.uid === uid &&
-    owner?.status === 'ACTIVE' &&
-    owner?.role === 'PLATFORM_OWNER';
+  const isPlatformOwner = isVerifiedPlatformOwnerRecord({
+    uid,
+    tokenEmail,
+    signInProvider,
+    userRecord,
+    ownerSnapshotExists: ownerSnapshot.exists,
+    ownerSnapshotData: ownerSnapshot.data()
+  });
 
   if (
-    userRecord.disabled ||
     !institutionSnapshot.exists ||
     institutionSnapshot.data()?.status !== 'ACTIVE' ||
     (!isInstitutionAdmin && !isPlatformOwner)
@@ -362,7 +364,8 @@ async function writeInstitutionMembership({
 }
 
 export const createInstitutionInvitation = onCall({ region: REGION }, async (request) => {
-  const actorUid = requireSignedIn(request);
+  const actorAuth = requireSignedIn(request);
+  const actorUid = actorAuth.uid;
   const { institutionId } = request.data || {};
   let email;
   try {
@@ -374,7 +377,7 @@ export const createInstitutionInvitation = onCall({ region: REGION }, async (req
   const requestedName = typeof request.data?.displayName === 'string'
     ? request.data.displayName.trim().slice(0, 120)
     : '';
-  const institutionSnapshot = await requireInstitutionMemberAdmin(actorUid, institutionId);
+  const institutionSnapshot = await requireInstitutionMemberAdmin(actorUid, institutionId, actorAuth);
   const institution = institutionSnapshot.data();
   const invitationRef = db.collection('institutionInvitations')
     .doc(invitationDocumentId(institutionId, email));
@@ -390,14 +393,12 @@ export const createInstitutionInvitation = onCall({ region: REGION }, async (req
 
   if (targetUser) {
     if (targetUser.disabled) {
-      throw new HttpsError('failed-precondition', 'Akaun Google penerima tidak aktif.');
+      throw new HttpsError('failed-precondition', 'Akaun penerima tidak aktif.');
     }
     if (targetUser.email?.toLowerCase() !== email) {
-      throw new HttpsError('permission-denied', 'Emel akaun Google tidak sepadan dengan jemputan.');
+      throw new HttpsError('permission-denied', 'Emel akaun tidak sepadan dengan jemputan.');
     }
-    if (!targetUser.emailVerified || !targetUser.providerData.some((provider) => provider.providerId === 'google.com')) {
-      throw new HttpsError('failed-precondition', 'Penerima perlu menggunakan akaun Google yang disahkan.');
-    }
+    assertVerifiedFirebaseUserRecord(targetUser, null, HttpsError, 'failed-precondition');
     await assertNoOtherActiveMemberForEmail(institutionId, email, targetUser.uid);
     const displayName = requestedName || targetUser.displayName || email.split('@')[0];
     await writeInstitutionMembership({
@@ -443,17 +444,9 @@ export const createInstitutionInvitation = onCall({ region: REGION }, async (req
 });
 
 export const claimInstitutionInvitations = onCall({ region: REGION }, async (request) => {
-  const uid = requireSignedIn(request);
-  let email;
-  try {
-    email = normalizeInvitationEmail(request.auth?.token?.email);
-  } catch (error) {
-    throw new HttpsError('permission-denied', 'Akaun Google tidak mempunyai emel yang disahkan.');
-  }
+  const { uid, email: tokenEmail, signInProvider } = requireSignedIn(request);
   const userRecord = await auth.getUser(uid);
-  if (userRecord.disabled || !userRecord.emailVerified || userRecord.email?.toLowerCase() !== email) {
-    throw new HttpsError('permission-denied', 'Akaun Google tidak dapat disahkan.');
-  }
+  const email = resolveVerifiedClaimEmail(tokenEmail, signInProvider, userRecord, HttpsError);
 
   const invitationSnapshot = await db.collection('institutionInvitations').where('email', '==', email).get();
   const invitations = findClaimableInvitations(
@@ -488,9 +481,9 @@ export const claimInstitutionInvitations = onCall({ region: REGION }, async (req
 });
 
 export const listInstitutionInvitations = onCall({ region: REGION }, async (request) => {
-  const uid = requireSignedIn(request);
+  const actorAuth = requireSignedIn(request);
   const { institutionId } = request.data || {};
-  await requireInstitutionMemberAdmin(uid, institutionId);
+  await requireInstitutionMemberAdmin(actorAuth.uid, institutionId, actorAuth);
   const snapshot = await db.collection('institutionInvitations').where('institutionId', '==', institutionId).get();
   const invitations = snapshot.docs
     .map((document) => ({ id: document.id, ...document.data() }))
@@ -506,9 +499,9 @@ export const listInstitutionInvitations = onCall({ region: REGION }, async (requ
 });
 
 export const cancelInstitutionInvitation = onCall({ region: REGION }, async (request) => {
-  const uid = requireSignedIn(request);
+  const actorAuth = requireSignedIn(request);
   const { institutionId, invitationId } = request.data || {};
-  await requireInstitutionMemberAdmin(uid, institutionId);
+  await requireInstitutionMemberAdmin(actorAuth.uid, institutionId, actorAuth);
   if (typeof invitationId !== 'string' || !/^[a-f0-9]{64}$/.test(invitationId)) {
     throw new HttpsError('invalid-argument', 'Jemputan tidak sah.');
   }
@@ -520,7 +513,7 @@ export const cancelInstitutionInvitation = onCall({ region: REGION }, async (req
     }
     transaction.update(invitationRef, {
       status: 'REVOKED',
-      revokedByUid: uid,
+      revokedByUid: actorAuth.uid,
       revokedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
     });

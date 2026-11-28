@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getAnalytics, isSupported, Analytics } from 'firebase/analytics';
-import { getAuth, GoogleAuthProvider, Auth } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, OAuthProvider, Auth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, Firestore, Timestamp } from 'firebase/firestore';
 import rawAppletConfig from '../../firebase-applet-config.json';
 
@@ -35,6 +35,12 @@ try {
 
 export const auth: Auth | null = authInstance;
 export const authInitError: string | null = authErrorMessage;
+
+export const microsoftProvider = new OAuthProvider('microsoft.com');
+microsoftProvider.addScope('User.Read');
+microsoftProvider.setCustomParameters({
+  prompt: 'select_account'
+});
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

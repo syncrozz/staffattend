@@ -48,8 +48,9 @@ test('firestore.rules enforces Default Deny, dual-owner UID binding, immutabilit
   // Global Default Deny
   assert.match(rules, /match \/\{document=\*\*\}[\s\S]*allow read, write: if false;/);
 
-  // Dual Platform Owners allowlist + email_verified + google.com
+  // Approved auth providers (google.com + microsoft.com) + email_verified + Google-only Dual Platform Owners allowlist
   assert.match(rules, /request\.auth\.token\.email_verified == true/);
+  assert.match(rules, /request\.auth\.token\.firebase\.sign_in_provider in \['google\.com', 'microsoft\.com'\]/);
   assert.match(rules, /request\.auth\.token\.firebase\.sign_in_provider == 'google\.com'/);
   assert.match(rules, /'khaikerr@gmail\.com'/);
   assert.match(rules, /'festivalseni\.kpmbp@gmail\.com'/);
@@ -173,15 +174,14 @@ test('session activation is trusted and opening one session does not close anoth
 test('institution role assignment uses email invitations and never asks admins for the target UID', () => {
   assert.doesNotMatch(institutionSettings, /Firebase UID \*/);
   assert.doesNotMatch(platformAdmin, /Firebase UID Pengguna \*/);
-  assert.match(institutionSettings, /Emel Google \*[\s\S]*?type="email"/);
-  assert.match(platformAdmin, /Emel Google Penerima \*[\s\S]*?type="email"/);
+  assert.match(institutionSettings, /Emel Akaun \(Microsoft 365 \/ Google\) \*[\s\S]*?type="email"/);
+  assert.match(platformAdmin, /Emel Penerima \(Microsoft 365 \/ Google\) \*[\s\S]*?type="email"/);
   assert.match(institutionContext, /createInstitutionInvitation/);
   assert.match(institutionContext, /listInstitutionInvitations/);
   assert.match(institutionContext, /cancelInstitutionInvitation/);
   assert.match(authContext, /claimInstitutionInvitations/);
   assert.match(memberFunctions, /auth\.getUserByEmail\(email\)/);
   assert.match(memberFunctions, /findClaimableInvitations/);
-  assert.match(memberFunctions, /const actorUid = requireSignedIn\(request\)/);
-  assert.match(memberFunctions, /const uid = requireSignedIn\(request\)/);
+  assert.match(memberFunctions, /requireSignedIn\(request\)/);
   assert.match(rules, /match \/institutionInvitations\/\{invitationId\}[\s\S]*?allow read, write: if false;/);
 });

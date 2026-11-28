@@ -26,14 +26,25 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedGoogleUser() {
+    function isApprovedAuthProvider() {
+      return request.auth.token.firebase.sign_in_provider in ['google.com', 'microsoft.com'];
+    }
+
+    function isVerifiedApprovedUser() {
       return isSignedIn()
         && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 254
         && request.auth.token.email_verified == true
+        && isApprovedAuthProvider();
+    }
+
+    function isVerifiedGoogleUser() {
+      return isVerifiedApprovedUser()
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
-    // Approved Dual Platform Owner bootstrap allowlist (server-verified email + verified Google token)
+    // Approved Dual Platform Owner bootstrap allowlist (server-verified Google email + verified Google token)
     function isApprovedBootstrapOwnerEmail() {
       return isVerifiedGoogleUser()
         && request.auth.token.email.lower() in [
@@ -53,7 +64,7 @@ service cloud.firestore {
     }
 
     function isActiveMember(institutionId) {
-      return isVerifiedGoogleUser()
+      return isVerifiedApprovedUser()
         && isValidId(institutionId)
         && exists(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid))
         && get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
@@ -269,18 +280,18 @@ service cloud.firestore {
     // USER PROFILES & MEMBERSHIP INDEX
     // =========================================================================
     match /users/{uid} {
-      allow get: if isValidId(uid) && isVerifiedGoogleUser() && (request.auth.uid == uid || isPlatformOwner());
-      allow list: if isVerifiedGoogleUser() && existing().uid == request.auth.uid;
+      allow get: if isValidId(uid) && isVerifiedApprovedUser() && (request.auth.uid == uid || isPlatformOwner());
+      allow list: if isVerifiedApprovedUser() && existing().uid == request.auth.uid;
 
       allow create: if isValidId(uid)
-        && isVerifiedGoogleUser()
+        && isVerifiedApprovedUser()
         && request.auth.uid == uid
         && isValidUserProfile(incoming(), uid)
         && incoming().email == request.auth.token.email.lower()
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(uid)
-        && isVerifiedGoogleUser()
+        && isVerifiedApprovedUser()
         && request.auth.uid == uid
         && isValidUserProfile(incoming(), uid)
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
@@ -291,8 +302,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /memberships/{institutionId} {
-        allow get: if isValidId(uid) && isValidId(institutionId) && isVerifiedGoogleUser() && (request.auth.uid == uid || isPlatformOwner() || isInstitutionAdmin(institutionId));
-        allow list: if isValidId(uid) && isVerifiedGoogleUser() && request.auth.uid == uid && existing().uid == request.auth.uid;
+        allow get: if isValidId(uid) && isValidId(institutionId) && isVerifiedApprovedUser() && (request.auth.uid == uid || isPlatformOwner() || isInstitutionAdmin(institutionId));
+        allow list: if isValidId(uid) && isVerifiedApprovedUser() && request.auth.uid == uid && existing().uid == request.auth.uid;
 
         allow create: if isValidId(uid)
           && isValidId(institutionId)
@@ -370,7 +381,7 @@ service cloud.firestore {
       // Institution Members
       match /members/{memberUid} {
         allow get: if isValidId(institutionId) && isValidId(memberUid) && (
-          (isVerifiedGoogleUser() && request.auth.uid == memberUid)
+          (isVerifiedApprovedUser() && request.auth.uid == memberUid)
           || isPlatformOwner()
           || isInstitutionAdmin(institutionId)
         );

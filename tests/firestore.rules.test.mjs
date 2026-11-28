@@ -48,13 +48,21 @@ const INST_B_ADMIN_UID = 'uid_instb_admin_006';
 
 let testEnv;
 
-function googleAuth(uid, email, emailVerified = true) {
+function providerAuth(uid, email, signInProvider, emailVerified = true) {
   return {
     sub: uid,
     email,
     email_verified: emailVerified,
-    firebase: { sign_in_provider: 'google.com' }
+    firebase: { sign_in_provider: signInProvider }
   };
+}
+
+function googleAuth(uid, email, emailVerified = true) {
+  return providerAuth(uid, email, 'google.com', emailVerified);
+}
+
+function microsoftAuth(uid, email, emailVerified = true) {
+  return providerAuth(uid, email, 'microsoft.com', emailVerified);
 }
 
 test.before(async () => {
@@ -501,4 +509,149 @@ test('8. Clients cannot read or write server-managed institution invitations', a
   await assertFails(setDoc(invitationRef, {
     institutionId: 'kpmbp', email: 'tahira@mara.gov.my', role: 'INSTITUTION_ADMIN', status: 'PENDING'
   }));
+});
+
+test('9. Verified Microsoft 365 users with UID-bound membership can access only their bound institution', async () => {
+  const msAdminUid = 'uid_ms_mara_admin_007';
+  const msAdminEmail = 'ahmad@mara.gov.my';
+  const msUnassignedUid = 'uid_ms_mara_unassigned_008';
+  const msUnassignedEmail = 'pelawat@mara.gov.my';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
+      id: 'kpmbp',
+      name: 'KPMBP',
+      code: 'KPMBP',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', msAdminUid), {
+      uid: msAdminUid,
+      institutionId: 'kpmbp',
+      email: msAdminEmail,
+      displayName: 'Ahmad MARA',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+  });
+
+  const msAdminDb = testEnv
+    .authenticatedContext(msAdminUid, microsoftAuth(msAdminUid, msAdminEmail))
+    .firestore();
+  const msUnassignedDb = testEnv
+    .authenticatedContext(msUnassignedUid, microsoftAuth(msUnassignedUid, msUnassignedEmail))
+    .firestore();
+
+  // Verified Microsoft member can create own user profile and manage staff in bound institution
+  await assertSucceeds(
+    setDoc(doc(msAdminDb, 'users', msAdminUid), {
+      uid: msAdminUid,
+      email: msAdminEmail,
+      displayName: 'Ahmad MARA',
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(msAdminDb, 'institutions', 'kpmbp', 'staff', 'ST100'), {
+      id: 'ST100',
+      institutionId: 'kpmbp',
+      name: 'Staf MARA',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: 'staf@mara.gov.my',
+      status: 'ACTIVE',
+      updatedByUid: msAdminUid,
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // @mara.gov.my email alone without UID-bound membership is denied
+  await assertFails(getDoc(doc(msUnassignedDb, 'institutions', 'kpmbp')));
+  await assertFails(getDoc(doc(msUnassignedDb, 'institutions', 'kpmbp', 'staff', 'ST100')));
+});
+
+test('10. Unverified Microsoft 365 emails and unapproved providers are strictly rejected', async () => {
+  const unverifiedMsUid = 'uid_ms_unverified_009';
+  const unapprovedUid = 'uid_password_user_010';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
+      id: 'kpmbp',
+      name: 'KPMBP',
+      code: 'KPMBP',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    for (const [uid, email] of [
+      [unverifiedMsUid, 'unverified@mara.gov.my'],
+      [unapprovedUid, 'password@mara.gov.my']
+    ]) {
+      await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', uid), {
+        uid,
+        institutionId: 'kpmbp',
+        email,
+        displayName: 'Blocked User',
+        role: 'INSTITUTION_ADMIN',
+        status: 'ACTIVE',
+        assignedByUid: OWNER_1_UID,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+    }
+  });
+
+  const unverifiedMsDb = testEnv
+    .authenticatedContext(unverifiedMsUid, microsoftAuth(unverifiedMsUid, 'unverified@mara.gov.my', false))
+    .firestore();
+  const passwordDb = testEnv
+    .authenticatedContext(unapprovedUid, providerAuth(unapprovedUid, 'password@mara.gov.my', 'password', true))
+    .firestore();
+
+  await assertFails(getDoc(doc(unverifiedMsDb, 'institutions', 'kpmbp')));
+  await assertFails(
+    setDoc(doc(unverifiedMsDb, 'users', unverifiedMsUid), {
+      uid: unverifiedMsUid,
+      email: 'unverified@mara.gov.my',
+      displayName: 'Unverified',
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  await assertFails(getDoc(doc(passwordDb, 'institutions', 'kpmbp')));
+  await assertFails(
+    setDoc(doc(passwordDb, 'users', unapprovedUid), {
+      uid: unapprovedUid,
+      email: 'password@mara.gov.my',
+      displayName: 'Password User',
+      updatedAt: serverTimestamp()
+    })
+  );
+});
+
+test('11. Microsoft sign-in cannot bootstrap or claim Platform Owner even with an allowlisted email', async () => {
+  const spoofedOwnerUid = 'uid_ms_owner_spoof_011';
+  const msSpoofDb = testEnv
+    .authenticatedContext(spoofedOwnerUid, microsoftAuth(spoofedOwnerUid, OWNER_2_EMAIL, true))
+    .firestore();
+
+  await assertFails(
+    setDoc(doc(msSpoofDb, 'platformOwners', spoofedOwnerUid), {
+      uid: spoofedOwnerUid,
+      email: OWNER_2_EMAIL,
+      displayName: 'Microsoft Spoof',
+      role: 'PLATFORM_OWNER',
+      status: 'ACTIVE',
+      createdAt: serverTimestamp(),
+      lastLoginAt: serverTimestamp()
+    })
+  );
 });

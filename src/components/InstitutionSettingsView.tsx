@@ -118,7 +118,7 @@ export const InstitutionSettingsView: React.FC = () => {
       if (result.status === 'ACTIVE') {
         setNotice(`${result.email} kini ahli aktif dengan peranan ${result.role}.`);
       } else {
-        setNotice(`Jemputan untuk ${result.email} disimpan. Minta penerima log masuk dengan Google untuk mengaktifkan akses.`);
+        setNotice(`Jemputan untuk ${result.email} disimpan. Minta penerima log masuk dengan Microsoft 365 atau Google untuk mengaktifkan akses.`);
         await listInstitutionInvitations(activeInstitutionId).then(setInvitations);
       }
     } catch (error) {
@@ -250,12 +250,12 @@ export const InstitutionSettingsView: React.FC = () => {
 
           <form onSubmit={handleAddMember} className="space-y-2.5 p-3 bg-slate-800/50 rounded-xl border border-slate-700/60">
             <div className="grid grid-cols-2 gap-2">
-              <label className="sr-only" htmlFor="institution-member-email">Emel Google *</label>
+              <label className="sr-only" htmlFor="institution-member-email">Emel Akaun (Microsoft 365 / Google) *</label>
               <input
                 id="institution-member-email"
                 type="email"
                 required
-                placeholder="Emel Google *"
+                placeholder="nama@mara.gov.my"
                 value={memberForm.email}
                 onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"
@@ -280,7 +280,7 @@ export const InstitutionSettingsView: React.FC = () => {
               />
             </div>
             <p className="text-[10px] leading-relaxed text-slate-400">
-              UID dipadankan secara automatik. Jika akaun belum pernah log masuk, jemputan menunggu sehingga pemilik emel log masuk dengan Google.
+              UID dipadankan secara automatik. Jika akaun belum pernah log masuk, jemputan menunggu sehingga pemilik emel log masuk dengan Microsoft 365 atau Google.
             </p>
             <button
               type="submit"

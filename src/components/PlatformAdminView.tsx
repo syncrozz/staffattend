@@ -87,7 +87,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       });
       setStatusMsg(result.status === 'ACTIVE'
         ? `${result.email} kini ahli aktif (${result.role}) di ${targetInstId}.`
-        : `Jemputan untuk ${result.email} disimpan di ${targetInstId}. Minta penerima log masuk dengan Google untuk mengaktifkan akses.`);
+        : `Jemputan untuk ${result.email} disimpan di ${targetInstId}. Minta penerima log masuk dengan Microsoft 365 atau Google untuk mengaktifkan akses.`);
       setMemberForm((prev) => ({ ...prev, email: '', displayName: '' }));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mendaftar ahli institusi.');
@@ -200,7 +200,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-400 mb-1">Emel Google Penerima *</label>
+              <label className="block text-slate-400 mb-1">Emel Penerima (Microsoft 365 / Google) *</label>
               <input
                 type="email"
                 required
@@ -236,7 +236,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             </div>
           </div>
           <p className="text-[11px] leading-relaxed text-slate-400">
-            UID dipadankan secara automatik. Jika penerima belum pernah log masuk, jemputan akan menunggu sehingga mereka menggunakan akaun Google tersebut.
+            UID dipadankan secara automatik. Jika penerima belum pernah log masuk, jemputan akan menunggu sehingga mereka log masuk dengan akaun Microsoft 365 atau Google tersebut.
           </p>
           <button
             type="submit"

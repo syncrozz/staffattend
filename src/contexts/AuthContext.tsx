@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { User, onAuthStateChanged, signInWithPopup, linkWithPopup, signOut } from 'firebase/auth';
 import {
   doc,
   getDoc,
@@ -16,12 +16,21 @@ import {
   authInitError,
   db,
   googleProvider,
+  microsoftProvider,
   validateAuthenticatedConnection,
   handleFirestoreError,
   normalizeTimestamp,
   OperationType
 } from '../services/firebase';
 import { PlatformOwner, UserMembershipSummary } from '../types';
+import {
+  ApprovedAuthProviderId,
+  extractLinkedApprovedProviders,
+  isApprovedAuthProvider,
+  isPlatformOwnerBootstrapEligible,
+  mapAuthError,
+  verifyAuthenticatedIdentity
+} from '../utils/authIdentity';
 
 const functions = getFunctions(app, 'asia-southeast1');
 
@@ -30,17 +39,31 @@ export const APPROVED_PLATFORM_OWNER_EMAILS = new Set([
   'festivalseni.kpmbp@gmail.com'
 ]);
 
+export interface LinkFeedback {
+  type: 'success' | 'info' | 'error';
+  message: string;
+}
+
 interface AuthContextValue {
   user: User | null;
   authReady: boolean;
   isSigningIn: boolean;
+  signingInProvider: ApprovedAuthProviderId | null;
   authError: string | null;
+  authConflictRecovery: boolean;
   invitationClaimError: string | null;
+  activeSignInProvider: ApprovedAuthProviderId | null;
+  linkedProviders: ApprovedAuthProviderId[];
+  isLinkingMicrosoft: boolean;
+  linkFeedback: LinkFeedback | null;
   platformOwner: PlatformOwner | null;
   isPlatformOwner: boolean;
   memberships: UserMembershipSummary[];
   membershipsLoaded: boolean;
+  signInWithMicrosoft: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
+  linkMicrosoftAccount: () => Promise<void>;
+  clearLinkFeedback: () => void;
   signOutUser: () => Promise<void>;
 }
 
@@ -49,12 +72,31 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(!auth);
-  const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  const [signingInProvider, setSigningInProvider] = useState<ApprovedAuthProviderId | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authConflictRecovery, setAuthConflictRecovery] = useState<boolean>(false);
   const [invitationClaimError, setInvitationClaimError] = useState<string | null>(null);
+  const [activeSignInProvider, setActiveSignInProvider] = useState<ApprovedAuthProviderId | null>(null);
+  const [linkedProviders, setLinkedProviders] = useState<ApprovedAuthProviderId[]>([]);
+  const [isLinkingMicrosoft, setIsLinkingMicrosoft] = useState<boolean>(false);
+  const [linkFeedback, setLinkFeedback] = useState<LinkFeedback | null>(null);
   const [platformOwner, setPlatformOwner] = useState<PlatformOwner | null>(null);
   const [memberships, setMemberships] = useState<UserMembershipSummary[]>([]);
   const [membershipsLoaded, setMembershipsLoaded] = useState<boolean>(!auth);
+
+  const claimPendingInvitations = useCallback(async () => {
+    try {
+      const claimInvitations = httpsCallable<unknown, { claimedCount: number }>(
+        functions,
+        'claimInstitutionInvitations'
+      );
+      await claimInvitations({});
+      setInvitationClaimError(null);
+    } catch (err) {
+      console.warn('Institution invitation claim notice:', err);
+      setInvitationClaimError('Jemputan belum dapat disahkan. Muat semula halaman untuk mencuba semula.');
+    }
+  }, []);
 
   useEffect(() => {
     if (!auth) {
@@ -65,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let unsubMemberships: (() => void) | null = null;
     let unsubOwner: (() => void) | null = null;
+    let cancelled = false;
 
     const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       if (unsubMemberships) {
@@ -80,30 +123,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         setPlatformOwner(null);
         setMemberships([]);
+        setActiveSignInProvider(null);
+        setLinkedProviders([]);
         setInvitationClaimError(null);
+        setLinkFeedback(null);
         setMembershipsLoaded(true);
         setAuthReady(true);
         return;
       }
 
-      const isGoogleProvider = firebaseUser.providerData.some((p) => p.providerId === 'google.com');
-      if (!firebaseUser.emailVerified || !firebaseUser.email || !isGoogleProvider) {
-        setAuthError('Akaun Google yang disahkan (email_verified) diperlukan untuk mengakses StaffAttend.');
+      let tokenSignInProvider: string | null = null;
+      try {
+        const tokenResult = await firebaseUser.getIdTokenResult();
+        tokenSignInProvider = tokenResult.signInProvider ?? null;
+      } catch {
+        tokenSignInProvider = null;
+      }
+
+      if (cancelled) return;
+
+      const verification = verifyAuthenticatedIdentity(firebaseUser, tokenSignInProvider);
+      if (verification.valid === false || 'message' in verification) {
+        setAuthError('message' in verification ? verification.message : 'Pengesahan akaun gagal.');
+        setAuthConflictRecovery(false);
         await signOut(auth).catch(() => {});
         setUser(null);
         setPlatformOwner(null);
         setMemberships([]);
+        setActiveSignInProvider(null);
+        setLinkedProviders([]);
         setMembershipsLoaded(true);
         setAuthReady(true);
         return;
       }
 
       setUser(firebaseUser);
+      setActiveSignInProvider(verification.activeProvider);
+      setLinkedProviders(verification.linkedProviders);
       setAuthError(null);
+      setAuthConflictRecovery(false);
       setInvitationClaimError(null);
       setMembershipsLoaded(false);
 
-      const normalizedEmail = firebaseUser.email.toLowerCase();
+      const normalizedEmail = verification.email;
       const displayName = (firebaseUser.displayName || normalizedEmail.split('@')[0] || 'Pengguna').slice(0, 120);
 
       // Validate Firestore connectivity once authenticated
@@ -127,23 +189,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.warn('User profile sync warning:', err);
       }
 
-      // Claim invitations only after Firebase confirms this verified Google identity.
-      try {
-        const claimInvitations = httpsCallable<unknown, { claimedCount: number }>(
-          functions,
-          'claimInstitutionInvitations'
-        );
-        await claimInvitations({});
-      } catch (err) {
-        console.warn('Institution invitation claim notice:', err);
-        setInvitationClaimError('Jemputan belum dapat disahkan. Muat semula halaman untuk mencuba semula.');
-      }
+      // Claim invitations only after Firebase confirms this verified identity.
+      await claimPendingInvitations();
+      if (cancelled) return;
 
-      // Dual Platform Owner verified UID bootstrap + Firestore-enforced resolution
-      // Frontend email check ONLY triggers the bootstrap write attempt;
-      // Firestore Security Rules enforce server-side allowlist, email_verified, google.com & UID binding.
+      // Dual Platform Owner verified UID bootstrap + Firestore-enforced resolution.
+      // Strictly restricted to verified Google sign-in + allowlist; Microsoft sign-in cannot bootstrap Platform Owner.
+      const ownerEligible = isPlatformOwnerBootstrapEligible({
+        email: normalizedEmail,
+        emailVerified: firebaseUser.emailVerified,
+        signInProvider: verification.activeProvider,
+        allowlistedEmails: APPROVED_PLATFORM_OWNER_EMAILS
+      });
+
       const ownerDocRef = doc(db, 'platformOwners', firebaseUser.uid);
-      if (APPROVED_PLATFORM_OWNER_EMAILS.has(normalizedEmail)) {
+      if (ownerEligible) {
         try {
           const ownerSnap = await getDoc(ownerDocRef);
           if (!ownerSnap.exists()) {
@@ -165,36 +225,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch (err) {
           console.warn('Platform owner bootstrap/sync notice:', err);
         }
-      }
 
-      // Subscribe strictly to the authoritative /platformOwners/{uid} record
-      unsubOwner = onSnapshot(
-        ownerDocRef,
-        (snap) => {
-          if (snap.exists()) {
-            const data = snap.data();
-            if (data.role === 'PLATFORM_OWNER' && data.status === 'ACTIVE' && data.uid === firebaseUser.uid) {
-              setPlatformOwner({
-                uid: data.uid,
-                email: data.email,
-                displayName: data.displayName,
-                role: 'PLATFORM_OWNER',
-                status: 'ACTIVE',
-                createdAt: normalizeTimestamp(data.createdAt),
-                lastLoginAt: data.lastLoginAt ? normalizeTimestamp(data.lastLoginAt) : undefined
-              });
+        // Subscribe strictly to the authoritative /platformOwners/{uid} record for eligible Google owners
+        unsubOwner = onSnapshot(
+          ownerDocRef,
+          (snap) => {
+            if (snap.exists()) {
+              const data = snap.data();
+              if (data.role === 'PLATFORM_OWNER' && data.status === 'ACTIVE' && data.uid === firebaseUser.uid) {
+                setPlatformOwner({
+                  uid: data.uid,
+                  email: data.email,
+                  displayName: data.displayName,
+                  role: 'PLATFORM_OWNER',
+                  status: 'ACTIVE',
+                  createdAt: normalizeTimestamp(data.createdAt),
+                  lastLoginAt: data.lastLoginAt ? normalizeTimestamp(data.lastLoginAt) : undefined
+                });
+              } else {
+                setPlatformOwner(null);
+              }
             } else {
               setPlatformOwner(null);
             }
-          } else {
+          },
+          () => {
+            // Non-owners receive PERMISSION_DENIED on /platformOwners/{theirUid} — expected under Default Deny
             setPlatformOwner(null);
           }
-        },
-        () => {
-          // Non-owners will receive PERMISSION_DENIED on /platformOwners/{theirUid} — expected under Default Deny
-          setPlatformOwner(null);
-        }
-      );
+        );
+      } else {
+        setPlatformOwner(null);
+      }
 
       // Subscribe strictly to user's own membership index (/users/{uid}/memberships)
       const membershipsColRef = collection(db, 'users', firebaseUser.uid, 'memberships');
@@ -230,30 +292,94 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => {
+      cancelled = true;
       unsubAuth();
       if (unsubMemberships) unsubMemberships();
       if (unsubOwner) unsubOwner();
     };
-  }, []);
+  }, [claimPendingInvitations]);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithProvider = useCallback(async (providerId: ApprovedAuthProviderId) => {
     if (!auth) {
       setAuthError(
         authInitError ||
           'Firebase Authentication tidak dapat dimulakan daripada firebase-applet-config.json.'
       );
+      setAuthConflictRecovery(false);
       return;
     }
-    setIsSigningIn(true);
+
+    setSigningInProvider(providerId);
     setAuthError(null);
+    setAuthConflictRecovery(false);
+
     try {
-      await signInWithPopup(auth, googleProvider);
+      const oauthProvider = providerId === 'microsoft.com' ? microsoftProvider : googleProvider;
+      await signInWithPopup(auth, oauthProvider);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Log masuk Google gagal.';
-      setAuthError(msg);
+      const mapped = mapAuthError(error, providerId, 'signin');
+      setAuthError(mapped.message);
+      setAuthConflictRecovery(mapped.isAccountConflict);
     } finally {
-      setIsSigningIn(false);
+      setSigningInProvider(null);
     }
+  }, []);
+
+  const signInWithMicrosoft = useCallback(async () => {
+    await signInWithProvider('microsoft.com');
+  }, [signInWithProvider]);
+
+  const signInWithGoogle = useCallback(async () => {
+    await signInWithProvider('google.com');
+  }, [signInWithProvider]);
+
+  const linkMicrosoftAccount = useCallback(async () => {
+    if (!auth || !auth.currentUser) {
+      setLinkFeedback({
+        type: 'error',
+        message: 'Sila log masuk terlebih dahulu sebelum memautkan akaun Microsoft 365.'
+      });
+      return;
+    }
+
+    const currentProviders = extractLinkedApprovedProviders(auth.currentUser.providerData);
+    if (currentProviders.includes('microsoft.com')) {
+      setLinkedProviders(currentProviders);
+      setLinkFeedback({
+        type: 'info',
+        message: 'Akaun Microsoft 365 telahpun dipautkan kepada UID ini.'
+      });
+      return;
+    }
+
+    setIsLinkingMicrosoft(true);
+    setLinkFeedback(null);
+
+    try {
+      const result = await linkWithPopup(auth.currentUser, microsoftProvider);
+      await result.user.reload();
+      await result.user.getIdToken(true);
+      const updatedProviders = extractLinkedApprovedProviders(result.user.providerData);
+      setLinkedProviders(updatedProviders);
+      await claimPendingInvitations();
+      setLinkFeedback({
+        type: 'success',
+        message:
+          'Akaun Microsoft 365 berjaya dipautkan ke UID Firebase sedia ada anda. Semua keahlian institusi anda kekal aktif.'
+      });
+    } catch (error) {
+      const mapped = mapAuthError(error, 'microsoft.com', 'link');
+      setLinkFeedback({
+        type: mapped.isCancellation ? 'info' : 'error',
+        message: mapped.message
+      });
+    } finally {
+      setIsLinkingMicrosoft(false);
+    }
+  }, [claimPendingInvitations]);
+
+  const clearLinkFeedback = useCallback(() => {
+    setLinkFeedback(null);
   }, []);
 
   const signOutUser = useCallback(async () => {
@@ -261,14 +387,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await signOut(auth);
   }, []);
 
-  // Platform Owner privilege strictly requires the verified Firestore record
+  const isSigningIn = signingInProvider !== null;
+
+  // Platform Owner privilege strictly requires the verified Google sign-in + verified Firestore record
   const isPlatformOwner = Boolean(
     user &&
-    user.emailVerified &&
-    platformOwner &&
-    platformOwner.status === 'ACTIVE' &&
-    platformOwner.role === 'PLATFORM_OWNER' &&
-    platformOwner.uid === user.uid
+      user.emailVerified &&
+      isApprovedAuthProvider(activeSignInProvider) &&
+      activeSignInProvider === 'google.com' &&
+      platformOwner &&
+      platformOwner.status === 'ACTIVE' &&
+      platformOwner.role === 'PLATFORM_OWNER' &&
+      platformOwner.uid === user.uid
   );
 
   return (
@@ -277,13 +407,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         authReady,
         isSigningIn,
+        signingInProvider,
         authError,
+        authConflictRecovery,
         invitationClaimError,
+        activeSignInProvider,
+        linkedProviders,
+        isLinkingMicrosoft,
+        linkFeedback,
         platformOwner,
         isPlatformOwner,
         memberships,
         membershipsLoaded,
+        signInWithMicrosoft,
         signInWithGoogle,
+        linkMicrosoftAccount,
+        clearLinkFeedback,
         signOutUser
       }}
     >
