@@ -238,6 +238,51 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   return { eventId, status };
 });
 
+export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
+  const { uid, signInProvider } = requireSignedIn(request);
+  const { institutionId, eventId } = request.data || {};
+  if (typeof eventId !== 'string' || !validId.test(eventId)) {
+    throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
+  }
+  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+
+  const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
+  const activationLockRef = eventRef.collection('_system').doc('activation');
+  await db.runTransaction(async (transaction) => {
+    const [eventSnapshot, activationLock] = await Promise.all([
+      transaction.get(eventRef),
+      transaction.get(activationLockRef)
+    ]);
+    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    const lockStartedAt = activationLock.data()?.startedAt;
+    if (
+      activationLock.exists &&
+      lockStartedAt instanceof Timestamp &&
+      Date.now() - lockStartedAt.toMillis() < ACTIVATION_LOCK_TTL_MS
+    ) {
+      throw new HttpsError('failed-precondition', 'Sesi sedang diaktifkan. Sila cuba padam semula sebentar lagi.');
+    }
+    transaction.update(eventRef, {
+      status: 'CLOSED',
+      closedAt: FieldValue.serverTimestamp(),
+      closedByUid: uid,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+
+  const attendanceSnapshot = await db.collection(`institutions/${institutionId}/attendanceRecords`)
+    .where('eventId', '==', eventId)
+    .get();
+  for (let offset = 0; offset < attendanceSnapshot.docs.length; offset += BATCH_LIMIT) {
+    const batch = db.batch();
+    attendanceSnapshot.docs.slice(offset, offset + BATCH_LIMIT).forEach((document) => batch.delete(document.ref));
+    await batch.commit();
+  }
+  await db.recursiveDelete(eventRef);
+
+  return { eventId, deleted: true };
+});
+
 async function requirePlatformOwner(uid, { email: tokenEmail, signInProvider }) {
   const [ownerSnapshot, userRecord] = await Promise.all([
     db.doc(`platformOwners/${uid}`).get(),

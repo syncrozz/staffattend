@@ -8,7 +8,8 @@ import {
   Search,
   RotateCcw,
   Eye,
-  Users
+  Users,
+  Trash2
 } from 'lucide-react';
 import { EventItem, EventStatus, AttendanceRecord, Staff } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
@@ -23,6 +24,7 @@ interface EventManagementViewProps {
   onSetEventStatus: (eventId: string, newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED') => Promise<void>;
   onActivateEvent: (eventId: string) => Promise<void>;
   onCreateEvent: (newEvent: { name: string; targetDepartments: string[] | null }) => Promise<void>;
+  onDeleteEvent: (eventId: string) => Promise<void>;
 }
 
 export const EventManagementView: React.FC<EventManagementViewProps> = ({
@@ -34,6 +36,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   onSetEventStatus,
   onActivateEvent,
   onCreateEvent,
+  onDeleteEvent,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | EventStatus>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
@@ -98,6 +101,26 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       setCreateError(null);
     } catch (error) {
       setCreateError(error instanceof Error ? error.message : 'Gagal mengubah status sesi.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteEvent = async (event: EventItem, attendeeCount: number) => {
+    if (!isInstitutionAdmin || isSubmitting) return;
+    const attendanceWarning = attendeeCount > 0
+      ? ` Sebanyak ${attendeeCount} rekod kehadiran juga akan dipadam.`
+      : '';
+    if (!window.confirm(
+      `Padam sesi "${event.name}" secara kekal?${attendanceWarning} Sesi aktif akan dihentikan dahulu. Tindakan ini tidak boleh dibatalkan.`
+    )) return;
+
+    setIsSubmitting(true);
+    try {
+      await onDeleteEvent(event.id);
+      setCreateError(null);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Gagal memadam sesi.');
     } finally {
       setIsSubmitting(false);
     }
@@ -350,6 +373,15 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                           </button>
                         </>
                       )}
+                      <button
+                        disabled={isSubmitting}
+                        onClick={() => void handleDeleteEvent(event, attendeeCount)}
+                        className="p-1.5 text-rose-300 hover:text-white hover:bg-rose-900/70 bg-rose-950/40 disabled:opacity-50 border border-rose-500/30 rounded-xl cursor-pointer"
+                        title="Padam sesi dan rekod kehadiran"
+                        aria-label={`Padam sesi ${event.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   )}
                 </div>

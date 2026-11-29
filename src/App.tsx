@@ -233,6 +233,12 @@ export default function App() {
     handleSelectEvent(eventId);
   };
 
+  const handleDeleteEvent = async (eventId: string): Promise<void> => {
+    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    await attendanceEngine.deleteEvent(activeInstitutionId, eventId);
+    if (selectedEventId === eventId) handleSelectEvent(null);
+  };
+
   const handleProcessScan = async (qrString: string, method: ScanMethod, eventId = activeEvent?.id): Promise<ScanResult> => {
     if (!activeInstitutionId || !isOperator) {
       return {
@@ -383,6 +389,7 @@ export default function App() {
               onSetEventStatus={handleSetEventStatus}
               onActivateEvent={handleActivateEvent}
               onCreateEvent={handleCreateEvent}
+              onDeleteEvent={handleDeleteEvent}
             />
           )}
 

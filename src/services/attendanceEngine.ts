@@ -383,6 +383,18 @@ class AttendanceEngine {
     }
   }
 
+  public async deleteEvent(institutionId: string, eventId: string): Promise<void> {
+    try {
+      const deleteSession = httpsCallable<
+        { institutionId: string; eventId: string },
+        { eventId: string; deleted: true }
+      >(functions, 'deleteSession');
+      await deleteSession({ institutionId, eventId });
+    } catch (error) {
+      throw error instanceof Error ? error : new Error('Gagal memadam sesi.');
+    }
+  }
+
   // Atomic Firestore Transaction Scan Processing (Server-Authoritative Confirmation)
   public async processScan(params: {
     institutionId: string;
