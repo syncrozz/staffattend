@@ -69,7 +69,15 @@ interface InstitutionContextValue {
 const InstitutionContext = createContext<InstitutionContextValue | undefined>(undefined);
 
 export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, authReady, isPlatformOwner, memberships, membershipsLoaded } = useAuth();
+  const {
+    user,
+    authReady,
+    activeSignInProvider,
+    isPlatformOwner,
+    memberships,
+    membershipsLoaded,
+    reconcileMembershipAccess
+  } = useAuth();
 
   const [activeInstitutionId, setActiveInstitutionId] = useState<string | null>(() => {
     try {
@@ -81,8 +89,10 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [activeInstitution, setActiveInstitution] = useState<Institution | null>(null);
   const [activeSettings, setActiveSettings] = useState<InstitutionSettings | null>(null);
   const [activeMember, setActiveMember] = useState<InstitutionMember | null>(null);
+  const [activeMemberLoaded, setActiveMemberLoaded] = useState<boolean>(false);
   const [allInstitutions, setAllInstitutions] = useState<Institution[]>([]);
   const [institutionReady, setInstitutionReady] = useState<boolean>(false);
+  const reconciledKeyRef = React.useRef<string | null>(null);
 
   // Platform owners can list all institutions
   useEffect(() => {
@@ -167,8 +177,10 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       setActiveInstitution(null);
       setActiveSettings(null);
       setActiveMember(null);
+      setActiveMemberLoaded(false);
       return;
     }
+    setActiveMemberLoaded(false);
 
     const instPath = `institutions/${activeInstitutionId}`;
     const unsubInst = onSnapshot(
@@ -227,10 +239,11 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       (snap) => {
         if (snap.exists()) {
           const d = snap.data();
-          if (d.status === 'ACTIVE' && d.uid === user.uid) {
+          const memberUid = typeof d.uid === 'string' && d.uid ? d.uid : snap.id;
+          if (d.status === 'ACTIVE' && memberUid === user.uid) {
             setActiveMember({
-              uid: d.uid,
-              institutionId: d.institutionId,
+              uid: memberUid,
+              institutionId: d.institutionId || activeInstitutionId,
               email: d.email,
               displayName: d.displayName,
               role: d.role,
@@ -245,9 +258,11 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         } else {
           setActiveMember(null);
         }
+        setActiveMemberLoaded(true);
       },
       () => {
         setActiveMember(null);
+        setActiveMemberLoaded(true);
       }
     );
 
@@ -257,6 +272,43 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       unsubMember();
     };
   }, [user, activeInstitutionId]);
+
+  // If user's membership summary indicates active INSTITUTION_ADMIN via Google but canonical member doc is missing or stale,
+  // request server-authoritative reconciliation (server verifies ACCEPTED appointment before repairing docs).
+  useEffect(() => {
+    if (
+      !user ||
+      !activeInstitutionId ||
+      !activeMemberLoaded ||
+      activeSignInProvider !== 'google.com'
+    ) {
+      return;
+    }
+
+    const activeSummary = memberships.find(
+      (m) => m.institutionId === activeInstitutionId && m.status === 'ACTIVE'
+    );
+    const hasCanonicalAdminMember =
+      activeMember?.status === 'ACTIVE' &&
+      activeMember.uid === user.uid &&
+      activeMember.role === 'INSTITUTION_ADMIN';
+
+    if (activeSummary?.role === 'INSTITUTION_ADMIN' && !hasCanonicalAdminMember) {
+      const attemptKey = `${user.uid}:${activeInstitutionId}`;
+      if (reconciledKeyRef.current !== attemptKey) {
+        reconciledKeyRef.current = attemptKey;
+        void reconcileMembershipAccess();
+      }
+    }
+  }, [
+    user,
+    activeInstitutionId,
+    activeMemberLoaded,
+    activeMember,
+    memberships,
+    activeSignInProvider,
+    reconcileMembershipAccess
+  ]);
 
   const selectInstitution = useCallback((institutionId: string) => {
     setActiveInstitutionId(institutionId);
@@ -520,7 +572,8 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
 
   const effectiveRole: InstitutionRole | null = activeMember?.status === 'ACTIVE' ? activeMember.role : null;
-  const isInstitutionAdmin = effectiveRole === 'INSTITUTION_ADMIN';
+  const isInstitutionActive = !activeInstitution || activeInstitution.status === 'ACTIVE';
+  const isInstitutionAdmin = effectiveRole === 'INSTITUTION_ADMIN' && isInstitutionActive;
   const isOperator = effectiveRole === 'INSTITUTION_ADMIN' || effectiveRole === 'OPERATOR';
   const isViewer = effectiveRole === 'INSTITUTION_ADMIN' || effectiveRole === 'OPERATOR' || effectiveRole === 'VIEWER';
 

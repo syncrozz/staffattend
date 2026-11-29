@@ -3,6 +3,7 @@ import { getAnalytics, isSupported, Analytics } from 'firebase/analytics';
 import { getAuth, GoogleAuthProvider, OAuthProvider, Auth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, Firestore, Timestamp } from 'firebase/firestore';
 import rawAppletConfig from '../../firebase-applet-config.json';
+export { MICROSOFT_AUTH_ENABLED } from '../utils/authIdentity';
 
 export const firebaseConfig = {
   apiKey: rawAppletConfig.apiKey || '',

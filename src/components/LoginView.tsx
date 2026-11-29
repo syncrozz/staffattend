@@ -1,7 +1,8 @@
 import React from 'react';
-import { ShieldCheck, AlertTriangle, Lock, Globe, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Lock, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { firebaseConfig } from '../services/firebase';
+import { ApprovedAuthProviderId, getMicrosoftAuthEnabled } from '../utils/authIdentity';
 
 const MicrosoftLogo: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 21 21" className={className} aria-hidden="true">
@@ -33,16 +34,27 @@ const GoogleLogo: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' })
   </svg>
 );
 
-export const LoginView: React.FC = () => {
-  const {
-    signInWithMicrosoft,
-    signInWithGoogle,
-    isSigningIn,
-    signingInProvider,
-    authError,
-    authConflictRecovery
-  } = useAuth();
+export interface LoginCardProps {
+  isSigningIn: boolean;
+  signingInProvider: ApprovedAuthProviderId | null;
+  authError: string | null;
+  authConflictRecovery: boolean;
+  microsoftAuthEnabled: boolean;
+  projectId: string;
+  onSignInWithGoogle: () => void;
+  onSignInWithMicrosoft: () => void;
+}
 
+export const LoginCard: React.FC<LoginCardProps> = ({
+  isSigningIn,
+  signingInProvider,
+  authError,
+  authConflictRecovery,
+  microsoftAuthEnabled,
+  projectId,
+  onSignInWithGoogle,
+  onSignInWithMicrosoft
+}) => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
       <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-7 shadow-2xl space-y-5">
@@ -59,22 +71,6 @@ export const LoginView: React.FC = () => {
               <span className="text-blue-400">ATTEND</span>
             </h1>
             <p className="text-xs text-slate-400">Platform Kehadiran Multi-Institusi (SES v4.5)</p>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-indigo-950/40 border border-indigo-500/30 space-y-2 text-xs text-slate-300">
-          <div className="flex items-center space-x-2 text-indigo-300 font-bold">
-            <ShieldCheck className="w-4 h-4 flex-shrink-0" />
-            <span>Pengesahan Rasmi Microsoft 365 MARA</span>
-          </div>
-          <p className="leading-relaxed text-slate-300/90">
-            Anda akan dibawa ke laman rasmi Microsoft untuk mengesahkan identiti. STAFFATTEND tidak meminta atau menyimpan kata laluan Microsoft anda.
-          </p>
-          <div className="pt-1.5 border-t border-indigo-500/20 flex items-start space-x-2 text-[11px] text-indigo-200/90">
-            <Globe className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0 mt-0.5" />
-            <span>
-              Semak dan pastikan domain rasmi Microsoft (<code className="font-mono text-white">login.microsoftonline.com</code>) dipaparkan pada tetingkap log masuk sebelum memasukkan kelayakan akaun anda.
-            </span>
           </div>
         </div>
 
@@ -102,46 +98,14 @@ export const LoginView: React.FC = () => {
         )}
 
         <div className="space-y-3">
-          {/* Primary Sign-In: Microsoft 365 */}
-          <div className="space-y-1.5">
-            <button
-              id="login-microsoft-btn"
-              type="button"
-              onClick={signInWithMicrosoft}
-              disabled={isSigningIn}
-              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm py-3.5 px-4 rounded-2xl transition-all shadow-lg shadow-indigo-600/25 flex items-center justify-center space-x-2.5 cursor-pointer"
-            >
-              <MicrosoftLogo className="w-4 h-4 flex-shrink-0" />
-              <span>
-                {signingInProvider === 'microsoft.com'
-                  ? 'Sedang Mengesahkan Microsoft 365...'
-                  : 'Log Masuk dengan Microsoft'}
-              </span>
-            </button>
-            <p className="text-[11px] text-center text-slate-400">
-              Gunakan akaun rasmi Microsoft 365 MARA.
-            </p>
-          </div>
-
-          <div className="relative py-1">
-            <div className="absolute inset-0 flex items-center" aria-hidden="true">
-              <div className="w-full border-t border-slate-800" />
-            </div>
-            <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
-              <span className="bg-slate-900 px-2.5 text-slate-500 font-semibold">
-                Atau Akses Sokongan / Platform Owner
-              </span>
-            </div>
-          </div>
-
-          {/* Secondary Sign-In: Google */}
+          {/* Primary Sign-In: Google */}
           <div className="space-y-2">
             <button
               id="login-google-btn"
               type="button"
-              onClick={signInWithGoogle}
+              onClick={onSignInWithGoogle}
               disabled={isSigningIn}
-              className="w-full bg-slate-800/90 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-semibold text-xs py-2.5 px-4 rounded-xl border border-slate-700 transition-all flex items-center justify-center space-x-2 cursor-pointer"
+              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm py-3.5 px-4 rounded-2xl transition-all shadow-lg shadow-indigo-600/25 flex items-center justify-center space-x-2.5 cursor-pointer"
             >
               <GoogleLogo className="w-4 h-4 flex-shrink-0" />
               <span>
@@ -154,6 +118,34 @@ export const LoginView: React.FC = () => {
               Log masuk Google tidak memberikan akses pentadbir secara automatik. Akses Pentadbir Institusi hanya diaktifkan selepas pelantikan rasmi oleh Platform Owner.
             </p>
           </div>
+
+          {microsoftAuthEnabled && (
+            <>
+              <div className="relative py-1">
+                <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                  <div className="w-full border-t border-slate-800" />
+                </div>
+                <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
+                  <span className="bg-slate-900 px-2.5 text-slate-500 font-semibold">Atau</span>
+                </div>
+              </div>
+
+              <button
+                id="login-microsoft-btn"
+                type="button"
+                onClick={onSignInWithMicrosoft}
+                disabled={isSigningIn}
+                className="w-full bg-slate-800/90 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-semibold text-xs py-3 px-4 rounded-xl border border-slate-700 transition-all flex items-center justify-center space-x-2 cursor-pointer"
+              >
+                <MicrosoftLogo className="w-4 h-4 flex-shrink-0" />
+                <span>
+                  {signingInProvider === 'microsoft.com'
+                    ? 'Sedang Mengesahkan Microsoft...'
+                    : 'Log Masuk dengan Microsoft'}
+                </span>
+              </button>
+            </>
+          )}
         </div>
 
         <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
@@ -161,9 +153,39 @@ export const LoginView: React.FC = () => {
             <Lock className="w-3 h-3" />
             <span>Default Deny + Tenant Isolated</span>
           </span>
-          <span className="font-mono">{firebaseConfig.projectId}</span>
+          <span className="font-mono">{projectId}</span>
         </div>
       </div>
     </div>
+  );
+};
+
+export interface LoginViewProps {
+  microsoftAuthEnabled?: boolean;
+}
+
+export const LoginView: React.FC<LoginViewProps> = ({
+  microsoftAuthEnabled = getMicrosoftAuthEnabled()
+}) => {
+  const {
+    signInWithMicrosoft,
+    signInWithGoogle,
+    isSigningIn,
+    signingInProvider,
+    authError,
+    authConflictRecovery
+  } = useAuth();
+
+  return (
+    <LoginCard
+      isSigningIn={isSigningIn}
+      signingInProvider={signingInProvider}
+      authError={authError}
+      authConflictRecovery={authConflictRecovery}
+      microsoftAuthEnabled={microsoftAuthEnabled}
+      projectId={firebaseConfig.projectId}
+      onSignInWithGoogle={signInWithGoogle}
+      onSignInWithMicrosoft={signInWithMicrosoft}
+    />
   );
 };

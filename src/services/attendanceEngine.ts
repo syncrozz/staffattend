@@ -407,7 +407,12 @@ class AttendanceEngine {
         typeof callableError === 'object' && callableError !== null && 'code' in callableError
           ? String((callableError as { code?: unknown }).code || '')
           : '';
-      if (code === 'functions/permission-denied' || code === 'functions/invalid-argument') {
+      if (
+        code === 'functions/permission-denied' ||
+        code === 'permission-denied' ||
+        code === 'functions/invalid-argument' ||
+        code === 'invalid-argument'
+      ) {
         throw callableError instanceof Error
           ? callableError
           : new Error('Gagal mengemas kini tajuk acara.');

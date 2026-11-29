@@ -3,6 +3,7 @@ import { QrCode, Volume2, VolumeX, Radio, ShieldCheck, Cloud, Download, LogOut, 
 import { EventItem, InstitutionRole } from '../types';
 import { soundService } from '../services/soundService';
 import { useAuth } from '../contexts/AuthContext';
+import { getMicrosoftAuthEnabled } from '../utils/authIdentity';
 import { AccountIdentityModal } from './AccountIdentityModal';
 
 interface InstitutionOption {
@@ -45,6 +46,8 @@ export const Header: React.FC<HeaderProps> = ({
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
   const [isIdentityModalOpen, setIsIdentityModalOpen] = useState<boolean>(false);
   const hasMicrosoftLinked = linkedProviders.includes('microsoft.com');
+  const microsoftAuthEnabled = getMicrosoftAuthEnabled();
+  const showMicrosoftLinkPrompt = microsoftAuthEnabled && !hasMicrosoftLinked;
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -131,18 +134,20 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => setIsIdentityModalOpen(true)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold border flex items-center space-x-1 cursor-pointer ${
-                hasMicrosoftLinked
-                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                  : 'bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border-indigo-500/40'
+                showMicrosoftLinkPrompt
+                  ? 'bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border-indigo-500/40'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
               }`}
               title={
-                hasMicrosoftLinked
-                  ? `Identiti aktif: ${activeSignInProvider === 'microsoft.com' ? 'Microsoft 365' : 'Google'}`
-                  : 'Pautkan akaun Microsoft 365 ke UID ini'
+                microsoftAuthEnabled
+                  ? hasMicrosoftLinked
+                    ? `Identiti aktif: ${activeSignInProvider === 'microsoft.com' ? 'Microsoft 365' : 'Google'}`
+                    : 'Pautkan akaun Microsoft 365 ke UID ini'
+                  : 'Maklumat identiti akaun'
               }
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{hasMicrosoftLinked ? 'Identiti' : 'Pautkan M365'}</span>
+              <span className="hidden sm:inline">{showMicrosoftLinkPrompt ? 'Pautkan M365' : 'Identiti'}</span>
             </button>
             <button
               id="header-signout-btn"

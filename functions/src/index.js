@@ -21,6 +21,11 @@ import {
 } from './authGuard.js';
 import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
 import { buildSessionDraftDocument } from './eventDate.js';
+import {
+  evaluateInstitutionAdminAccess,
+  isAcceptedAdminAppointmentValid,
+  normalizeAuthEmail
+} from './institutionAdminAuth.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -35,28 +40,148 @@ function requireSignedIn(request) {
   return assertSignedInRequest(request, HttpsError);
 }
 
+async function fetchAdminInvitationSnapshot(institutionId, verifiedEmail) {
+  if (!verifiedEmail) return null;
+  try {
+    return await db.doc(`institutionInvitations/${invitationDocumentId(institutionId, verifiedEmail)}`).get();
+  } catch {
+    return null;
+  }
+}
+
+async function reconcileInstitutionAdminMembershipDocs({
+  uid,
+  institutionId,
+  userRecord,
+  signInProvider,
+  evaluation
+}) {
+  if (!evaluation?.allowed || !evaluation.needsReconciliation) return;
+
+  const verifiedEmail = evaluation.verifiedEmail || normalizeAuthEmail(userRecord?.email);
+  if (!verifiedEmail) return;
+
+  const institutionRef = db.doc(`institutions/${institutionId}`);
+  const memberRef = db.doc(`institutions/${institutionId}/members/${uid}`);
+  const membershipRef = db.doc(`users/${uid}/memberships/${institutionId}`);
+  const invitationRef = db.doc(`institutionInvitations/${invitationDocumentId(institutionId, verifiedEmail)}`);
+
+  await db.runTransaction(async (transaction) => {
+    const [institutionSnap, memberSnap, membershipSnap, invitationSnap] = await Promise.all([
+      transaction.get(institutionRef),
+      transaction.get(memberRef),
+      transaction.get(membershipRef),
+      transaction.get(invitationRef)
+    ]);
+
+    const recheck = evaluateInstitutionAdminAccess({
+      uid,
+      institutionId,
+      institutionData: institutionSnap.exists ? institutionSnap.data() : null,
+      memberData: memberSnap.exists ? memberSnap.data() : null,
+      userMembershipData: membershipSnap.exists ? membershipSnap.data() : null,
+      appointmentData: invitationSnap.exists ? invitationSnap.data() : null,
+      userRecord,
+      signInProvider
+    });
+
+    if (!recheck.allowed) {
+      throw new HttpsError('permission-denied', 'Akses pentadbir institusi tidak dibenarkan.');
+    }
+    if (!recheck.needsReconciliation) return;
+
+    const instData = institutionSnap.data() || {};
+    const invData = invitationSnap.exists ? invitationSnap.data() : null;
+    const memberData = memberSnap.exists ? memberSnap.data() : null;
+    const displayName = (
+      memberData?.displayName ||
+      invData?.displayName ||
+      userRecord?.displayName ||
+      verifiedEmail.split('@')[0] ||
+      'Admin'
+    ).slice(0, 120);
+    const assignedByUid =
+      memberData?.assignedByUid ||
+      invData?.appointedByUid ||
+      invData?.invitedByUid ||
+      uid;
+    const now = FieldValue.serverTimestamp();
+
+    if (recheck.reconcileMember) {
+      transaction.set(
+        memberRef,
+        {
+          uid,
+          institutionId,
+          email: verifiedEmail,
+          displayName,
+          role: 'INSTITUTION_ADMIN',
+          status: 'ACTIVE',
+          assignedByUid,
+          ...(!memberSnap.exists || !memberData?.createdAt ? { createdAt: now } : {}),
+          updatedAt: now
+        },
+        { merge: true }
+      );
+    }
+
+    if (recheck.reconcileUserMembership) {
+      transaction.set(membershipRef, {
+        uid,
+        institutionId,
+        institutionName: instData.name || institutionId,
+        institutionCode: instData.code || institutionId.toUpperCase(),
+        role: 'INSTITUTION_ADMIN',
+        status: 'ACTIVE',
+        updatedAt: now
+      });
+    }
+  });
+}
+
 async function requireInstitutionAdmin(uid, institutionId, signInProvider = null) {
   if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
     throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
   }
 
-  const [institutionSnapshot, memberSnapshot, userRecord] = await Promise.all([
+  const [institutionSnapshot, memberSnapshot, userMembershipSnapshot, userRecord] = await Promise.all([
     db.doc(`institutions/${institutionId}`).get(),
     db.doc(`institutions/${institutionId}/members/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${institutionId}`).get(),
     auth.getUser(uid)
   ]);
 
-  assertVerifiedFirebaseUserRecord(userRecord, signInProvider, HttpsError, 'permission-denied');
+  const verifiedRecord = assertVerifiedFirebaseUserRecord(
+    userRecord,
+    signInProvider,
+    HttpsError,
+    'permission-denied'
+  );
+  const invitationSnapshot = await fetchAdminInvitationSnapshot(institutionId, verifiedRecord.email);
 
-  if (
-    !institutionSnapshot.exists ||
-    institutionSnapshot.data()?.status !== 'ACTIVE' ||
-    !memberSnapshot.exists ||
-    memberSnapshot.data()?.uid !== uid ||
-    memberSnapshot.data()?.status !== 'ACTIVE' ||
-    memberSnapshot.data()?.role !== 'INSTITUTION_ADMIN'
-  ) {
+  const evaluation = evaluateInstitutionAdminAccess({
+    uid,
+    institutionId,
+    institutionData: institutionSnapshot.exists ? institutionSnapshot.data() : null,
+    memberData: memberSnapshot.exists ? memberSnapshot.data() : null,
+    userMembershipData: userMembershipSnapshot.exists ? userMembershipSnapshot.data() : null,
+    appointmentData: invitationSnapshot?.exists ? invitationSnapshot.data() : null,
+    userRecord,
+    signInProvider
+  });
+
+  if (!evaluation.allowed) {
     throw new HttpsError('permission-denied', 'Akses pentadbir institusi tidak dibenarkan.');
+  }
+
+  if (evaluation.needsReconciliation) {
+    await reconcileInstitutionAdminMembershipDocs({
+      uid,
+      institutionId,
+      userRecord,
+      signInProvider,
+      evaluation
+    });
   }
 }
 
@@ -350,20 +475,34 @@ async function requireInstitutionMemberAdmin(uid, institutionId, { email: tokenE
     throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
   }
 
-  const [institutionSnapshot, memberSnapshot, ownerSnapshot, userRecord] = await Promise.all([
+  const [institutionSnapshot, memberSnapshot, userMembershipSnapshot, ownerSnapshot, userRecord] = await Promise.all([
     db.doc(`institutions/${institutionId}`).get(),
     db.doc(`institutions/${institutionId}/members/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${institutionId}`).get(),
     db.doc(`platformOwners/${uid}`).get(),
     auth.getUser(uid)
   ]);
 
-  assertVerifiedFirebaseUserRecord(userRecord, signInProvider, HttpsError, 'permission-denied');
+  const verifiedRecord = assertVerifiedFirebaseUserRecord(
+    userRecord,
+    signInProvider,
+    HttpsError,
+    'permission-denied'
+  );
+  const invitationSnapshot = await fetchAdminInvitationSnapshot(institutionId, verifiedRecord.email);
 
-  const member = memberSnapshot.data();
-  const isInstitutionAdmin = memberSnapshot.exists &&
-    member?.uid === uid &&
-    member?.status === 'ACTIVE' &&
-    member?.role === 'INSTITUTION_ADMIN';
+  const adminEvaluation = evaluateInstitutionAdminAccess({
+    uid,
+    institutionId,
+    institutionData: institutionSnapshot.exists ? institutionSnapshot.data() : null,
+    memberData: memberSnapshot.exists ? memberSnapshot.data() : null,
+    userMembershipData: userMembershipSnapshot.exists ? userMembershipSnapshot.data() : null,
+    appointmentData: invitationSnapshot?.exists ? invitationSnapshot.data() : null,
+    userRecord,
+    signInProvider
+  });
+
+  const isInstitutionAdmin = adminEvaluation.allowed;
   const isPlatformOwner = isVerifiedPlatformOwnerRecord({
     uid,
     tokenEmail,
@@ -379,6 +518,16 @@ async function requireInstitutionMemberAdmin(uid, institutionId, { email: tokenE
     (!isInstitutionAdmin && !isPlatformOwner)
   ) {
     throw new HttpsError('permission-denied', 'Akses pengurusan ahli institusi tidak dibenarkan.');
+  }
+
+  if (isInstitutionAdmin && adminEvaluation.needsReconciliation) {
+    await reconcileInstitutionAdminMembershipDocs({
+      uid,
+      institutionId,
+      userRecord,
+      signInProvider,
+      evaluation: adminEvaluation
+    });
   }
 
   return { institutionSnapshot, isInstitutionAdmin, isPlatformOwner };
@@ -467,9 +616,11 @@ async function writeInstitutionMembership({
     }
 
     const currentMember = memberSnapshot.data();
-    if (memberSnapshot.exists && currentMember?.email?.toLowerCase() !== email) {
+    const currentMemberEmail = normalizeAuthEmail(currentMember?.email);
+    if (memberSnapshot.exists && currentMemberEmail && currentMemberEmail !== email) {
       throw new HttpsError('already-exists', 'UID ini telah dipautkan kepada emel lain dalam institusi.');
     }
+    const safeAssignedByUid = assignedByUid || uid;
     const now = FieldValue.serverTimestamp();
     transaction.set(memberRef, {
       uid,
@@ -478,8 +629,8 @@ async function writeInstitutionMembership({
       displayName,
       role,
       status: 'ACTIVE',
-      assignedByUid,
-      ...(!memberSnapshot.exists ? { createdAt: now } : {}),
+      assignedByUid: safeAssignedByUid,
+      ...(!memberSnapshot.exists || !currentMember?.createdAt ? { createdAt: now } : {}),
       updatedAt: now
     });
     transaction.set(membershipRef, {
@@ -564,10 +715,14 @@ async function createOrActivateAppointment({
     await assertNoOtherActiveMemberForEmail(institutionId, email, targetUser.uid);
     const displayName = requestedName || targetUser.displayName || email.split('@')[0];
 
+    const memberRef = db.doc(`institutions/${institutionId}/members/${targetUser.uid}`);
+    const membershipRef = db.doc(`users/${targetUser.uid}/memberships/${institutionId}`);
+
     await db.runTransaction(async (transaction) => {
-      const [currentInstitution, currentInv] = await Promise.all([
+      const [currentInstitution, currentInv, currentMemberSnap] = await Promise.all([
         transaction.get(db.doc(`institutions/${institutionId}`)),
-        transaction.get(invitationRef)
+        transaction.get(invitationRef),
+        transaction.get(memberRef)
       ]);
       if (!currentInstitution.exists || currentInstitution.data()?.status !== 'ACTIVE') {
         throw new HttpsError('failed-precondition', 'Institusi tidak aktif.');
@@ -580,40 +735,69 @@ async function createOrActivateAppointment({
       ) {
         throw new HttpsError('already-exists', 'Pelantikan ini telahpun dituntut oleh UID lain.');
       }
+      const existingMemberData = currentMemberSnap.exists ? currentMemberSnap.data() : null;
+      const existingMemberEmail = normalizeAuthEmail(existingMemberData?.email);
+      if (currentMemberSnap.exists && existingMemberEmail && existingMemberEmail !== email) {
+        throw new HttpsError('already-exists', 'UID ini telah dipautkan kepada emel lain dalam institusi.');
+      }
+
       const now = FieldValue.serverTimestamp();
-      transaction.set(invitationRef, {
+      const preserveCreatedAt =
+        currentInv.exists && currentInv.data()?.status !== 'REVOKED'
+          ? currentInv.data()?.createdAt || now
+          : now;
+      const preserveAcceptedAt =
+        currentInv.exists &&
+        currentInv.data()?.status === 'ACCEPTED' &&
+        currentInv.data()?.acceptedUid === targetUser.uid &&
+        currentInv.data()?.acceptedAt
+          ? currentInv.data().acceptedAt
+          : now;
+
+      transaction.set(
+        invitationRef,
+        {
+          institutionId,
+          email,
+          displayName,
+          role,
+          status: 'ACCEPTED',
+          requiredProvider,
+          appointmentSource,
+          invitedByUid: actorUid,
+          appointedByUid: actorUid,
+          appointedByEmail: actorEmail,
+          createdAt: preserveCreatedAt,
+          updatedAt: now,
+          revokedAt: FieldValue.delete(),
+          revokedByUid: FieldValue.delete(),
+          acceptedAt: preserveAcceptedAt,
+          acceptedUid: targetUser.uid
+        },
+        { merge: true }
+      );
+
+      transaction.set(memberRef, {
+        uid: targetUser.uid,
         institutionId,
         email,
         displayName,
         role,
-        status: 'PENDING',
-        requiredProvider,
-        appointmentSource,
-        invitedByUid: actorUid,
-        appointedByUid: actorUid,
-        appointedByEmail: actorEmail,
-        createdAt: currentInv.exists && currentInv.data()?.status !== 'REVOKED'
-          ? currentInv.data()?.createdAt || now
-          : now,
-        updatedAt: now,
-        revokedAt: FieldValue.delete(),
-        revokedByUid: FieldValue.delete(),
-        acceptedAt: FieldValue.delete(),
-        acceptedUid: FieldValue.delete()
-      }, { merge: true });
-    });
+        status: 'ACTIVE',
+        assignedByUid: actorUid,
+        ...(!currentMemberSnap.exists || !existingMemberData?.createdAt ? { createdAt: now } : {}),
+        updatedAt: now
+      });
 
-    await writeInstitutionMembership({
-      institutionId,
-      institution,
-      uid: targetUser.uid,
-      email,
-      displayName,
-      role,
-      assignedByUid: actorUid,
-      invitationRef,
-      requirePendingInvitation: true,
-      signInProvider: role === 'INSTITUTION_ADMIN' ? 'google.com' : null
+      transaction.set(membershipRef, {
+        uid: targetUser.uid,
+        institutionId,
+        institutionName: currentInstitution.data().name || institution.name || institutionId,
+        institutionCode: currentInstitution.data().code || institution.code || institutionId.toUpperCase(),
+        role,
+        status: 'ACTIVE',
+        updatedAt: now
+      });
     });
     return { status: 'ACTIVE', email, role, acceptedUid: targetUser.uid };
   }
@@ -876,8 +1060,9 @@ export const claimInstitutionInvitations = onCall({ region: REGION }, async (req
   const email = resolveVerifiedClaimEmail(tokenEmail, signInProvider, userRecord, HttpsError);
 
   const invitationSnapshot = await db.collection('institutionInvitations').where('email', '==', email).get();
+  const allInvitations = invitationSnapshot.docs.map((document) => ({ id: document.id, ...document.data() }));
   const { claimable: invitations, skippedGoogleOnlyAdmin } = partitionInvitationsForClaim(
-    invitationSnapshot.docs.map((document) => ({ id: document.id, ...document.data() })),
+    allInvitations,
     email,
     signInProvider
   );
@@ -898,7 +1083,7 @@ export const claimInstitutionInvitations = onCall({ region: REGION }, async (req
       email,
       displayName,
       role,
-      assignedByUid: invitation.invitedByUid,
+      assignedByUid: invitation.appointedByUid || invitation.invitedByUid || uid,
       invitationRef: db.doc(`institutionInvitations/${invitation.id}`),
       requirePendingInvitation: true,
       signInProvider
@@ -906,7 +1091,68 @@ export const claimInstitutionInvitations = onCall({ region: REGION }, async (req
     claimedCount += 1;
   }
 
-  return { claimedCount, skippedGoogleOnlyAdminCount: skippedGoogleOnlyAdmin.length };
+  // Safely reconcile already-accepted INSTITUTION_ADMIN appointments whose membership docs are missing or stale.
+  let reconciledCount = 0;
+  for (const invitation of allInvitations) {
+    if (
+      invitation?.role !== 'INSTITUTION_ADMIN' ||
+      invitation?.status !== 'ACCEPTED' ||
+      invitation?.acceptedUid !== uid
+    ) {
+      continue;
+    }
+    const institutionId = invitation.institutionId;
+    if (typeof institutionId !== 'string' || !validId.test(institutionId)) continue;
+
+    const [institutionSnapshot, memberSnapshot, userMembershipSnapshot] = await Promise.all([
+      db.doc(`institutions/${institutionId}`).get(),
+      db.doc(`institutions/${institutionId}/members/${uid}`).get(),
+      db.doc(`users/${uid}/memberships/${institutionId}`).get()
+    ]);
+
+    const institutionData = institutionSnapshot.exists ? institutionSnapshot.data() : null;
+    if (
+      !isAcceptedAdminAppointmentValid({
+        uid,
+        institutionId,
+        institutionData,
+        appointmentData: invitation,
+        userRecord,
+        signInProvider
+      })
+    ) {
+      continue;
+    }
+
+    const evaluation = evaluateInstitutionAdminAccess({
+      uid,
+      institutionId,
+      institutionData,
+      memberData: memberSnapshot.exists ? memberSnapshot.data() : null,
+      userMembershipData: userMembershipSnapshot.exists ? userMembershipSnapshot.data() : null,
+      appointmentData: invitation,
+      userRecord,
+      signInProvider
+    });
+
+    if (evaluation.allowed && evaluation.needsReconciliation) {
+      await assertNoOtherActiveMemberForEmail(institutionId, email, uid);
+      await reconcileInstitutionAdminMembershipDocs({
+        uid,
+        institutionId,
+        userRecord,
+        signInProvider,
+        evaluation
+      });
+      reconciledCount += 1;
+    }
+  }
+
+  return {
+    claimedCount,
+    reconciledCount,
+    skippedGoogleOnlyAdminCount: skippedGoogleOnlyAdmin.length
+  };
 });
 
 export const listInstitutionInvitations = onCall({ region: REGION }, async (request) => {

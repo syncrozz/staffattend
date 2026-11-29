@@ -28,6 +28,7 @@ import { PlatformOwner, UserMembershipSummary } from '../types';
 import {
   ApprovedAuthProviderId,
   extractLinkedApprovedProviders,
+  getMicrosoftAuthEnabled,
   isApprovedAuthProvider,
   isPlatformOwnerBootstrapEligible,
   mapAuthError,
@@ -66,6 +67,7 @@ interface AuthContextValue {
   signInWithMicrosoft: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   linkMicrosoftAccount: () => Promise<void>;
+  reconcileMembershipAccess: () => Promise<void>;
   clearLinkFeedback: () => void;
   signOutUser: () => Promise<void>;
 }
@@ -337,6 +339,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signInWithMicrosoft = useCallback(async () => {
+    if (!getMicrosoftAuthEnabled()) {
+      return;
+    }
     await signInWithProvider('microsoft.com');
   }, [signInWithProvider]);
 
@@ -345,6 +350,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [signInWithProvider]);
 
   const linkMicrosoftAccount = useCallback(async () => {
+    if (!getMicrosoftAuthEnabled()) {
+      return;
+    }
     if (!auth || !auth.currentUser) {
       setLinkFeedback({
         type: 'error',
@@ -434,6 +442,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithMicrosoft,
         signInWithGoogle,
         linkMicrosoftAccount,
+        reconcileMembershipAccess: claimPendingInvitations,
         clearLinkFeedback,
         signOutUser
       }}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock, LogOut, ShieldAlert, Link2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { getMicrosoftAuthEnabled } from '../utils/authIdentity';
 
 export const PendingAccessView: React.FC = () => {
   const {
@@ -16,6 +17,7 @@ export const PendingAccessView: React.FC = () => {
   } = useAuth();
 
   const hasMicrosoft = linkedProviders.includes('microsoft.com');
+  const microsoftAuthEnabled = getMicrosoftAuthEnabled();
   const activeProviderLabel = activeSignInProvider === 'microsoft.com' ? 'Microsoft 365' : 'Google';
 
   return (
@@ -59,7 +61,7 @@ export const PendingAccessView: React.FC = () => {
           </p>
         </div>
 
-        {!hasMicrosoft && (
+        {microsoftAuthEnabled && !hasMicrosoft && (
           <div className="p-3.5 rounded-2xl bg-indigo-950/30 border border-indigo-500/30 space-y-2.5 text-xs">
             <p className="text-slate-300 leading-relaxed">
               Ingin menggunakan Microsoft 365 MARA pada UID yang sama? Pautkan akaun Microsoft 365 anda sekarang.

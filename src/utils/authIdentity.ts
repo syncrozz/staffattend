@@ -34,6 +34,16 @@ export interface MappedAuthError {
   message: string;
 }
 
+export const MICROSOFT_AUTH_ENABLED = false;
+
+export function isMicrosoftAuthUiEnabled(flag: boolean = MICROSOFT_AUTH_ENABLED): boolean {
+  return flag === true;
+}
+
+export function getMicrosoftAuthEnabled(): boolean {
+  return MICROSOFT_AUTH_ENABLED;
+}
+
 export function isApprovedAuthProvider(
   providerId: string | null | undefined
 ): providerId is ApprovedAuthProviderId {
@@ -199,8 +209,8 @@ export function mapAuthError(
       isAccountConflict: false,
       message:
         provider === 'microsoft.com'
-          ? 'Log masuk Microsoft 365 belum diaktifkan pada konfigurasi Firebase Authentication. Sila lengkapkan tetapan Microsoft Entra ID di Firebase Console atau gunakan log masuk Google sementara waktu.'
-          : 'Pembekal log masuk Google belum diaktifkan pada Firebase Authentication.'
+          ? 'Log masuk Microsoft belum diaktifkan buat masa ini. Sila gunakan log masuk Google.'
+          : 'Pembekal log masuk Google belum diaktifkan pada sistem pengesahan.'
     };
   }
 
@@ -209,7 +219,7 @@ export function mapAuthError(
       code,
       isCancellation: false,
       isAccountConflict: false,
-      message: 'Domain aplikasi ini belum dibenarkan dalam tetapan Authorized Domains Firebase Authentication.'
+      message: 'Log masuk tidak dibenarkan daripada domain aplikasi ini buat masa ini. Sila hubungi pentadbir sistem.'
     };
   }
 

@@ -480,6 +480,8 @@ service cloud.firestore {
         allow update: if isValidId(institutionId)
           && isValidId(eventId)
           && isInstitutionAdmin(institutionId)
+          && exists(/databases/$(database)/documents/institutions/$(institutionId))
+          && get(/databases/$(database)/documents/institutions/$(institutionId)).data.status == 'ACTIVE'
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
           && incoming().name is string
           && incoming().name.size() >= 1

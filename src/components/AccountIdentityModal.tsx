@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Link2, CheckCircle2, AlertTriangle, Info, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { getMicrosoftAuthEnabled } from '../utils/authIdentity';
 
 interface AccountIdentityModalProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
 
   const hasMicrosoft = linkedProviders.includes('microsoft.com');
   const hasGoogle = linkedProviders.includes('google.com');
+  const microsoftAuthEnabled = getMicrosoftAuthEnabled();
 
   return (
     <div
@@ -41,7 +43,9 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
                 Identiti Akaun & Pautan Pembekal
               </h2>
               <p className="text-[11px] text-slate-400">
-                Pengurusan pautan Microsoft 365 dan Google pada UID yang sama
+                {microsoftAuthEnabled || hasMicrosoft
+                  ? 'Pengurusan pautan Microsoft 365 dan Google pada UID yang sama'
+                  : 'Maklumat identiti pengesahan Google pada UID semasa'}
               </p>
             </div>
           </div>
@@ -77,17 +81,19 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
 
         <div className="space-y-2">
           <div className="text-[11px] font-semibold text-slate-300">Pembekal Dipautkan:</div>
-          <div className="grid grid-cols-2 gap-2">
-            <div
-              className={`p-2.5 rounded-xl border flex items-center justify-between ${
-                hasMicrosoft
-                  ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200'
-                  : 'bg-slate-800/50 border-slate-700/60 text-slate-400'
-              }`}
-            >
-              <span className="font-semibold">Microsoft 365</span>
-              <span>{hasMicrosoft ? 'Aktif' : 'Belum'}</span>
-            </div>
+          <div className={`grid gap-2 ${microsoftAuthEnabled || hasMicrosoft ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {(microsoftAuthEnabled || hasMicrosoft) && (
+              <div
+                className={`p-2.5 rounded-xl border flex items-center justify-between ${
+                  hasMicrosoft
+                    ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200'
+                    : 'bg-slate-800/50 border-slate-700/60 text-slate-400'
+                }`}
+              >
+                <span className="font-semibold">Microsoft 365</span>
+                <span>{hasMicrosoft ? 'Aktif' : 'Belum'}</span>
+              </div>
+            )}
             <div
               className={`p-2.5 rounded-xl border flex items-center justify-between ${
                 hasGoogle
@@ -123,7 +129,7 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
           </div>
         )}
 
-        {!hasMicrosoft && (
+        {microsoftAuthEnabled && !hasMicrosoft && (
           <div className="space-y-2.5 pt-1">
             <p className="text-[11px] leading-relaxed text-slate-400">
               Pautkan akaun rasmi Microsoft 365 MARA ke UID ini supaya semua keahlian dan peranan institusi sedia ada kekal tanpa menggabungkan akaun secara automatik.
