@@ -219,16 +219,19 @@ class AttendanceEngine {
 
   public subscribeMembers(
     institutionId: string,
-    onData: (members: InstitutionMember[]) => void
+    onData: (members: InstitutionMember[]) => void,
+    onError?: (err: unknown) => void
   ): () => void {
     if (!institutionId) {
       onData([]);
       return () => {};
     }
 
-    const path = `institutions/${institutionId}/members`;
     return onSnapshot(
-      collection(db, 'institutions', institutionId, 'members'),
+      query(
+        collection(db, 'institutions', institutionId, 'members'),
+        where('institutionId', '==', institutionId)
+      ),
       (snapshot) => {
         const list: InstitutionMember[] = [];
         snapshot.forEach((docSnap) => {
@@ -245,11 +248,12 @@ class AttendanceEngine {
             updatedAt: normalizeTimestamp(d.updatedAt)
           });
         });
-        list.sort((a, b) => a.email.localeCompare(b.email));
+        list.sort((a, b) => (a.email || '').localeCompare(b.email || ''));
         onData(list);
       },
       (error) => {
         onData([]);
+        if (onError) onError(error);
         console.warn('Members listener notice:', error);
       }
     );
@@ -257,7 +261,8 @@ class AttendanceEngine {
 
   public subscribeScannerDevices(
     institutionId: string,
-    onData: (devices: ScannerDevice[]) => void
+    onData: (devices: ScannerDevice[]) => void,
+    onError?: (err: unknown) => void
   ): () => void {
     if (!institutionId) {
       onData([]);
@@ -265,7 +270,10 @@ class AttendanceEngine {
     }
 
     return onSnapshot(
-      collection(db, 'institutions', institutionId, 'scannerDevices'),
+      query(
+        collection(db, 'institutions', institutionId, 'scannerDevices'),
+        where('institutionId', '==', institutionId)
+      ),
       (snapshot) => {
         const list: ScannerDevice[] = [];
         snapshot.forEach((docSnap) => {
@@ -285,6 +293,7 @@ class AttendanceEngine {
       },
       (error) => {
         onData([]);
+        if (onError) onError(error);
         console.warn('Scanner devices listener notice:', error);
       }
     );

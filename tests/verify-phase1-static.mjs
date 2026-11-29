@@ -77,8 +77,14 @@ test('attendance engine has no implicit OPEN event query or automatic session sw
   assert.doesNotMatch(attendanceEngine, /openSnap\.docs\[0\]/);
 });
 
-test('staff, events, and attendance listeners use tenant-scoped Firestore queries', () => {
-  for (const methodName of ['subscribeStaff', 'subscribeEvents', 'subscribeAttendanceRecords']) {
+test('staff, events, attendance, members, and scanner device listeners use tenant-scoped Firestore queries', () => {
+  for (const methodName of [
+    'subscribeStaff',
+    'subscribeEvents',
+    'subscribeAttendanceRecords',
+    'subscribeMembers',
+    'subscribeScannerDevices'
+  ]) {
     const methodStart = attendanceEngine.indexOf(`public ${methodName}(`);
     assert.notEqual(methodStart, -1, `${methodName} method must exist`);
 

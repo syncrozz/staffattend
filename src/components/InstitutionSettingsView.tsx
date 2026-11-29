@@ -63,7 +63,20 @@ export const InstitutionSettingsView: React.FC = () => {
       return;
     }
 
-    const unsubMembers = attendanceEngine.subscribeMembers(activeInstitutionId, setMembers);
+    setMemberError(null);
+    const unsubMembers = attendanceEngine.subscribeMembers(
+      activeInstitutionId,
+      (nextMembers) => {
+        setMembers(nextMembers);
+      },
+      (error) => {
+        setMemberError(
+          error instanceof Error
+            ? `Gagal memuatkan senarai ahli institusi: ${error.message}`
+            : 'Gagal memuatkan senarai ahli institusi.'
+        );
+      }
+    );
     const unsubDevices = attendanceEngine.subscribeScannerDevices(activeInstitutionId, setDevices);
     let isCurrentInstitution = true;
     setInvitations([]);
@@ -119,8 +132,8 @@ export const InstitutionSettingsView: React.FC = () => {
         setNotice(`${result.email} kini ahli aktif dengan peranan ${result.role}.`);
       } else {
         setNotice(`Jemputan untuk ${result.email} disimpan. Minta penerima log masuk dengan Microsoft 365 atau Google untuk mengaktifkan akses.`);
-        await listInstitutionInvitations(activeInstitutionId).then(setInvitations);
       }
+      await listInstitutionInvitations(activeInstitutionId).then(setInvitations).catch(() => {});
     } catch (error) {
       setMemberError(error instanceof Error ? error.message : 'Jemputan ahli tidak dapat diproses.');
     } finally {
@@ -316,26 +329,63 @@ export const InstitutionSettingsView: React.FC = () => {
             </div>
           )}
 
-          <div className="space-y-2 max-h-60 overflow-y-auto">
-            {members.map((m) => (
-              <div key={m.uid} className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center justify-between gap-2">
-                <div className="overflow-hidden">
-                  <div className="font-bold text-white truncate">{formatDisplayName(m.displayName)}</div>
-                  <div className="text-[10px] text-slate-400 truncate">{m.email}</div>
-                  <div className="text-[10px] font-mono text-indigo-300">{m.role} • {m.status}</div>
+          {(() => {
+            const activeMembers = members.filter((m) => m.status === 'ACTIVE');
+            const inactiveMembers = members.filter((m) => m.status !== 'ACTIVE');
+            return (
+              <div className="space-y-3">
+                <div className="space-y-2 max-h-72 overflow-y-auto">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-emerald-300">Ahli Aktif ({activeMembers.length})</h4>
+                  </div>
+                  {activeMembers.length === 0 ? (
+                    <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-400 text-[11px]">
+                      Belum ada ahli aktif dalam institusi ini.
+                    </div>
+                  ) : (
+                    activeMembers.map((m) => (
+                      <div key={m.uid} className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center justify-between gap-2">
+                        <div className="overflow-hidden min-w-0">
+                          <div className="font-bold text-white truncate">{formatDisplayName(m.displayName)}</div>
+                          <div className="text-[10px] text-slate-400 truncate">{m.email}</div>
+                          <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-mono font-semibold text-indigo-300">{m.role}</span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/30">
+                              AKTIF
+                            </span>
+                          </div>
+                        </div>
+                        {m.uid !== user?.uid && (m.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
+                          <button
+                            onClick={() => revokeInstitutionMember(activeInstitutionId, m.uid)}
+                            className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
+                            title="Tarik balik akses"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
                 </div>
-                {m.status === 'ACTIVE' && m.uid !== user?.uid && (m.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
-                  <button
-                    onClick={() => revokeInstitutionMember(activeInstitutionId, m.uid)}
-                    className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
-                    title="Tarik balik akses"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                  </button>
+
+                {inactiveMembers.length > 0 && (
+                  <div className="space-y-2 max-h-40 overflow-y-auto pt-1 border-t border-slate-800">
+                    <h4 className="font-bold text-slate-400">Akses Ditarik Balik ({inactiveMembers.length})</h4>
+                    {inactiveMembers.map((m) => (
+                      <div key={m.uid} className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between gap-2 opacity-75">
+                        <div className="overflow-hidden min-w-0">
+                          <div className="font-semibold text-slate-300 truncate">{formatDisplayName(m.displayName)}</div>
+                          <div className="text-[10px] text-slate-500 truncate">{m.email}</div>
+                          <div className="text-[10px] font-mono text-rose-300">{m.role} • {m.status}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            ))}
-          </div>
+            );
+          })()}
         </div>
 
         {/* Scanner Devices Management */}
