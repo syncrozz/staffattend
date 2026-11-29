@@ -19,6 +19,7 @@ import {
   requireVerifiedPlatformOwnerAuth,
   resolveVerifiedClaimEmail
 } from './authGuard.js';
+import { canTransitionSessionStatus } from './sessionLifecycle.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -202,7 +203,7 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
 export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   const { uid, signInProvider } = requireSignedIn(request);
   const { institutionId, eventId, status } = request.data || {};
-  if (typeof eventId !== 'string' || !validId.test(eventId) || !['CLOSED', 'ARCHIVED'].includes(status)) {
+  if (typeof eventId !== 'string' || !validId.test(eventId) || !['OPEN', 'CLOSED', 'ARCHIVED'].includes(status)) {
     throw new HttpsError('invalid-argument', 'Perubahan status sesi tidak sah.');
   }
   await requireInstitutionAdmin(uid, institutionId, signInProvider);
@@ -212,18 +213,26 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
     const eventSnapshot = await transaction.get(eventRef);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
     const currentStatus = eventSnapshot.data()?.status;
-    if (status === 'CLOSED' && currentStatus !== 'OPEN') {
-      throw new HttpsError('failed-precondition', 'Hanya sesi OPEN boleh ditutup.');
-    }
-    if (status === 'ARCHIVED' && currentStatus !== 'CLOSED') {
-      throw new HttpsError('failed-precondition', 'Hanya sesi CLOSED boleh diarkibkan.');
+    if (!canTransitionSessionStatus(currentStatus, status)) {
+      const message = status === 'CLOSED'
+        ? 'Hanya sesi OPEN boleh ditutup.'
+        : status === 'ARCHIVED'
+        ? 'Hanya sesi CLOSED boleh diarkibkan.'
+        : 'Hanya sesi CLOSED boleh dibuka semula.';
+      throw new HttpsError('failed-precondition', message);
     }
     transaction.update(eventRef, {
       status,
       updatedAt: FieldValue.serverTimestamp(),
-      ...(status === 'CLOSED' ? { closedAt: FieldValue.serverTimestamp(), closedByUid: uid } : {})
+      ...(status === 'CLOSED' ? { closedAt: FieldValue.serverTimestamp(), closedByUid: uid } : {}),
+      ...(status === 'OPEN' ? { closedAt: FieldValue.delete(), closedByUid: FieldValue.delete() } : {})
     });
-    writeAudit(transaction, eventRef, uid, status === 'CLOSED' ? 'SESSION_CLOSED' : 'SESSION_ARCHIVED');
+    const auditAction = status === 'CLOSED'
+      ? 'SESSION_CLOSED'
+      : status === 'OPEN'
+      ? 'SESSION_REOPENED'
+      : 'SESSION_ARCHIVED';
+    writeAudit(transaction, eventRef, uid, auditAction);
   });
 
   return { eventId, status };

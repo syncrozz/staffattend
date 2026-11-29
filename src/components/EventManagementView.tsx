@@ -6,6 +6,7 @@ import {
   Clock,
   MapPin,
   Search,
+  RotateCcw,
   Eye,
   Users
 } from 'lucide-react';
@@ -19,7 +20,7 @@ interface EventManagementViewProps {
   staffList: Staff[];
   isInstitutionAdmin: boolean;
   canScan: boolean;
-  onSetEventStatus: (eventId: string, newStatus: 'CLOSED' | 'ARCHIVED') => Promise<void>;
+  onSetEventStatus: (eventId: string, newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED') => Promise<void>;
   onActivateEvent: (eventId: string) => Promise<void>;
   onCreateEvent: (newEvent: { name: string; targetDepartments: string[] | null }) => Promise<void>;
 }
@@ -86,7 +87,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     }
   };
 
-  const handleToggleEventStatus = async (eventId: string, newStatus: 'CLOSED' | 'ARCHIVED') => {
+  const handleToggleEventStatus = async (
+    eventId: string,
+    newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED'
+  ) => {
     if (!isInstitutionAdmin || isSubmitting) return;
     setIsSubmitting(true);
     try {
@@ -108,7 +112,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
             <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
               Context Engine
             </span>
-            <span className="text-slate-400 text-xs">Lifecycle: DRAFT &rarr; OPEN &rarr; CLOSED &rarr; ARCHIVED</span>
+            <span className="text-slate-400 text-xs">Lifecycle: DRAFT &rarr; OPEN &harr; CLOSED &rarr; ARCHIVED</span>
           </div>
           <h2 className="text-xl font-bold tracking-tight text-white mt-1">
             Pengurusan Acara & Program (Events)
@@ -326,14 +330,25 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       ) : null}
 
                       {event.status === 'CLOSED' && (
-                        <button
-                          disabled={isSubmitting}
-                          onClick={() => handleToggleEventStatus(event.id, 'ARCHIVED')}
-                          className="p-1.5 text-slate-500 hover:text-slate-300 bg-slate-800/60 rounded-xl cursor-pointer"
-                          title="Arkibkan event"
-                        >
-                          <Archive className="w-4 h-4" />
-                        </button>
+                        <>
+                          <button
+                            disabled={isSubmitting}
+                            onClick={() => handleToggleEventStatus(event.id, 'OPEN')}
+                            className="px-2.5 py-1.5 text-emerald-300 hover:text-white bg-emerald-950/50 hover:bg-emerald-900/70 disabled:opacity-50 border border-emerald-500/30 rounded-xl cursor-pointer text-xs font-semibold inline-flex items-center space-x-1"
+                            title="Buka semula acara"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Buka Semula</span>
+                          </button>
+                          <button
+                            disabled={isSubmitting}
+                            onClick={() => handleToggleEventStatus(event.id, 'ARCHIVED')}
+                            className="p-1.5 text-slate-500 hover:text-slate-300 bg-slate-800/60 disabled:opacity-50 rounded-xl cursor-pointer"
+                            title="Arkibkan event"
+                          >
+                            <Archive className="w-4 h-4" />
+                          </button>
+                        </>
                       )}
                     </div>
                   )}

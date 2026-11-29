@@ -182,7 +182,10 @@ export default function App() {
     }
   };
 
-  const handleSetEventStatus = async (eventId: string, newStatus: 'CLOSED' | 'ARCHIVED'): Promise<void> => {
+  const handleSetEventStatus = async (
+    eventId: string,
+    newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED'
+  ): Promise<void> => {
     if (!activeInstitutionId || !isInstitutionAdmin) return;
     await attendanceEngine.setEventStatus(activeInstitutionId, eventId, newStatus);
     if (newStatus === 'CLOSED' && selectedEventId === eventId) handleSelectEvent(null);

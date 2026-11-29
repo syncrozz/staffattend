@@ -367,9 +367,16 @@ class AttendanceEngine {
     }
   }
 
-  public async setEventStatus(institutionId: string, eventId: string, newStatus: 'CLOSED' | 'ARCHIVED'): Promise<void> {
+  public async setEventStatus(
+    institutionId: string,
+    eventId: string,
+    newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED'
+  ): Promise<void> {
     try {
-      const setStatus = httpsCallable<{ institutionId: string; eventId: string; status: 'CLOSED' | 'ARCHIVED' }, { eventId: string; status: 'CLOSED' | 'ARCHIVED' }>(functions, 'setSessionStatus');
+      const setStatus = httpsCallable<
+        { institutionId: string; eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED' },
+        { eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED' }
+      >(functions, 'setSessionStatus');
       await setStatus({ institutionId, eventId, status: newStatus });
     } catch (error) {
       throw error instanceof Error ? error : new Error('Gagal mengubah status sesi.');
