@@ -8,6 +8,8 @@ import {
   updateDoc,
   collection,
   onSnapshot,
+  query,
+  where,
   serverTimestamp
 } from 'firebase/firestore';
 import {
@@ -265,7 +267,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Subscribe strictly to user's own membership index (/users/{uid}/memberships)
-      const membershipsColRef = collection(db, 'users', firebaseUser.uid, 'memberships');
+      const membershipsColRef = query(
+        collection(db, 'users', firebaseUser.uid, 'memberships'),
+        where('uid', '==', firebaseUser.uid)
+      );
       unsubMemberships = onSnapshot(
         membershipsColRef,
         (snapshot) => {
