@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { QrCode, Volume2, VolumeX, Radio, ShieldCheck, Cloud, Download, LogOut, Building2 } from 'lucide-react';
+import { QrCode, Volume2, VolumeX, Radio, ShieldCheck, Cloud, Download, LogOut, Building2, Link2 } from 'lucide-react';
 import { EventItem, InstitutionRole } from '../types';
 import { soundService } from '../services/soundService';
+import { useAuth } from '../contexts/AuthContext';
+import { AccountIdentityModal } from './AccountIdentityModal';
 
 interface InstitutionOption {
   id: string;
@@ -38,8 +40,11 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenScanner,
   onSignOut
 }) => {
+  const { linkedProviders, activeSignInProvider } = useAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
+  const [isIdentityModalOpen, setIsIdentityModalOpen] = useState<boolean>(false);
+  const hasMicrosoftLinked = linkedProviders.includes('microsoft.com');
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -122,10 +127,28 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             )}
             <button
+              id="header-account-identity-btn"
+              type="button"
+              onClick={() => setIsIdentityModalOpen(true)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold border flex items-center space-x-1 cursor-pointer ${
+                hasMicrosoftLinked
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  : 'bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border-indigo-500/40'
+              }`}
+              title={
+                hasMicrosoftLinked
+                  ? `Identiti aktif: ${activeSignInProvider === 'microsoft.com' ? 'Microsoft 365' : 'Google'}`
+                  : 'Pautkan akaun Microsoft 365 ke UID ini'
+              }
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{hasMicrosoftLinked ? 'Identiti' : 'Pautkan M365'}</span>
+            </button>
+            <button
               id="header-signout-btn"
               onClick={onSignOut}
               className="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center space-x-1 cursor-pointer"
-              title="Log keluar daripada akaun Google"
+              title="Log keluar daripada sesi semasa"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Log Keluar</span>
@@ -203,6 +226,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </div>
+      <AccountIdentityModal
+        isOpen={isIdentityModalOpen}
+        onClose={() => setIsIdentityModalOpen(false)}
+      />
     </header>
   );
 };

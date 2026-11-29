@@ -77,6 +77,29 @@ export interface InstitutionInvitation {
   createdAt: string | null;
 }
 
+export type AppointmentStatus = 'PENDING' | 'ACCEPTED' | 'REVOKED';
+
+export interface InstitutionAdminAppointment {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  institutionCode: string;
+  email: string;
+  displayName: string;
+  role: 'INSTITUTION_ADMIN';
+  status: AppointmentStatus;
+  requiredProvider: 'google.com';
+  appointmentSource: 'PLATFORM_OWNER' | 'INSTITUTION_ADMIN';
+  appointedByUid: string;
+  appointedByEmail?: string | null;
+  acceptedUid?: string | null;
+  acceptedAt?: string | null;
+  revokedByUid?: string | null;
+  revokedAt?: string | null;
+  createdAt: string | null;
+  updatedAt?: string | null;
+}
+
 export interface ScannerDevice {
   id: string;
   institutionId: string;

@@ -48,8 +48,9 @@ test('firestore.rules enforces Default Deny, dual-owner UID binding, immutabilit
   // Global Default Deny
   assert.match(rules, /match \/\{document=\*\*\}[\s\S]*allow read, write: if false;/);
 
-  // Dual Platform Owners allowlist + email_verified + google.com
+  // Approved auth providers (google.com + microsoft.com) + email_verified + Google-only Dual Platform Owners allowlist
   assert.match(rules, /request\.auth\.token\.email_verified == true/);
+  assert.match(rules, /request\.auth\.token\.firebase\.sign_in_provider in \['google\.com', 'microsoft\.com'\]/);
   assert.match(rules, /request\.auth\.token\.firebase\.sign_in_provider == 'google\.com'/);
   assert.match(rules, /'khaikerr@gmail\.com'/);
   assert.match(rules, /'festivalseni\.kpmbp@gmail\.com'/);
@@ -173,15 +174,44 @@ test('session activation is trusted and opening one session does not close anoth
 test('institution role assignment uses email invitations and never asks admins for the target UID', () => {
   assert.doesNotMatch(institutionSettings, /Firebase UID \*/);
   assert.doesNotMatch(platformAdmin, /Firebase UID Pengguna \*/);
-  assert.match(institutionSettings, /Emel Google \*[\s\S]*?type="email"/);
-  assert.match(platformAdmin, /Emel Google Penerima \*[\s\S]*?type="email"/);
+  assert.match(institutionSettings, /Emel Akaun \(Microsoft 365 \/ Google\) \*[\s\S]*?type="email"/);
+  assert.match(platformAdmin, /Emel Penerima \(Microsoft 365 \/ Google\) \*[\s\S]*?type="email"/);
   assert.match(institutionContext, /createInstitutionInvitation/);
   assert.match(institutionContext, /listInstitutionInvitations/);
   assert.match(institutionContext, /cancelInstitutionInvitation/);
   assert.match(authContext, /claimInstitutionInvitations/);
   assert.match(memberFunctions, /auth\.getUserByEmail\(email\)/);
   assert.match(memberFunctions, /findClaimableInvitations/);
-  assert.match(memberFunctions, /const actorUid = requireSignedIn\(request\)/);
-  assert.match(memberFunctions, /const uid = requireSignedIn\(request\)/);
+  assert.match(memberFunctions, /requireSignedIn\(request\)/);
   assert.match(rules, /match \/institutionInvitations\/\{invitationId\}[\s\S]*?allow read, write: if false;/);
+});
+
+test('owner-appointed Institution Admin flow enforces Google-only Owner appointments and blocks self-registration', () => {
+  const loginView = fs.readFileSync('src/components/LoginView.tsx', 'utf8');
+  const pendingAccessView = fs.readFileSync('src/components/PendingAccessView.tsx', 'utf8');
+
+  // Trusted callables exist on backend and frontend context
+  assert.match(functionsSource, /export const appointInstitutionAdmin\s*=/);
+  assert.match(functionsSource, /export const listInstitutionAdminAppointments\s*=/);
+  assert.match(functionsSource, /export const revokeInstitutionAdminAppointment\s*=/);
+  assert.match(institutionContext, /appointInstitutionAdmin/);
+  assert.match(institutionContext, /listInstitutionAdminAppointments/);
+  assert.match(institutionContext, /revokeInstitutionAdminAppointment/);
+
+  // PlatformAdminView provides Owner appointment UI and history
+  assert.match(platformAdmin, /appointInstitutionAdmin/);
+  assert.match(platformAdmin, /listInstitutionAdminAppointments/);
+  assert.match(platformAdmin, /revokeInstitutionAdminAppointment/);
+
+  // InstitutionSettingsView does NOT allow Institution Admins to appoint INSTITUTION_ADMIN
+  assert.doesNotMatch(institutionSettings, /<option value="INSTITUTION_ADMIN">/);
+
+  // Login & Pending Access explain that Google sign-in alone does not grant admin access
+  assert.match(loginView, /Log masuk Google tidak memberikan akses pentadbir secara automatik/);
+  assert.match(pendingAccessView, /googleAdminClaimRequired/);
+  assert.match(pendingAccessView, /pelantikan rasmi oleh Platform Owner/);
+
+  // Firestore rules restrict INSTITUTION_ADMIN membership writes strictly to isPlatformOwner()
+  assert.match(rules, /isPlatformOwner\(\)/);
+  assert.match(rules, /role != 'INSTITUTION_ADMIN'/);
 });

@@ -22,6 +22,7 @@ import {
 import { useAuth } from './AuthContext';
 import {
   Institution,
+  InstitutionAdminAppointment,
   InstitutionMember,
   InstitutionRole,
   InstitutionInvitation,
@@ -52,6 +53,13 @@ interface InstitutionContextValue {
     displayName: string;
     role: InstitutionRole;
   }) => Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }>;
+  appointInstitutionAdmin: (input: {
+    institutionId: string;
+    email: string;
+    displayName?: string;
+  }) => Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: 'INSTITUTION_ADMIN'; acceptedUid: string | null }>;
+  listInstitutionAdminAppointments: (institutionId?: string) => Promise<InstitutionAdminAppointment[]>;
+  revokeInstitutionAdminAppointment: (institutionId: string, appointmentId: string) => Promise<{ status: 'REVOKED'; revokedUid: string | null }>;
   listInstitutionInvitations: (institutionId: string) => Promise<InstitutionInvitation[]>;
   cancelInstitutionInvitation: (institutionId: string, invitationId: string) => Promise<void>;
   revokeInstitutionMember: (institutionId: string, uid: string) => Promise<void>;
@@ -384,6 +392,55 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [user]
   );
 
+  const appointInstitutionAdmin = useCallback(
+    async (input: {
+      institutionId: string;
+      email: string;
+      displayName?: string;
+    }): Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: 'INSTITUTION_ADMIN'; acceptedUid: string | null }> => {
+      if (!user || !isPlatformOwner) {
+        throw new Error('Hanya Platform Owner yang disahkan boleh melantik Institution Admin.');
+      }
+      const appoint = httpsCallable<
+        { institutionId: string; email: string; displayName?: string },
+        { status: 'ACTIVE' | 'PENDING'; email: string; role: 'INSTITUTION_ADMIN'; acceptedUid: string | null }
+      >(functions, 'appointInstitutionAdmin');
+      const result = await appoint(input);
+      return result.data;
+    },
+    [user, isPlatformOwner]
+  );
+
+  const listInstitutionAdminAppointments = useCallback(
+    async (institutionId?: string): Promise<InstitutionAdminAppointment[]> => {
+      if (!user || !isPlatformOwner) {
+        throw new Error('Hanya Platform Owner yang disahkan boleh menyemak senarai pelantikan.');
+      }
+      const list = httpsCallable<
+        { institutionId?: string },
+        { appointments: InstitutionAdminAppointment[] }
+      >(functions, 'listInstitutionAdminAppointments');
+      const result = await list(institutionId ? { institutionId } : {});
+      return result.data.appointments;
+    },
+    [user, isPlatformOwner]
+  );
+
+  const revokeInstitutionAdminAppointment = useCallback(
+    async (institutionId: string, appointmentId: string): Promise<{ status: 'REVOKED'; revokedUid: string | null }> => {
+      if (!user || !isPlatformOwner) {
+        throw new Error('Hanya Platform Owner yang disahkan boleh membatalkan pelantikan.');
+      }
+      const revoke = httpsCallable<
+        { institutionId: string; appointmentId: string },
+        { status: 'REVOKED'; revokedUid: string | null }
+      >(functions, 'revokeInstitutionAdminAppointment');
+      const result = await revoke({ institutionId, appointmentId });
+      return result.data;
+    },
+    [user, isPlatformOwner]
+  );
+
   const listInstitutionInvitations = useCallback(async (institutionId: string) => {
     const list = httpsCallable<{ institutionId: string }, { invitations: InstitutionInvitation[] }>(
       functions,
@@ -484,6 +541,9 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         createInstitution,
         toggleInstitutionStatus,
         assignInstitutionMember,
+        appointInstitutionAdmin,
+        listInstitutionAdminAppointments,
+        revokeInstitutionAdminAppointment,
         listInstitutionInvitations,
         cancelInstitutionInvitation,
         revokeInstitutionMember,

@@ -48,13 +48,21 @@ const INST_B_ADMIN_UID = 'uid_instb_admin_006';
 
 let testEnv;
 
-function googleAuth(uid, email, emailVerified = true) {
+function providerAuth(uid, email, signInProvider, emailVerified = true) {
   return {
     sub: uid,
     email,
     email_verified: emailVerified,
-    firebase: { sign_in_provider: 'google.com' }
+    firebase: { sign_in_provider: signInProvider }
   };
+}
+
+function googleAuth(uid, email, emailVerified = true) {
+  return providerAuth(uid, email, 'google.com', emailVerified);
+}
+
+function microsoftAuth(uid, email, emailVerified = true) {
+  return providerAuth(uid, email, 'microsoft.com', emailVerified);
 }
 
 test.before(async () => {
@@ -502,3 +510,298 @@ test('8. Clients cannot read or write server-managed institution invitations', a
     institutionId: 'kpmbp', email: 'tahira@mara.gov.my', role: 'INSTITUTION_ADMIN', status: 'PENDING'
   }));
 });
+
+test('9. Verified Microsoft 365 users with UID-bound membership can access only their bound institution', async () => {
+  const msAdminUid = 'uid_ms_mara_admin_007';
+  const msAdminEmail = 'ahmad@mara.gov.my';
+  const msUnassignedUid = 'uid_ms_mara_unassigned_008';
+  const msUnassignedEmail = 'pelawat@mara.gov.my';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
+      id: 'kpmbp',
+      name: 'KPMBP',
+      code: 'KPMBP',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', msAdminUid), {
+      uid: msAdminUid,
+      institutionId: 'kpmbp',
+      email: msAdminEmail,
+      displayName: 'Ahmad MARA',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+  });
+
+  const msAdminDb = testEnv
+    .authenticatedContext(msAdminUid, microsoftAuth(msAdminUid, msAdminEmail))
+    .firestore();
+  const msUnassignedDb = testEnv
+    .authenticatedContext(msUnassignedUid, microsoftAuth(msUnassignedUid, msUnassignedEmail))
+    .firestore();
+
+  // Verified Microsoft member can create own user profile and manage staff in bound institution
+  await assertSucceeds(
+    setDoc(doc(msAdminDb, 'users', msAdminUid), {
+      uid: msAdminUid,
+      email: msAdminEmail,
+      displayName: 'Ahmad MARA',
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(msAdminDb, 'institutions', 'kpmbp', 'staff', 'ST100'), {
+      id: 'ST100',
+      institutionId: 'kpmbp',
+      name: 'Staf MARA',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: 'staf@mara.gov.my',
+      status: 'ACTIVE',
+      updatedByUid: msAdminUid,
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // @mara.gov.my email alone without UID-bound membership is denied
+  await assertFails(getDoc(doc(msUnassignedDb, 'institutions', 'kpmbp')));
+  await assertFails(getDoc(doc(msUnassignedDb, 'institutions', 'kpmbp', 'staff', 'ST100')));
+});
+
+test('10. Unverified Microsoft 365 emails and unapproved providers are strictly rejected', async () => {
+  const unverifiedMsUid = 'uid_ms_unverified_009';
+  const unapprovedUid = 'uid_password_user_010';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
+      id: 'kpmbp',
+      name: 'KPMBP',
+      code: 'KPMBP',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    for (const [uid, email] of [
+      [unverifiedMsUid, 'unverified@mara.gov.my'],
+      [unapprovedUid, 'password@mara.gov.my']
+    ]) {
+      await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', uid), {
+        uid,
+        institutionId: 'kpmbp',
+        email,
+        displayName: 'Blocked User',
+        role: 'INSTITUTION_ADMIN',
+        status: 'ACTIVE',
+        assignedByUid: OWNER_1_UID,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+    }
+  });
+
+  const unverifiedMsDb = testEnv
+    .authenticatedContext(unverifiedMsUid, microsoftAuth(unverifiedMsUid, 'unverified@mara.gov.my', false))
+    .firestore();
+  const passwordDb = testEnv
+    .authenticatedContext(unapprovedUid, providerAuth(unapprovedUid, 'password@mara.gov.my', 'password', true))
+    .firestore();
+
+  await assertFails(getDoc(doc(unverifiedMsDb, 'institutions', 'kpmbp')));
+  await assertFails(
+    setDoc(doc(unverifiedMsDb, 'users', unverifiedMsUid), {
+      uid: unverifiedMsUid,
+      email: 'unverified@mara.gov.my',
+      displayName: 'Unverified',
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  await assertFails(getDoc(doc(passwordDb, 'institutions', 'kpmbp')));
+  await assertFails(
+    setDoc(doc(passwordDb, 'users', unapprovedUid), {
+      uid: unapprovedUid,
+      email: 'password@mara.gov.my',
+      displayName: 'Password User',
+      updatedAt: serverTimestamp()
+    })
+  );
+});
+
+test('11. Microsoft sign-in cannot bootstrap or claim Platform Owner even with an allowlisted email', async () => {
+  const spoofedOwnerUid = 'uid_ms_owner_spoof_011';
+  const msSpoofDb = testEnv
+    .authenticatedContext(spoofedOwnerUid, microsoftAuth(spoofedOwnerUid, OWNER_2_EMAIL, true))
+    .firestore();
+
+  await assertFails(
+    setDoc(doc(msSpoofDb, 'platformOwners', spoofedOwnerUid), {
+      uid: spoofedOwnerUid,
+      email: OWNER_2_EMAIL,
+      displayName: 'Microsoft Spoof',
+      role: 'PLATFORM_OWNER',
+      status: 'ACTIVE',
+      createdAt: serverTimestamp(),
+      lastLoginAt: serverTimestamp()
+    })
+  );
+});
+
+test('12. Institution Admins cannot create, elevate to, modify, or revoke INSTITUTION_ADMIN memberships', async () => {
+  const secondAdminUid = 'uid_second_admin_012';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'platformOwners', OWNER_1_UID), {
+      uid: OWNER_1_UID,
+      email: OWNER_1_EMAIL,
+      displayName: 'Owner 1',
+      role: 'PLATFORM_OWNER',
+      status: 'ACTIVE',
+      createdAt: new Date(),
+      lastLoginAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
+      id: 'kpmbp',
+      name: 'KPMBP',
+      code: 'KPMBP',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID,
+      institutionId: 'kpmbp',
+      email: 'admin.a@inst.edu.my',
+      displayName: 'Admin A',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', secondAdminUid), {
+      uid: secondAdminUid,
+      institutionId: 'kpmbp',
+      email: 'second.admin@gmail.com',
+      displayName: 'Second Admin',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', INST_A_OPERATOR_UID), {
+      uid: INST_A_OPERATOR_UID,
+      institutionId: 'kpmbp',
+      email: 'op.a@inst.edu.my',
+      displayName: 'Operator A',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+  });
+
+  const instAdminDb = testEnv
+    .authenticatedContext(INST_A_ADMIN_UID, googleAuth(INST_A_ADMIN_UID, 'admin.a@inst.edu.my'))
+    .firestore();
+  const unappointedGoogleDb = testEnv
+    .authenticatedContext(THIRD_PARTY_UID, googleAuth(THIRD_PARTY_UID, THIRD_PARTY_EMAIL))
+    .firestore();
+  const ownerDb = testEnv
+    .authenticatedContext(OWNER_1_UID, googleAuth(OWNER_1_UID, OWNER_1_EMAIL))
+    .firestore();
+
+  // Unappointed Google user CANNOT self-register as INSTITUTION_ADMIN
+  await assertFails(
+    setDoc(doc(unappointedGoogleDb, 'institutions', 'kpmbp', 'members', THIRD_PARTY_UID), {
+      uid: THIRD_PARTY_UID,
+      institutionId: 'kpmbp',
+      email: THIRD_PARTY_EMAIL,
+      displayName: 'Unappointed',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: THIRD_PARTY_UID,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Institution Admin CANNOT appoint another INSTITUTION_ADMIN
+  await assertFails(
+    setDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', THIRD_PARTY_UID), {
+      uid: THIRD_PARTY_UID,
+      institutionId: 'kpmbp',
+      email: THIRD_PARTY_EMAIL,
+      displayName: 'Third Admin',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Institution Admin CANNOT elevate an existing OPERATOR to INSTITUTION_ADMIN
+  await assertFails(
+    updateDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', INST_A_OPERATOR_UID), {
+      role: 'INSTITUTION_ADMIN',
+      assignedByUid: INST_A_ADMIN_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Institution Admin CANNOT revoke or delete another INSTITUTION_ADMIN
+  await assertFails(
+    updateDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', secondAdminUid), {
+      status: 'REVOKED',
+      assignedByUid: INST_A_ADMIN_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertFails(deleteDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', secondAdminUid)));
+
+  // Institution Admin CAN manage non-admin OPERATOR role
+  await assertSucceeds(
+    updateDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', INST_A_OPERATOR_UID), {
+      role: 'VIEWER',
+      assignedByUid: INST_A_ADMIN_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Platform Owner CAN bootstrap own INSTITUTION_ADMIN record and revoke another INSTITUTION_ADMIN
+  await assertSucceeds(
+    setDoc(doc(ownerDb, 'institutions', 'kpmbp', 'members', OWNER_1_UID), {
+      uid: OWNER_1_UID,
+      institutionId: 'kpmbp',
+      email: OWNER_1_EMAIL,
+      displayName: 'Owner 1',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(ownerDb, 'institutions', 'kpmbp', 'members', secondAdminUid), {
+      status: 'REVOKED',
+      assignedByUid: OWNER_1_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+});
+

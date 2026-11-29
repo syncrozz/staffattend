@@ -118,7 +118,7 @@ export const InstitutionSettingsView: React.FC = () => {
       if (result.status === 'ACTIVE') {
         setNotice(`${result.email} kini ahli aktif dengan peranan ${result.role}.`);
       } else {
-        setNotice(`Jemputan untuk ${result.email} disimpan. Minta penerima log masuk dengan Google untuk mengaktifkan akses.`);
+        setNotice(`Jemputan untuk ${result.email} disimpan. Minta penerima log masuk dengan Microsoft 365 atau Google untuk mengaktifkan akses.`);
         await listInstitutionInvitations(activeInstitutionId).then(setInvitations);
       }
     } catch (error) {
@@ -250,12 +250,12 @@ export const InstitutionSettingsView: React.FC = () => {
 
           <form onSubmit={handleAddMember} className="space-y-2.5 p-3 bg-slate-800/50 rounded-xl border border-slate-700/60">
             <div className="grid grid-cols-2 gap-2">
-              <label className="sr-only" htmlFor="institution-member-email">Emel Google *</label>
+              <label className="sr-only" htmlFor="institution-member-email">Emel Akaun (Microsoft 365 / Google) *</label>
               <input
                 id="institution-member-email"
                 type="email"
                 required
-                placeholder="Emel Google *"
+                placeholder="nama@mara.gov.my"
                 value={memberForm.email}
                 onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"
@@ -265,7 +265,6 @@ export const InstitutionSettingsView: React.FC = () => {
                 onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as InstitutionRole })}
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"
               >
-                <option value="INSTITUTION_ADMIN">INSTITUTION_ADMIN</option>
                 <option value="OPERATOR">OPERATOR</option>
                 <option value="VIEWER">VIEWER</option>
               </select>
@@ -280,7 +279,7 @@ export const InstitutionSettingsView: React.FC = () => {
               />
             </div>
             <p className="text-[10px] leading-relaxed text-slate-400">
-              UID dipadankan secara automatik. Jika akaun belum pernah log masuk, jemputan menunggu sehingga pemilik emel log masuk dengan Google.
+              UID dipadankan secara automatik apabila pemilik emel log masuk dengan Microsoft 365 atau Google. Pelantikan <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> dikawal dan hanya boleh dibuat oleh Platform Owner.
             </p>
             <button
               type="submit"
@@ -302,14 +301,16 @@ export const InstitutionSettingsView: React.FC = () => {
                     <div className="text-[10px] text-slate-400 truncate">{invitation.email}</div>
                     <div className="text-[10px] font-mono text-amber-200">{invitation.role}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleCancelInvitation(invitation.id)}
-                    className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
-                    title="Batalkan jemputan"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                  </button>
+                  {(invitation.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelInvitation(invitation.id)}
+                      className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
+                      title="Batalkan jemputan"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -323,7 +324,7 @@ export const InstitutionSettingsView: React.FC = () => {
                   <div className="text-[10px] text-slate-400 truncate">{m.email}</div>
                   <div className="text-[10px] font-mono text-indigo-300">{m.role} • {m.status}</div>
                 </div>
-                {m.status === 'ACTIVE' && m.uid !== user?.uid && (
+                {m.status === 'ACTIVE' && m.uid !== user?.uid && (m.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
                   <button
                     onClick={() => revokeInstitutionMember(activeInstitutionId, m.uid)}
                     className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
