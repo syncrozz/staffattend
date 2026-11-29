@@ -33,6 +33,55 @@ export function resolveValidTimezone(timezone?: string | null): string {
   }
 }
 
+export interface InstitutionLocationHint {
+  domain?: string | null;
+  code?: string | null;
+  name?: string | null;
+}
+
+function isValidIanaTimezone(candidate: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date(0));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the institution's IANA timezone automatically without relying on browser/device timezone:
+ * 1. Preserves any existing valid IANA timezone stored in institution settings.
+ * 2. Detects Malaysian institutions from registered domain/code/name -> Asia/Kuala_Lumpur.
+ * 3. Falls back safely to the documented default (Asia/Kuala_Lumpur).
+ */
+export function resolveInstitutionTimezone(params?: {
+  institution?: InstitutionLocationHint | null;
+  settingsTimezone?: string | null;
+}): string {
+  const stored = typeof params?.settingsTimezone === 'string' ? params.settingsTimezone.trim() : '';
+  if (stored && isValidIanaTimezone(stored)) {
+    return stored;
+  }
+
+  const domain = (params?.institution?.domain || '').trim().toLowerCase();
+  const code = (params?.institution?.code || '').trim().toLowerCase();
+  const name = (params?.institution?.name || '').trim().toLowerCase();
+
+  if (
+    domain.endsWith('.my') ||
+    domain.includes('.edu.my') ||
+    domain.includes('.gov.my') ||
+    code.startsWith('kpm') ||
+    code.includes('mara') ||
+    name.includes('malaysia') ||
+    name.includes('kolej profesional mara')
+  ) {
+    return 'Asia/Kuala_Lumpur';
+  }
+
+  return DEFAULT_INSTITUTION_TIMEZONE;
+}
+
 export function formatDateInTimezone(
   input: Date | string | number | null | undefined,
   timezone?: string | null

@@ -13,6 +13,36 @@ export function resolveValidTimezone(timezone) {
   }
 }
 
+export function resolveInstitutionTimezone({ institution = null, settingsTimezone = null } = {}) {
+  if (typeof settingsTimezone === 'string' && settingsTimezone.trim()) {
+    const candidate = settingsTimezone.trim();
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date(0));
+      return candidate;
+    } catch {
+      // Fall through to institution location / documented default
+    }
+  }
+
+  const domain = typeof institution?.domain === 'string' ? institution.domain.trim().toLowerCase() : '';
+  const code = typeof institution?.code === 'string' ? institution.code.trim().toLowerCase() : '';
+  const name = typeof institution?.name === 'string' ? institution.name.trim().toLowerCase() : '';
+
+  if (
+    domain.endsWith('.my') ||
+    domain.includes('.edu.my') ||
+    domain.includes('.gov.my') ||
+    code.startsWith('kpm') ||
+    code.includes('mara') ||
+    name.includes('malaysia') ||
+    name.includes('kolej profesional mara')
+  ) {
+    return 'Asia/Kuala_Lumpur';
+  }
+
+  return DEFAULT_INSTITUTION_TIMEZONE;
+}
+
 export function formatDateInTimezone(dateInput, timezone = DEFAULT_INSTITUTION_TIMEZONE) {
   const date = dateInput && typeof dateInput.toDate === 'function'
     ? dateInput.toDate()

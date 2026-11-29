@@ -28,6 +28,7 @@ import {
   InstitutionInvitation,
   InstitutionSettings
 } from '../types';
+import { resolveInstitutionTimezone } from '../utils/eventDate';
 
 const functions = getFunctions(app, 'asia-southeast1');
 
@@ -365,7 +366,9 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         qrPrefix: 'STAFF',
         allowManualOverride: true,
         requireAuthorizedDevice: false,
-        timezone: 'Asia/Kuala_Lumpur',
+        timezone: resolveInstitutionTimezone({
+          institution: { domain: input.domain, code: cleanCode, name: input.name }
+        }),
         updatedByUid: user.uid,
         updatedAt: serverTimestamp()
       });
@@ -542,12 +545,16 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     async (settingsPatch: Partial<InstitutionSettings>) => {
       if (!user || !activeInstitutionId) throw new Error('Tiada institusi aktif.');
       const ref = doc(db, 'institutions', activeInstitutionId, 'settings', 'general');
+      const resolvedTimezone = resolveInstitutionTimezone({
+        institution: activeInstitution,
+        settingsTimezone: settingsPatch.timezone ?? activeSettings?.timezone
+      });
       const payload = {
         institutionId: activeInstitutionId,
         qrPrefix: settingsPatch.qrPrefix ?? activeSettings?.qrPrefix ?? 'STAFF',
         allowManualOverride: settingsPatch.allowManualOverride ?? activeSettings?.allowManualOverride ?? true,
         requireAuthorizedDevice: settingsPatch.requireAuthorizedDevice ?? activeSettings?.requireAuthorizedDevice ?? false,
-        timezone: settingsPatch.timezone ?? activeSettings?.timezone ?? 'Asia/Kuala_Lumpur',
+        timezone: resolvedTimezone,
         ...(settingsPatch.defaultEmailDomain !== undefined
           ? { defaultEmailDomain: settingsPatch.defaultEmailDomain }
           : activeSettings?.defaultEmailDomain
@@ -568,7 +575,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         handleFirestoreError(error, OperationType.WRITE, `institutions/${activeInstitutionId}/settings/general`);
       }
     },
-    [user, activeInstitutionId, activeSettings]
+    [user, activeInstitutionId, activeInstitution, activeSettings]
   );
 
   const effectiveRole: InstitutionRole | null = activeMember?.status === 'ACTIVE' ? activeMember.role : null;

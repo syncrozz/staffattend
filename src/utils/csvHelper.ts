@@ -56,8 +56,11 @@ export function parseCSV(csvText: string): string[][] {
   return rows;
 }
 
+const CSV_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /**
  * Process CSV rows and merge with existing institution staff list.
+ * Requires actual email values supplied in the CSV and never fabricates emails from a default domain.
  */
 export function processStaffCSV(
   csvText: string,
@@ -104,6 +107,15 @@ export function processStaffCSV(
     };
   }
 
+  if (emailIndex === -1) {
+    return {
+      added: [],
+      updated: [],
+      skipped: 0,
+      errors: ['Lajur "Emel" tidak ditemui dalam pengepala CSV. Sila sertakan alamat emel sebenar bagi setiap staf.']
+    };
+  }
+
   const added: Staff[] = [];
   const updated: Staff[] = [];
   const errors: string[] = [];
@@ -111,10 +123,6 @@ export function processStaffCSV(
 
   const staffMap = new Map<string, Staff>();
   currentStaffList.forEach((s) => staffMap.set(s.id.toUpperCase(), { ...s }));
-
-  const fallbackEmail = context.defaultEmailDomain
-    ? `staff@${context.defaultEmailDomain.replace(/^@/, '')}`
-    : '';
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -132,9 +140,18 @@ export function processStaffCSV(
       continue;
     }
 
+    const rawEmail = (row[emailIndex] || '').trim().slice(0, 254);
+    if (!rawEmail) {
+      errors.push(`Baris ${i + 1} (${id}): Alamat emel tiada. Sila masukkan emel sebenar staf sebelum import.`);
+      continue;
+    }
+    if (!CSV_EMAIL_PATTERN.test(rawEmail)) {
+      errors.push(`Baris ${i + 1} (${id}): Format emel "${rawEmail}" tidak sah. Sila betulkan sebelum import.`);
+      continue;
+    }
+
     const department = ((deptIndex !== -1 && row[deptIndex]?.trim()) || 'Pentadbiran').slice(0, 120);
     const position = ((posIndex !== -1 && row[posIndex]?.trim()) || 'Staf').slice(0, 120);
-    const email = ((emailIndex !== -1 && row[emailIndex]?.trim()) || fallbackEmail).slice(0, 254);
     const phone = ((phoneIndex !== -1 && row[phoneIndex]?.trim()) || '').slice(0, 40);
 
     const existing = staffMap.get(id);
@@ -145,7 +162,7 @@ export function processStaffCSV(
       name: rawName.slice(0, 150),
       department,
       position,
-      email,
+      email: rawEmail,
       ...(phone ? { phone } : {}),
       status: existing?.status || 'ACTIVE'
     };
@@ -188,11 +205,10 @@ export function exportStaffToCSV(staffList: Staff[]): string {
 /**
  * Generate sample CSV template for download
  */
-export function getSampleStaffCSV(defaultDomain: string = 'institusi.edu.my'): string {
-  const cleanDomain = defaultDomain.replace(/^@/, '') || 'institusi.edu.my';
+export function getSampleStaffCSV(): string {
   return [
     'ID Staf,Nama Penuh,Jabatan / Unit,Jawatan,Emel,No Telefon',
-    `ST010,"Dr. Amirul Husni","Jabatan Sains Komputer","Pensyarah Kanan","amirul@${cleanDomain}","+60 19-333 4455"`,
-    `ST011,"Nurul Huda Abdullah","Teknologi Maklumat (IT)","Analisis Sistem","huda@${cleanDomain}","+60 17-222 8899"`
+    'ST010,"Dr. Amirul Husni","Jabatan Sains Komputer","Pensyarah Kanan","amirul@institusi.edu.my","+60 19-333 4455"',
+    'ST011,"Nurul Huda Abdullah","Teknologi Maklumat (IT)","Analisis Sistem","huda@institusi.edu.my","+60 17-222 8899"'
   ].join('\n');
 }

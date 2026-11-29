@@ -20,7 +20,7 @@ import {
   resolveVerifiedClaimEmail
 } from './authGuard.js';
 import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
-import { buildSessionDraftDocument } from './eventDate.js';
+import { buildSessionDraftDocument, resolveInstitutionTimezone } from './eventDate.js';
 import {
   evaluateInstitutionAdminAccess,
   isAcceptedAdminAppointmentValid,
@@ -220,8 +220,14 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
   const targetDepartments = normalizeDepartments(request.data?.targetDepartments);
   await requireInstitutionAdmin(uid, institutionId, signInProvider);
 
-  const settingsSnapshot = await db.doc(`institutions/${institutionId}/settings/general`).get();
-  const timezone = settingsSnapshot.exists ? settingsSnapshot.data()?.timezone : undefined;
+  const [institutionSnapshot, settingsSnapshot] = await Promise.all([
+    db.doc(`institutions/${institutionId}`).get(),
+    db.doc(`institutions/${institutionId}/settings/general`).get()
+  ]);
+  const timezone = resolveInstitutionTimezone({
+    institution: institutionSnapshot.exists ? institutionSnapshot.data() : null,
+    settingsTimezone: settingsSnapshot.exists ? settingsSnapshot.data()?.timezone : undefined
+  });
   const createdAt = Timestamp.now();
 
   const eventRef = db.collection('institutions').doc(institutionId).collection('events').doc();

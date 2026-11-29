@@ -9,7 +9,6 @@ interface CSVImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   institutionId: string;
-  defaultEmailDomain?: string;
   currentStaffList: Staff[];
   onSyncComplete: (staffToUpsert: Staff[], summary: { addedCount: number; updatedCount: number }) => Promise<void>;
 }
@@ -18,7 +17,6 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   isOpen,
   onClose,
   institutionId,
-  defaultEmailDomain,
   currentStaffList,
   onSyncComplete
 }) => {
@@ -32,8 +30,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
 
   const parseText = (text: string) => {
     return processStaffCSV(text, currentStaffList, {
-      institutionId,
-      defaultEmailDomain
+      institutionId
     });
   };
 
@@ -66,7 +63,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
 
   // Download Sample Template
   const handleDownloadSample = () => {
-    const sampleText = getSampleStaffCSV(defaultEmailDomain);
+    const sampleText = getSampleStaffCSV();
     const blob = new Blob([sampleText], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -80,7 +77,12 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
 
   // Execute Sync (upserts only added + updated rows, leaving existing unrelated staff untouched)
   const handleConfirmSync = async () => {
-    if (!importResult || (importResult.added.length === 0 && importResult.updated.length === 0) || isSyncing) {
+    if (
+      !importResult ||
+      importResult.errors.length > 0 ||
+      (importResult.added.length === 0 && importResult.updated.length === 0) ||
+      isSyncing
+    ) {
       return;
     }
 
@@ -287,9 +289,17 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
             onClick={() => {
               void handleConfirmSync();
             }}
-            disabled={isSyncing || !importResult || (importResult.added.length === 0 && importResult.updated.length === 0)}
+            disabled={
+              isSyncing ||
+              !importResult ||
+              importResult.errors.length > 0 ||
+              (importResult.added.length === 0 && importResult.updated.length === 0)
+            }
             className={`text-xs font-bold px-5 py-2.5 rounded-xl transition-all shadow-md flex items-center space-x-1.5 cursor-pointer ${
-              importResult && (importResult.added.length > 0 || importResult.updated.length > 0) && !isSyncing
+              importResult &&
+              importResult.errors.length === 0 &&
+              (importResult.added.length > 0 || importResult.updated.length > 0) &&
+              !isSyncing
                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/40'
                 : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }`}

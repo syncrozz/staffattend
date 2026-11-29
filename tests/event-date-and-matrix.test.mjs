@@ -596,8 +596,9 @@ test('ReportsView and sibling views enforce SES v4.5 UI, print layout, isolation
   assert.match(reportsViewSource, /\{isInstitutionAdmin && \(/);
   assert.match(reportsViewSource, /Kosongkan Rekod/);
 
-  // App wiring passes institutionTimezone and institutionId cleanly without broadening rules
-  assert.match(appSource, /institutionTimezone=\{activeSettings\?\.timezone\}/);
+  // App wiring resolves institutionTimezone automatically from institution location / settings and passes institutionId cleanly
+  assert.match(appSource, /resolveInstitutionTimezone\(\{[\s\S]*settingsTimezone:\s*activeSettings\?\.timezone/);
+  assert.match(appSource, /institutionTimezone=\{resolvedInstitutionTimezone\}/);
   assert.match(appSource, /<ReportsView[\s\S]*institutionId=\{activeInstitutionId\}/);
 
   // DashboardView and EventManagementView use resolveEventDate fallback cleanly

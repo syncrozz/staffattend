@@ -31,7 +31,6 @@ interface StaffDirectoryViewProps {
   isInstitutionAdmin: boolean;
   canScan: boolean;
   qrPrefix?: string;
-  defaultEmailDomain?: string;
   onAddStaff: (newStaff: Staff) => Promise<void>;
   onDeleteStaff?: (staffId: string) => Promise<void>;
   onSimulateScan: (staffId: string) => Promise<ScanResult>;
@@ -69,7 +68,6 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   isInstitutionAdmin,
   canScan,
   qrPrefix = 'STAFF',
-  defaultEmailDomain,
   onAddStaff,
   onDeleteStaff,
   onSimulateScan,
@@ -133,10 +131,6 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
     const cleanId = formData.id.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (!cleanId) return;
 
-    const fallbackEmail = defaultEmailDomain
-      ? `staff@${defaultEmailDomain.replace(/^@/, '')}`
-      : '';
-
     setIsSaving(true);
     try {
       await onAddStaff({
@@ -145,7 +139,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
         name: formData.name.trim(),
         department: formData.department.trim() || 'Pentadbiran',
         position: formData.position.trim() || 'Staf',
-        email: formData.email.trim() || fallbackEmail,
+        email: formData.email.trim(),
         ...(formData.phone.trim() ? { phone: formData.phone.trim() } : {}),
         status: 'ACTIVE',
       });
@@ -566,7 +560,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                 <label className="block text-slate-400 mb-1 font-semibold">Emel Rasmi</label>
                 <input
                   type="email"
-                  placeholder={defaultEmailDomain ? `e.g. staf@${defaultEmailDomain.replace(/^@/, '')}` : 'e.g. staf@institusi.edu.my'}
+                  placeholder="e.g. staf@institusi.edu.my"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"

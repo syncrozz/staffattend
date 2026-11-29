@@ -14,6 +14,7 @@ import { attendanceEngine } from './services/attendanceEngine';
 
 import { LoginView } from './components/LoginView';
 import { PendingAccessView } from './components/PendingAccessView';
+import { resolveInstitutionTimezone } from './utils/eventDate';
 import { Header } from './components/Header';
 import { SidebarNav } from './components/SidebarNav';
 import { DashboardView } from './components/DashboardView';
@@ -309,6 +310,11 @@ export default function App() {
     }
   };
 
+  const resolvedInstitutionTimezone = resolveInstitutionTimezone({
+    institution: activeInstitution,
+    settingsTimezone: activeSettings?.timezone
+  });
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans antialiased selection:bg-indigo-500 selection:text-white">
       <Header
@@ -377,7 +383,7 @@ export default function App() {
               recentlyClosedEventId={recentlyClosedEventId}
               staffList={staffList}
               attendanceRecords={attendanceRecords}
-              institutionTimezone={activeSettings?.timezone}
+              institutionTimezone={resolvedInstitutionTimezone}
               isInstitutionAdmin={isInstitutionAdmin}
               canScan={isOperator}
               onOpenScanner={() => setActiveTab('scanner')}
@@ -415,7 +421,7 @@ export default function App() {
               events={events}
               attendanceRecords={attendanceRecords}
               staffList={staffList}
-              institutionTimezone={activeSettings?.timezone}
+              institutionTimezone={resolvedInstitutionTimezone}
               recentlyClosedEventId={recentlyClosedEventId}
               isInstitutionAdmin={isInstitutionAdmin}
               canScan={isOperator}
@@ -436,7 +442,6 @@ export default function App() {
               isInstitutionAdmin={isInstitutionAdmin}
               canScan={isOperator}
               qrPrefix={activeSettings?.qrPrefix || 'STAFF'}
-              defaultEmailDomain={activeSettings?.defaultEmailDomain}
               onAddStaff={handleAddStaff}
               onDeleteStaff={handleDeleteStaff}
               onSimulateScan={handleQuickSimulateScan}
@@ -452,7 +457,7 @@ export default function App() {
               isInstitutionAdmin={isInstitutionAdmin}
               institutionId={activeInstitutionId}
               institutionName={activeInstitution?.name}
-              institutionTimezone={activeSettings?.timezone}
+              institutionTimezone={resolvedInstitutionTimezone}
               contextualReportRequest={reportContext}
               onClearContextualReport={() => setReportContext(null)}
               onGoToEvents={() => setActiveTab('events')}
@@ -467,7 +472,6 @@ export default function App() {
           isOpen={isCSVModalOpen}
           onClose={() => setIsCSVModalOpen(false)}
           institutionId={activeInstitutionId}
-          defaultEmailDomain={activeSettings?.defaultEmailDomain}
           currentStaffList={staffList}
           onSyncComplete={handleSyncCSVComplete}
         />
