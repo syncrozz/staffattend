@@ -10,12 +10,20 @@ import {
   FileSpreadsheet,
   Lock,
   FileOutput,
-  Trash2
+  Trash2,
+  FileDown,
+  X,
+  CheckCircle2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Staff, ScanResult } from '../types';
 import { exportStaffToCSV } from '../utils/csvHelper';
 import { formatDisplayName } from '../utils/staffUtils';
+import {
+  A4_QR_CARD_LAYOUT,
+  exportDepartmentQrCardsPdf,
+  paginateQrCardsForA4
+} from '../utils/qrPdfExport';
 
 interface StaffDirectoryViewProps {
   staffList: Staff[];
@@ -72,6 +80,15 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   const [selectedStaffForQR, setSelectedStaffForQR] = useState<Staff | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isQrPdfModalOpen, setIsQrPdfModalOpen] = useState(false);
+  const [pdfDepartment, setPdfDepartment] = useState('ALL');
+  const [pdfActiveOnly, setPdfActiveOnly] = useState(true);
+  const [pdfSeparateByDepartment, setPdfSeparateByDepartment] = useState(true);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfExportFeedback, setPdfExportFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const [formData, setFormData] = useState({
     id: getNextSuggestedStaffId(staffList),
@@ -82,7 +99,10 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
     phone: ''
   });
 
-  const departments = ['ALL', ...Array.from(new Set(staffList.map((s) => s.department)))];
+  const sortedDepartmentNames = Array.from(
+    new Set<string>(staffList.map((s) => s.department.trim() || 'Tanpa Jabatan'))
+  ).sort((a, b) => a.localeCompare(b));
+  const departments = ['ALL', ...sortedDepartmentNames];
 
   const filteredStaff = staffList.filter((s) => {
     const matchesDept = departmentFilter === 'ALL' || s.department === departmentFilter;
@@ -243,6 +263,47 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   };
 
   const cleanPrefix = (qrPrefix || 'STAFF').toUpperCase();
+  const qrPdfPlan = paginateQrCardsForA4(staffList, {
+    department: pdfDepartment,
+    activeOnly: pdfActiveOnly,
+    separatePagesByDepartment: pdfSeparateByDepartment
+  });
+
+  const handleOpenQrPdfModal = () => {
+    setPdfDepartment(departmentFilter);
+    setPdfExportFeedback(null);
+    setIsQrPdfModalOpen(true);
+  };
+
+  const handleExportDepartmentQrPdf = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isExportingPdf || qrPdfPlan.totalCards === 0) return;
+
+    setIsExportingPdf(true);
+    setPdfExportFeedback(null);
+    try {
+      const result = await exportDepartmentQrCardsPdf({
+        staffList,
+        institutionId,
+        qrPrefix: cleanPrefix,
+        department: pdfDepartment,
+        activeOnly: pdfActiveOnly,
+        separatePagesByDepartment: pdfSeparateByDepartment,
+        download: true
+      });
+      setPdfExportFeedback({
+        type: 'success',
+        message: `PDF ${result.filename} (${result.totalCards} kad QR, ${result.totalPages} helaian A4) berjaya dijana.`
+      });
+    } catch (error) {
+      setPdfExportFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Gagal menjana fail PDF Kad QR.'
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   return (
     <div id="staff-directory-view" className="space-y-6">
@@ -307,7 +368,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+        <div className="grid grid-cols-1 sm:flex items-center gap-2 w-full sm:w-auto">
           <select
             value={departmentFilter}
             onChange={(e) => setDepartmentFilter(e.target.value)}
@@ -320,14 +381,28 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
             ))}
           </select>
 
-          <button
-            onClick={handleExportCSV}
-            className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap flex-1 sm:flex-none"
-            title="Eksport senarai staf ke CSV"
-          >
-            <FileOutput className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
-            <span>Eksport CSV</span>
-          </button>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
+            <button
+              id="print-qr-pdf-by-dept-btn"
+              type="button"
+              disabled={staffList.length === 0}
+              onClick={handleOpenQrPdfModal}
+              className="bg-indigo-600/20 hover:bg-indigo-600/30 disabled:opacity-50 text-indigo-200 border border-indigo-500/40 text-xs font-semibold px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
+              title="Cetak & eksport kad QR mengikut jabatan dalam format PDF A4 padat"
+            >
+              <FileDown className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
+              <span>Cetak QR PDF</span>
+            </button>
+
+            <button
+              onClick={handleExportCSV}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
+              title="Eksport senarai staf ke CSV"
+            >
+              <FileOutput className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
+              <span>Eksport CSV</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -588,6 +663,158 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Export Department QR Cards PDF (A4 Dense 3x3 Grid) */}
+      {isQrPdfModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (!isExportingPdf) setIsQrPdfModalOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="qr-pdf-modal-title"
+            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div className="space-y-1">
+                <h3 id="qr-pdf-modal-title" className="text-base font-bold text-white flex items-center gap-2">
+                  <Printer className="w-4 h-4 text-indigo-400" />
+                  <span>Cetak Kad QR Mengikut Jabatan (PDF A4)</span>
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Susunan padat {A4_QR_CARD_LAYOUT.columns}×{A4_QR_CARD_LAYOUT.rows} ({A4_QR_CARD_LAYOUT.cardsPerPage} kad per helaian A4) mengikut saiz kad {A4_QR_CARD_LAYOUT.cardWidthMm}mm × {A4_QR_CARD_LAYOUT.cardHeightMm}mm.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isExportingPdf}
+                onClick={() => setIsQrPdfModalOpen(false)}
+                aria-label="Tutup dialog eksport PDF QR"
+                className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleExportDepartmentQrPdf(e)} className="space-y-3.5 text-xs">
+              <div>
+                <label htmlFor="qr-pdf-department-select" className="block text-slate-400 mb-1.5 font-semibold">
+                  Pilih Jabatan / Unit
+                </label>
+                <select
+                  id="qr-pdf-department-select"
+                  value={pdfDepartment}
+                  disabled={isExportingPdf}
+                  onChange={(e) => {
+                    setPdfDepartment(e.target.value);
+                    setPdfExportFeedback(null);
+                  }}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+                >
+                  <option value="ALL">Semua Jabatan ({staffList.length} staf)</option>
+                  {sortedDepartmentNames.map((dept) => {
+                    const count = staffList.filter(
+                      (s) => (s.department.trim() || 'Tanpa Jabatan') === dept
+                    ).length;
+                    return (
+                      <option key={dept} value={dept}>
+                        {dept} ({count} staf)
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="space-y-2 pt-0.5">
+                <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pdfActiveOnly}
+                    disabled={isExportingPdf}
+                    onChange={(e) => {
+                      setPdfActiveOnly(e.target.checked);
+                      setPdfExportFeedback(null);
+                    }}
+                    className="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Sertakan staf berstatus ACTIVE sahaja</span>
+                </label>
+
+                {pdfDepartment === 'ALL' && (
+                  <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfSeparateByDepartment}
+                      disabled={isExportingPdf}
+                      onChange={(e) => {
+                        setPdfSeparateByDepartment(e.target.checked);
+                        setPdfExportFeedback(null);
+                      }}
+                      className="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Mulakan helaian A4 baharu bagi setiap jabatan</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3 space-y-1 text-[11px]">
+                <div className="flex items-center justify-between text-slate-300">
+                  <span>Jumlah Kad QR:</span>
+                  <span className="font-bold font-mono text-white tabular-nums">{qrPdfPlan.totalCards} kad</span>
+                </div>
+                <div className="flex items-center justify-between text-slate-300">
+                  <span>Anggaran Helaian A4:</span>
+                  <span className="font-bold font-mono text-indigo-300 tabular-nums">{qrPdfPlan.totalPages} halaman</span>
+                </div>
+                <div className="flex items-center justify-between text-slate-400">
+                  <span>Saiz &amp; Susunan:</span>
+                  <span className="font-mono">{A4_QR_CARD_LAYOUT.cardWidthMm}×{A4_QR_CARD_LAYOUT.cardHeightMm}mm · {A4_QR_CARD_LAYOUT.cardsPerPage} kad/muka</span>
+                </div>
+              </div>
+
+              {pdfExportFeedback && (
+                <div
+                  role={pdfExportFeedback.type === 'error' ? 'alert' : 'status'}
+                  className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
+                    pdfExportFeedback.type === 'success'
+                      ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200'
+                      : 'border-rose-500/40 bg-rose-950/40 text-rose-200'
+                  }`}
+                >
+                  {pdfExportFeedback.type === 'success' && (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  )}
+                  <span>{pdfExportFeedback.message}</span>
+                </div>
+              )}
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={isExportingPdf}
+                  onClick={() => setIsQrPdfModalOpen(false)}
+                  className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  id="qr-pdf-download-confirm-btn"
+                  type="submit"
+                  disabled={isExportingPdf || qrPdfPlan.totalCards === 0}
+                  className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>{isExportingPdf ? 'Menjana PDF...' : 'Muat Turun PDF A4'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

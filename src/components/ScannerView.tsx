@@ -14,6 +14,17 @@ import { Html5Qrcode } from 'html5-qrcode';
 import { EventItem, Staff, ScanResult, ScanMethod } from '../types';
 import { classifyCameraError, getCameraPermissionState } from '../utils/cameraSupport';
 import { formatDisplayName } from '../utils/staffUtils';
+import {
+  CAMERA_SCAN_FPS,
+  DEFAULT_POST_SCAN_PAUSE_SECONDS,
+  POST_SCAN_PAUSE_OPTIONS,
+  createInitialCameraScanGateState,
+  evaluateCameraScanGate,
+  markCameraScanCompleted,
+  markCameraScanStarted,
+  normalizeScannerPauseSeconds,
+  noteCameraFrameMiss
+} from '../utils/scannerPace';
 
 interface ScannerViewProps {
   activeEvent: EventItem | null;
@@ -29,6 +40,17 @@ interface ScannerViewProps {
   onGoToEvents: () => void;
   soundEnabled: boolean;
   onToggleSound: (enabled: boolean) => void;
+}
+
+const SCAN_PAUSE_STORAGE_KEY = 'staffattend_scan_pause_seconds';
+
+function readInitialPauseSeconds(): number {
+  if (typeof window === 'undefined') return DEFAULT_POST_SCAN_PAUSE_SECONDS;
+  try {
+    return normalizeScannerPauseSeconds(window.localStorage.getItem(SCAN_PAUSE_STORAGE_KEY));
+  } catch {
+    return DEFAULT_POST_SCAN_PAUSE_SECONDS;
+  }
 }
 
 export const ScannerView: React.FC<ScannerViewProps> = ({
@@ -52,10 +74,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pauseCountdown, setPauseCountdown] = useState(0);
+  const [pauseSeconds, setPauseSeconds] = useState<number>(readInitialPauseSeconds);
+  const [holdingSameQrHint, setHoldingSameQrHint] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
 
   const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
+  const scanGateRef = useRef(createInitialCameraScanGateState());
+  const cooldownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const handleExecuteScanRef = useRef<(rawQr: string, method: ScanMethod) => Promise<void>>(async () => {});
+  const handleCameraMissRef = useRef<() => void>(() => {});
   const qrRegionId = 'html5qr-code-full-region';
 
   const canUseSimulator = isInstitutionAdmin && allowManualOverride;
@@ -66,34 +94,104 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     }
   }, [canUseSimulator, scanMode]);
 
+  const clearCooldownTimer = () => {
+    if (cooldownIntervalRef.current) {
+      clearInterval(cooldownIntervalRef.current);
+      cooldownIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearCooldownTimer();
+    };
+  }, []);
+
+  const handlePauseSecondsChange = (nextSeconds: number) => {
+    const normalized = normalizeScannerPauseSeconds(nextSeconds);
+    setPauseSeconds(normalized);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(SCAN_PAUSE_STORAGE_KEY, String(normalized));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  };
+
   const handleExecuteScan = async (rawQr: string, method: ScanMethod) => {
-    if (isPaused || isSubmitting || !canScan || !activeEvent) return;
+    if (!canScan || !activeEvent) return;
+
+    const nowMs = Date.now();
+    if (method === 'CAMERA_SCAN') {
+      const gateDecision = evaluateCameraScanGate(scanGateRef.current, rawQr, nowMs);
+      if (gateDecision.accept === false) {
+        if (gateDecision.reason === 'SAME_QR_STILL_HELD') {
+          setHoldingSameQrHint(true);
+        }
+        return;
+      }
+    } else if (scanGateRef.current.isSubmitting || scanGateRef.current.isPaused) {
+      return;
+    }
+
+    clearCooldownTimer();
+    setHoldingSameQrHint(false);
+    scanGateRef.current = markCameraScanStarted(scanGateRef.current);
 
     setIsSubmitting(true);
     setIsPaused(true);
-    setPauseCountdown(2);
+    setPauseCountdown(pauseSeconds);
 
     try {
       const result = await onProcessScan(rawQr, method, activeEvent.id);
       setScanResult(result);
     } finally {
+      scanGateRef.current = markCameraScanCompleted(
+        scanGateRef.current,
+        rawQr,
+        Date.now(),
+        method === 'CAMERA_SCAN'
+      );
       setIsSubmitting(false);
     }
 
-    const interval = setInterval(() => {
-      setPauseCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          setIsPaused(false);
-          return 0;
-        }
-        return prev - 1;
-      });
+    let remaining = pauseSeconds;
+    cooldownIntervalRef.current = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearCooldownTimer();
+        scanGateRef.current = {
+          ...scanGateRef.current,
+          isPaused: false
+        };
+        setIsPaused(false);
+        setPauseCountdown(0);
+      } else {
+        setPauseCountdown(remaining);
+      }
     }, 1000);
+  };
+
+  handleExecuteScanRef.current = handleExecuteScan;
+  handleCameraMissRef.current = () => {
+    const nextState = noteCameraFrameMiss(scanGateRef.current);
+    if (nextState !== scanGateRef.current) {
+      scanGateRef.current = nextState;
+      if (nextState.qrClearedSinceLastScan) {
+        setHoldingSameQrHint(false);
+      }
+    }
   };
 
   useEffect(() => {
     let isMounted = true;
+    clearCooldownTimer();
+    scanGateRef.current = createInitialCameraScanGateState();
+    setIsSubmitting(false);
+    setIsPaused(false);
+    setPauseCountdown(0);
+    setHoldingSameQrHint(false);
 
     const startScanner = async () => {
       if (scanMode !== 'CAMERA' || !canScan || !activeEvent) {
@@ -139,15 +237,19 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         await html5QrCode.start(
           { facingMode: 'environment' },
           {
-            fps: 10,
+            fps: CAMERA_SCAN_FPS,
             qrbox: { width: 250, height: 250 }
           },
           (decodedText) => {
             if (isMounted) {
-              handleExecuteScan(decodedText, 'CAMERA_SCAN');
+              void handleExecuteScanRef.current(decodedText, 'CAMERA_SCAN');
             }
           },
-          () => {}
+          () => {
+            if (isMounted) {
+              handleCameraMissRef.current();
+            }
+          }
         );
 
         if (!isMounted) {
@@ -221,7 +323,26 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor="scanner-pause-select"
+              className="bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-300 flex items-center gap-1.5"
+            >
+              <span>Jeda imbasan:</span>
+              <select
+                id="scanner-pause-select"
+                value={pauseSeconds}
+                onChange={(e) => handlePauseSecondsChange(Number(e.target.value))}
+                className="bg-transparent text-white font-semibold focus:outline-none cursor-pointer"
+              >
+                {POST_SCAN_PAUSE_OPTIONS.map((sec) => (
+                  <option key={sec} value={sec} className="bg-slate-900 text-white">
+                    {sec}s
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <button
               onClick={() => onToggleSound(!soundEnabled)}
               className={`p-2 rounded-xl border text-xs font-medium flex items-center space-x-1.5 cursor-pointer ${
@@ -333,15 +454,21 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               <div id={qrRegionId} className="w-full min-h-[300px]"></div>
 
               {(isPaused || isSubmitting) && (
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-2 z-20">
+                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-2 z-20 px-4 text-center">
                   <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin" />
                   <span className="font-bold text-sm">
-                    {isSubmitting ? 'Mengesahkan transaksi Firestore...' : 'Menunggu imbasan seterusnya...'}
+                    {isSubmitting ? 'Mengesahkan transaksi Firestore...' : 'Imbasan direkod. Sila alihkan kod QR...'}
                   </span>
                   {!isSubmitting && <span className="text-xs text-slate-400">Jeda automatik ({pauseCountdown}s)</span>}
                 </div>
               )}
             </div>
+
+            {holdingSameQrHint && !isPaused && !isSubmitting && (
+              <div className="bg-amber-950/50 border border-amber-500/40 rounded-xl px-3.5 py-2 text-xs text-amber-200 text-center">
+                Kod QR yang sama masih di hadapan kamera. Sila alihkan kad seketika sebelum imbasan seterusnya.
+              </div>
+            )}
 
             {cameraError && (
               <div className="bg-rose-950/40 border border-rose-800/40 p-3.5 rounded-xl text-xs text-rose-300 text-center space-y-2.5">

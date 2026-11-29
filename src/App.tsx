@@ -317,6 +317,7 @@ export default function App() {
         userEmail={user.email || ''}
         isPlatformOwner={isPlatformOwner}
         effectiveRole={effectiveRole}
+        isInstitutionAdmin={isInstitutionAdmin}
         activeInstitutionId={activeInstitutionId}
         institutions={institutionOptions}
         canScan={isOperator && Boolean(activeInstitutionId)}
@@ -328,6 +329,7 @@ export default function App() {
         onOpenScanner={() => {
           if (isOperator) setActiveTab('scanner');
         }}
+        onCloseActiveEvent={(eventId) => handleSetEventStatus(eventId, 'CLOSED')}
         onSignOut={() => {
           void signOutUser();
         }}

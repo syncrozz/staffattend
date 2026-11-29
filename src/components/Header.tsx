@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { QrCode, Volume2, VolumeX, Radio, ShieldCheck, Cloud, Download, LogOut, Building2, Link2 } from 'lucide-react';
+import { QrCode, Volume2, VolumeX, Radio, ShieldCheck, Cloud, Download, LogOut, Building2, Link2, Lock, X } from 'lucide-react';
 import { EventItem, InstitutionRole } from '../types';
 import { soundService } from '../services/soundService';
 import { useAuth } from '../contexts/AuthContext';
@@ -18,12 +18,14 @@ interface HeaderProps {
   userEmail: string;
   isPlatformOwner: boolean;
   effectiveRole: InstitutionRole | null;
+  isInstitutionAdmin?: boolean;
   activeInstitutionId: string | null;
   institutions: InstitutionOption[];
   canScan: boolean;
   onSelectInstitution: (id: string) => void;
   onToggleSound: (enabled: boolean) => void;
   onOpenScanner: () => void;
+  onCloseActiveEvent?: (eventId: string) => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -33,21 +35,29 @@ export const Header: React.FC<HeaderProps> = ({
   userEmail,
   isPlatformOwner,
   effectiveRole,
+  isInstitutionAdmin = false,
   activeInstitutionId,
   institutions,
   canScan,
   onSelectInstitution,
   onToggleSound,
   onOpenScanner,
+  onCloseActiveEvent,
   onSignOut
 }) => {
   const { linkedProviders, activeSignInProvider } = useAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
   const [isIdentityModalOpen, setIsIdentityModalOpen] = useState<boolean>(false);
+  const [isCloseSessionModalOpen, setIsCloseSessionModalOpen] = useState<boolean>(false);
+  const [isClosingSession, setIsClosingSession] = useState<boolean>(false);
+  const [closeSessionError, setCloseSessionError] = useState<string | null>(null);
   const hasMicrosoftLinked = linkedProviders.includes('microsoft.com');
   const microsoftAuthEnabled = getMicrosoftAuthEnabled();
   const showMicrosoftLinkPrompt = microsoftAuthEnabled && !hasMicrosoftLinked;
+  const canQuickCloseActiveEvent = Boolean(
+    activeEvent && isInstitutionAdmin && effectiveRole === 'INSTITUTION_ADMIN' && onCloseActiveEvent
+  );
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -66,6 +76,24 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!activeEvent) {
+      setIsCloseSessionModalOpen(false);
+      setCloseSessionError(null);
+    }
+  }, [activeEvent]);
+
+  useEffect(() => {
+    if (!isCloseSessionModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isClosingSession) {
+        setIsCloseSessionModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCloseSessionModalOpen, isClosingSession]);
+
   const handleInstallClick = async () => {
     if (!deferredPrompt) return;
     deferredPrompt.prompt();
@@ -74,6 +102,20 @@ export const Header: React.FC<HeaderProps> = ({
       setIsInstalled(true);
     }
     setDeferredPrompt(null);
+  };
+
+  const handleConfirmCloseSession = async () => {
+    if (!activeEvent || !canQuickCloseActiveEvent || !onCloseActiveEvent || isClosingSession) return;
+    setIsClosingSession(true);
+    setCloseSessionError(null);
+    try {
+      await onCloseActiveEvent(activeEvent.id);
+      setIsCloseSessionModalOpen(false);
+    } catch (error) {
+      setCloseSessionError(error instanceof Error ? error.message : 'Gagal menutup sesi aktif.');
+    } finally {
+      setIsClosingSession(false);
+    }
   };
 
   return (
@@ -181,23 +223,16 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* Event Status Badge */}
-          {activeEvent ? (
-            <div className="flex items-center bg-emerald-950/80 border border-emerald-500/40 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-emerald-200 flex-1 min-w-0">
-              <span className="relative flex h-2 w-2 mr-1.5 flex-shrink-0">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              <span className="text-emerald-400 font-semibold mr-1 flex-shrink-0 hidden xs:inline">EVENT:</span>
-              <span className="font-medium truncate text-white" title={activeEvent.name}>
-                {activeEvent.name}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center bg-amber-950/60 border border-amber-500/30 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-amber-300 flex-1 min-w-0">
-              <Radio className="w-3 h-3 mr-1 text-amber-400 animate-pulse flex-shrink-0" />
-              <span className="truncate">TIADA EVENT AKTIF</span>
-            </div>
-          )}
+          <div className="flex-1 min-w-0">
+            <ActiveEventStatusBadge
+              activeEvent={activeEvent}
+              canQuickClose={canQuickCloseActiveEvent}
+              onRequestClose={() => {
+                setCloseSessionError(null);
+                setIsCloseSessionModalOpen(true);
+              }}
+            />
+          </div>
 
           {/* Quick Controls */}
           <div className="flex items-center space-x-1.5 flex-shrink-0">
@@ -231,10 +266,175 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </div>
+      <CloseActiveSessionModal
+        isOpen={Boolean(isCloseSessionModalOpen && activeEvent && canQuickCloseActiveEvent)}
+        activeEvent={activeEvent}
+        isClosing={isClosingSession}
+        errorMessage={closeSessionError}
+        onCancel={() => {
+          if (!isClosingSession) setIsCloseSessionModalOpen(false);
+        }}
+        onConfirm={() => {
+          void handleConfirmCloseSession();
+        }}
+      />
       <AccountIdentityModal
         isOpen={isIdentityModalOpen}
         onClose={() => setIsIdentityModalOpen(false)}
       />
     </header>
+  );
+};
+
+interface ActiveEventStatusBadgeProps {
+  activeEvent: EventItem | null;
+  canQuickClose: boolean;
+  onRequestClose: () => void;
+}
+
+export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
+  activeEvent,
+  canQuickClose,
+  onRequestClose
+}) => {
+  if (!activeEvent) {
+    return (
+      <div className="flex items-center bg-amber-950/60 border border-amber-500/30 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-amber-300 min-w-0">
+        <Radio className="w-3 h-3 mr-1 text-amber-400 animate-pulse flex-shrink-0" />
+        <span className="truncate">TIADA EVENT AKTIF</span>
+      </div>
+    );
+  }
+
+  const content = (
+    <>
+      <span className="flex items-center min-w-0 flex-1">
+        <span className="relative flex h-2 w-2 mr-1.5 flex-shrink-0">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+        </span>
+        <span className="text-emerald-400 font-semibold mr-1 flex-shrink-0 hidden xs:inline">EVENT:</span>
+        <span className="font-medium truncate text-white" title={activeEvent.name}>
+          {activeEvent.name}
+        </span>
+      </span>
+      {canQuickClose && (
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300/90 flex-shrink-0 ml-2">
+          <Lock className="w-3 h-3" />
+          <span className="hidden sm:inline">Tutup Sesi</span>
+        </span>
+      )}
+    </>
+  );
+
+  if (canQuickClose) {
+    return (
+      <button
+        id="header-active-event-close-btn"
+        type="button"
+        onClick={onRequestClose}
+        title={`Klik untuk tutup sesi "${activeEvent.name}"`}
+        aria-label={`Tutup sesi aktif ${activeEvent.name}`}
+        className="w-full flex items-center justify-between gap-2 bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-500/40 hover:border-emerald-400/60 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-emerald-200 transition-colors cursor-pointer text-left min-w-0"
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex items-center bg-emerald-950/80 border border-emerald-500/40 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-emerald-200 min-w-0">
+      {content}
+    </div>
+  );
+};
+
+interface CloseActiveSessionModalProps {
+  isOpen: boolean;
+  activeEvent: EventItem | null;
+  isClosing: boolean;
+  errorMessage: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = ({
+  isOpen,
+  activeEvent,
+  isClosing,
+  errorMessage,
+  onCancel,
+  onConfirm
+}) => {
+  if (!isOpen || !activeEvent) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onCancel}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="header-close-session-title"
+        className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 id="header-close-session-title" className="text-base font-bold text-white">
+                Tutup Sesi Aktif?
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Adakah anda pasti mahu menutup sesi <strong className="text-white">{activeEvent.name}</strong>? Status sesi akan ditukar kepada <span className="font-mono text-slate-200">CLOSED</span> dan imbasan kehadiran bagi sesi ini akan dihentikan.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isClosing}
+            onClick={onCancel}
+            aria-label="Tutup dialog"
+            className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {errorMessage && (
+          <p
+            role="alert"
+            className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200"
+          >
+            {errorMessage}
+          </p>
+        )}
+
+        <div className="pt-2 flex items-center justify-end gap-2">
+          <button
+            id="header-close-session-cancel-btn"
+            type="button"
+            disabled={isClosing}
+            onClick={onCancel}
+            className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            id="header-close-session-confirm-btn"
+            type="button"
+            disabled={isClosing}
+            onClick={onConfirm}
+            className="bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
+          >
+            {isClosing ? 'Menutup Sesi...' : 'Ya, Tutup Sesi'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 };
