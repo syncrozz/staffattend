@@ -53,6 +53,10 @@ export default function App() {
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [pendingOpenEventSelection, setPendingOpenEventSelection] = useState<{
+    eventId: string;
+    institutionId: string;
+  } | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isCSVModalOpen, setIsCSVModalOpen] = useState<boolean>(false);
@@ -129,6 +133,28 @@ export default function App() {
     }
   }, [activeInstitutionId, events, selectedEventId]);
 
+  useEffect(() => {
+    if (!pendingOpenEventSelection) return;
+    if (pendingOpenEventSelection.institutionId !== activeInstitutionId) {
+      setPendingOpenEventSelection(null);
+      return;
+    }
+    if (!events.some((event) => event.id === pendingOpenEventSelection.eventId && event.status === 'OPEN')) {
+      return;
+    }
+
+    setSelectedEventId(pendingOpenEventSelection.eventId);
+    try {
+      localStorage.setItem(
+        `staffattend:selected-session:${pendingOpenEventSelection.institutionId}`,
+        pendingOpenEventSelection.eventId
+      );
+    } catch {
+      // Keep the reopened event selected in memory when browser storage is unavailable.
+    }
+    setPendingOpenEventSelection(null);
+  }, [activeInstitutionId, events, pendingOpenEventSelection]);
+
   // Route guard when role or institution context changes
   useEffect(() => {
     if (isPlatformOwner && !activeInstitutionId && activeTab !== 'concept') {
@@ -189,6 +215,9 @@ export default function App() {
     if (!activeInstitutionId || !isInstitutionAdmin) return;
     await attendanceEngine.setEventStatus(activeInstitutionId, eventId, newStatus);
     if (newStatus === 'CLOSED' && selectedEventId === eventId) handleSelectEvent(null);
+    if (newStatus === 'OPEN') {
+      setPendingOpenEventSelection({ eventId, institutionId: activeInstitutionId });
+    }
   };
 
   const handleCreateEvent = async (
