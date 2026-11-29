@@ -20,6 +20,7 @@ import {
   resolveVerifiedClaimEmail
 } from './authGuard.js';
 import { canTransitionSessionStatus } from './sessionLifecycle.js';
+import { buildSessionDraftDocument } from './eventDate.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -94,24 +95,26 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
   const targetDepartments = normalizeDepartments(request.data?.targetDepartments);
   await requireInstitutionAdmin(uid, institutionId, signInProvider);
 
+  const settingsSnapshot = await db.doc(`institutions/${institutionId}/settings/general`).get();
+  const timezone = settingsSnapshot.exists ? settingsSnapshot.data()?.timezone : undefined;
+  const createdAt = Timestamp.now();
+
   const eventRef = db.collection('institutions').doc(institutionId).collection('events').doc();
-  const event = {
-    id: eventRef.id,
+  const event = buildSessionDraftDocument({
+    eventId: eventRef.id,
     institutionId,
-    name: name.trim(),
+    name,
     targetDepartments,
-    status: 'DRAFT',
-    ownerUid: uid,
-    createdByUid: uid,
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp()
-  };
+    actorUid: uid,
+    timezone,
+    createdAt
+  });
   await db.runTransaction(async (transaction) => {
-    transaction.create(eventRef, event);
+    transaction.create(eventRef, { ...event, status: 'DRAFT' });
     writeAudit(transaction, eventRef, uid, 'SESSION_CREATED');
   });
 
-  return { eventId: eventRef.id };
+  return { eventId: eventRef.id, date: event.date };
 });
 
 export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {

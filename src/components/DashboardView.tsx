@@ -15,11 +15,13 @@ import {
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 import { EventItem, Staff, AttendanceRecord, ScanResult } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
+import { formatShortDisplayDate, resolveEventDate } from '../utils/eventDate';
 
 interface DashboardViewProps {
   activeEvent: EventItem | null;
   staffList: Staff[];
   attendanceRecords: AttendanceRecord[];
+  institutionTimezone?: string;
   isInstitutionAdmin: boolean;
   canScan: boolean;
   onOpenScanner: () => void;
@@ -33,6 +35,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   activeEvent,
   staffList,
   attendanceRecords,
+  institutionTimezone,
   isInstitutionAdmin,
   canScan,
   onOpenScanner,
@@ -123,12 +126,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </h3>
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-300">
-                {(activeEvent.date || activeEvent.startTime || activeEvent.endTime) && (
-                  <div className="flex items-center space-x-1">
-                    <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                    <span>{[activeEvent.date, activeEvent.startTime && activeEvent.endTime ? `${activeEvent.startTime} - ${activeEvent.endTime}` : activeEvent.startTime || activeEvent.endTime].filter(Boolean).join(' • ')}</span>
-                  </div>
-                )}
+                {(() => {
+                  const resolvedDate = resolveEventDate(activeEvent, institutionTimezone).date;
+                  const displayDate = resolvedDate ? formatShortDisplayDate(resolvedDate) : null;
+                  const timeText = activeEvent.startTime && activeEvent.endTime
+                    ? `${activeEvent.startTime} - ${activeEvent.endTime}`
+                    : activeEvent.startTime || activeEvent.endTime;
+                  if (!displayDate && !timeText) return null;
+                  return (
+                    <div className="flex items-center space-x-1">
+                      <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>{[displayDate, timeText].filter(Boolean).join(' • ')}</span>
+                    </div>
+                  );
+                })()}
                 {activeEvent.location && activeEvent.location !== 'Tidak dinyatakan' && (
                   <div className="flex items-center space-x-1">
                     <Building2 className="w-3.5 h-3.5 text-indigo-400" />

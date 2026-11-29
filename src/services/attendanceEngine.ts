@@ -151,6 +151,7 @@ class AttendanceEngine {
             openedByUid: d.openedByUid,
             closedAt: d.closedAt ? normalizeTimestamp(d.closedAt) : undefined,
             closedByUid: d.closedByUid,
+            audienceSnapshotCount: typeof d.audienceSnapshotCount === 'number' ? d.audienceSnapshotCount : undefined,
             description: d.description,
             targetCount: d.targetCount,
             createdByUid: d.createdByUid,

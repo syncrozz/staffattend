@@ -14,11 +14,13 @@ import {
 import { EventItem, EventStatus, AttendanceRecord, Staff } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
 import { selectAudienceStaff } from '../utils/sessionAudience';
+import { formatShortDisplayDate, resolveEventDate } from '../utils/eventDate';
 
 interface EventManagementViewProps {
   events: EventItem[];
   attendanceRecords: AttendanceRecord[];
   staffList: Staff[];
+  institutionTimezone?: string;
   isInstitutionAdmin: boolean;
   canScan: boolean;
   onSetEventStatus: (eventId: string, newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED') => Promise<void>;
@@ -31,6 +33,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   events,
   attendanceRecords,
   staffList,
+  institutionTimezone,
   isInstitutionAdmin,
   canScan,
   onSetEventStatus,
@@ -268,12 +271,20 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   </div>
 
                   <div className="space-y-1.5 text-xs text-slate-400">
-                    {(event.date || event.startTime || event.endTime) && (
-                      <div className="flex items-center space-x-2">
-                        <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                        <span>{[event.date, event.startTime && event.endTime ? `${event.startTime} - ${event.endTime}` : event.startTime || event.endTime].filter(Boolean).join(' • ')}</span>
-                      </div>
-                    )}
+                    {(() => {
+                      const resolvedDate = resolveEventDate(event, institutionTimezone).date;
+                      const displayDate = resolvedDate ? formatShortDisplayDate(resolvedDate) : null;
+                      const timeText = event.startTime && event.endTime
+                        ? `${event.startTime} - ${event.endTime}`
+                        : event.startTime || event.endTime;
+                      if (!displayDate && !timeText) return null;
+                      return (
+                        <div className="flex items-center space-x-2">
+                          <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                          <span>{[displayDate, timeText].filter(Boolean).join(' • ')}</span>
+                        </div>
+                      );
+                    })()}
                     {event.location && event.location !== 'Tidak dinyatakan' && (
                       <div className="flex items-center space-x-2">
                         <MapPin className="w-3.5 h-3.5 text-indigo-400" />
@@ -504,7 +515,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
               <div>
                 <h3 className="font-bold text-base">{selectedEventForDetail.name}</h3>
                 <p className="text-xs text-slate-400">
-                  {[selectedEventForDetail.date, selectedEventForDetail.startTime && selectedEventForDetail.endTime ? `${selectedEventForDetail.startTime} - ${selectedEventForDetail.endTime}` : selectedEventForDetail.startTime || selectedEventForDetail.endTime].filter(Boolean).join(' • ')}
+                  {(() => {
+                    const resolvedDate = resolveEventDate(selectedEventForDetail, institutionTimezone).date;
+                    const displayDate = resolvedDate ? formatShortDisplayDate(resolvedDate) : null;
+                    const timeText = selectedEventForDetail.startTime && selectedEventForDetail.endTime
+                      ? `${selectedEventForDetail.startTime} - ${selectedEventForDetail.endTime}`
+                      : selectedEventForDetail.startTime || selectedEventForDetail.endTime;
+                    return [displayDate, timeText].filter(Boolean).join(' • ');
+                  })()}
                   {selectedEventForDetail.location && selectedEventForDetail.location !== 'Tidak dinyatakan' && ` • ${selectedEventForDetail.location}`}
                 </p>
                 {selectedEventForDetail.description && (

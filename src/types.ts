@@ -129,7 +129,7 @@ export interface EventItem {
   institutionId: string;
   name: string;
   category?: EventCategory;
-  date?: string; // Legacy scheduled date; absent on quick-created sessions
+  date?: string; // YYYY-MM-DD in institution timezone; may be absent on legacy records
   startTime?: string; // Legacy scheduled time; absent on quick-created sessions
   endTime?: string; // Legacy scheduled time; absent on quick-created sessions
   location?: string;
@@ -140,6 +140,7 @@ export interface EventItem {
   openedByUid?: string;
   closedAt?: string;
   closedByUid?: string;
+  audienceSnapshotCount?: number;
   description?: string;
   targetCount?: number;
   createdByUid?: string;

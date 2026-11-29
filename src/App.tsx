@@ -349,6 +349,7 @@ export default function App() {
               activeEvent={activeEvent}
               staffList={staffList}
               attendanceRecords={attendanceRecords}
+              institutionTimezone={activeSettings?.timezone}
               isInstitutionAdmin={isInstitutionAdmin}
               canScan={isOperator}
               onOpenScanner={() => setActiveTab('scanner')}
@@ -384,6 +385,7 @@ export default function App() {
               events={events}
               attendanceRecords={attendanceRecords}
               staffList={staffList}
+              institutionTimezone={activeSettings?.timezone}
               isInstitutionAdmin={isInstitutionAdmin}
               canScan={isOperator}
               onSetEventStatus={handleSetEventStatus}
@@ -414,7 +416,9 @@ export default function App() {
               events={events}
               staffList={staffList}
               isInstitutionAdmin={isInstitutionAdmin}
+              institutionId={activeInstitutionId}
               institutionName={activeInstitution?.name}
+              institutionTimezone={activeSettings?.timezone}
               onClearRecords={handleClearRecords}
             />
           )}

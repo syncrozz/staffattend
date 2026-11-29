@@ -1,4 +1,4 @@
-import { Staff } from '../types';
+import type { Staff } from '../types.ts';
 
 export interface CSVImportResult {
   added: Staff[];

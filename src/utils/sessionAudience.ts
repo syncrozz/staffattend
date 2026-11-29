@@ -1,4 +1,4 @@
-import type { Staff } from '../types';
+import type { Staff } from '../types.ts';
 
 export function selectAudienceStaff(staffList: Staff[], targetDepartments: string[] | null): Staff[] {
   const selectedDepartments = targetDepartments
