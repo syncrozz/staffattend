@@ -302,6 +302,7 @@ function invitationError(error) {
   if (error instanceof Error && error.message.startsWith('Emel')) {
     return new HttpsError('invalid-argument', error.message);
   }
+  console.error('Institution invitation processing failed:', error);
   return new HttpsError('internal', 'Jemputan ahli tidak dapat diproses. Sila cuba lagi.');
 }
 
@@ -505,7 +506,7 @@ async function createOrActivateAppointment({
         revokedByUid: FieldValue.delete(),
         acceptedAt: FieldValue.delete(),
         acceptedUid: FieldValue.delete()
-      });
+      }, { merge: true });
     });
 
     await writeInstitutionMembership({
@@ -561,7 +562,7 @@ async function createOrActivateAppointment({
         revokedByUid: FieldValue.delete(),
         acceptedAt: FieldValue.delete(),
         acceptedUid: FieldValue.delete()
-      });
+      }, { merge: true });
     });
   } catch (error) {
     throw invitationError(error);
