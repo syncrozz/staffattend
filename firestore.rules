@@ -475,8 +475,16 @@ service cloud.firestore {
         // Creation and lifecycle changes are performed by trusted callable functions.
         allow create: if false;
 
-        // Lifecycle updates and audience snapshot writes are server-owned callable operations.
-        allow update: if false;
+        // Lifecycle updates and audience snapshot writes are server-owned callable operations;
+        // institution admins may rename event titles without mutating lifecycle or tenant fields.
+        allow update: if isValidId(institutionId)
+          && isValidId(eventId)
+          && isInstitutionAdmin(institutionId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          && incoming().name is string
+          && incoming().name.size() >= 1
+          && incoming().name.size() <= 200
+          && incoming().updatedAt == request.time;
 
         allow delete: if isValidId(institutionId) && isValidId(eventId) && isInstitutionAdmin(institutionId);
       }

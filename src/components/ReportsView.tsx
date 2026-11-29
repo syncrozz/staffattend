@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
+  Calendar,
   Check,
+  ChevronDown,
   CircleDashed,
   Download,
   FileJson,
   FileSpreadsheet,
   FileText,
+  Filter,
   HelpCircle,
   Minus,
   Printer,
@@ -28,8 +31,10 @@ import {
   formatDateInTimezone,
   formatShortDisplayDate,
   getCurrentDateInTimezone,
+  resolveEventDate,
   resolveValidTimezone
 } from '../utils/eventDate';
+import { computeSingleEventSummary, getLastClosedEvent } from '../utils/eventContext';
 import { formatDisplayName } from '../utils/staffUtils';
 
 interface ReportsViewProps {
@@ -40,6 +45,9 @@ interface ReportsViewProps {
   institutionId: string;
   institutionName?: string;
   institutionTimezone?: string;
+  contextualReportRequest?: { eventId: string; nonce: number } | null;
+  onClearContextualReport?: () => void;
+  onGoToEvents: () => void;
   onClearRecords: () => Promise<void>;
 }
 
@@ -110,6 +118,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   institutionId,
   institutionName,
   institutionTimezone,
+  contextualReportRequest,
+  onClearContextualReport,
+  onGoToEvents,
   onClearRecords
 }) => {
   const tz = resolveValidTimezone(institutionTimezone);
@@ -124,7 +135,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [expandedDepartment, setExpandedDepartment] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState<boolean>(false);
 
-  // Refresh default date context when institution or timezone changes or report reopens
+  // Progressive disclosure triggers
+  const [isFiltersOpen, setIsFiltersOpen] = useState<boolean>(false);
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [isBackupMenuOpen, setIsBackupMenuOpen] = useState<boolean>(false);
+  const backupMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset state cleanly on institution/timezone switch
   useEffect(() => {
     setCustomStartDate(null);
     setCustomEndDate(null);
@@ -132,8 +149,33 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setSelectedEventId('ALL');
     setSearchTerm('');
     setExpandedDepartment(null);
+    setIsFiltersOpen(false);
+    setIsSearchOpen(false);
+    setIsBackupMenuOpen(false);
     setDateContextAnchor(new Date());
   }, [institutionId, tz]);
+
+  // Apply contextual event report navigation when invoked from Event Management or Dashboard
+  useEffect(() => {
+    if (!contextualReportRequest?.eventId) return;
+    setSelectedEventId(contextualReportRequest.eventId);
+    setSelectedDepartment('ALL');
+    setCustomStartDate(null);
+    setCustomEndDate(null);
+    setSearchTerm('');
+    setViewMode('MATRIX');
+    setIsFiltersOpen(false);
+    setDateContextAnchor(new Date());
+  }, [contextualReportRequest]);
+
+  // Guard against stale event selection if event is deleted or absent
+  useEffect(() => {
+    if (selectedEventId === 'ALL' || events.length === 0) return;
+    if (!events.some((ev) => ev.id === selectedEventId)) {
+      setSelectedEventId('ALL');
+      if (onClearContextualReport) onClearContextualReport();
+    }
+  }, [events, selectedEventId, onClearContextualReport]);
 
   // Refresh default End Date context when window regains focus or visibility
   useEffect(() => {
@@ -151,6 +193,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     };
   }, []);
 
+  // Close Backup menu on outside click
+  useEffect(() => {
+    if (!isBackupMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (backupMenuRef.current && !backupMenuRef.current.contains(event.target as Node)) {
+        setIsBackupMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isBackupMenuOpen]);
+
   const dateRangeBounds = useMemo(
     () =>
       resolveDateRangeBounds({
@@ -166,11 +220,36 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const effectiveEndDate = customEndDate ?? dateRangeBounds.currentDate;
   const isCustomDateRange = customStartDate !== null || customEndDate !== null;
 
-  const hasActiveFilters =
-    isCustomDateRange ||
-    selectedDepartment !== 'ALL' ||
-    selectedEventId !== 'ALL' ||
-    searchTerm.trim() !== '';
+  const activeFilterCount =
+    (selectedDepartment !== 'ALL' ? 1 : 0) +
+    (selectedEventId !== 'ALL' ? 1 : 0) +
+    (isCustomDateRange ? 1 : 0) +
+    (searchTerm.trim() ? 1 : 0);
+
+  const lastClosedEvent = useMemo(() => getLastClosedEvent(events), [events]);
+
+  const lastClosedSummary = useMemo(() => {
+    if (!lastClosedEvent) return null;
+    return computeSingleEventSummary({
+      event: lastClosedEvent,
+      staffList,
+      attendanceRecords
+    });
+  }, [lastClosedEvent, staffList, attendanceRecords]);
+
+  const selectedEventObject = useMemo(
+    () => (selectedEventId !== 'ALL' ? events.find((ev) => ev.id === selectedEventId) || null : null),
+    [events, selectedEventId]
+  );
+
+  const selectedEventSummary = useMemo(() => {
+    if (!selectedEventObject) return null;
+    return computeSingleEventSummary({
+      event: selectedEventObject,
+      staffList,
+      attendanceRecords
+    });
+  }, [selectedEventObject, staffList, attendanceRecords]);
 
   const matrix = useMemo(
     () =>
@@ -202,6 +281,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     ]
   );
 
+  const eventNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    events.forEach((ev) => {
+      map.set(ev.id, ev.name);
+    });
+    return map;
+  }, [events]);
+
   const filteredLogRecords = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     return attendanceRecords.filter((rec) => {
@@ -215,10 +302,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       }
 
       if (query) {
+        const displayEventName = eventNameMap.get(rec.eventId) || rec.eventName;
         const matches =
           rec.staffName.toLowerCase().includes(query) ||
           rec.staffId.toLowerCase().includes(query) ||
-          rec.eventName.toLowerCase().includes(query) ||
+          displayEventName.toLowerCase().includes(query) ||
           rec.staffDepartment.toLowerCase().includes(query);
         if (!matches) return false;
       }
@@ -227,6 +315,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     });
   }, [
     attendanceRecords,
+    eventNameMap,
     selectedEventId,
     selectedDepartment,
     effectiveStartDate,
@@ -242,12 +331,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setSelectedEventId('ALL');
     setSearchTerm('');
     setDateContextAnchor(new Date());
+    if (onClearContextualReport) onClearContextualReport();
+  };
+
+  const handleSelectSingleEventReport = (eventId: string) => {
+    setSelectedEventId(eventId);
+    setSelectedDepartment('ALL');
+    setCustomStartDate(null);
+    setCustomEndDate(null);
+    setSearchTerm('');
+    setViewMode('MATRIX');
   };
 
   const handleExportAllCSV = () => {
     const csv = exportAllRecordsCSV({ events, attendanceRecords, timezone: tz });
     const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
     const stamp = getCurrentDateInTimezone(tz);
+    setIsBackupMenuOpen(false);
     triggerFileDownload(csv, `Backup_Semua_Kehadiran_${safeInst}_${stamp}.csv`, 'text/csv;charset=utf-8;');
   };
 
@@ -262,6 +362,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     });
     const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
     const stamp = getCurrentDateInTimezone(tz);
+    setIsBackupMenuOpen(false);
     triggerFileDownload(json, `Backup_StaffAttend_${safeInst}_${stamp}.json`, 'application/json;charset=utf-8;');
   };
 
@@ -291,7 +392,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const selectedEventLabel =
     selectedEventId === 'ALL'
       ? 'Semua Acara / Sesi'
-      : matrix.availableEvents.find((item) => item.event.id === selectedEventId)?.event.name || selectedEventId;
+      : selectedEventObject?.name || selectedEventId;
 
   return (
     <div id="reports-view-container" className="space-y-5">
@@ -348,49 +449,70 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         }
       `}</style>
 
-      {/* Report Header */}
+      {/* Clean Report Header + Progressive Disclosure Toolbar */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-white space-y-4 no-print">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span>{institutionName || institutionId}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{tz}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                {isCustomDateRange ? 'Julat Tersuai' : 'Semua Rekod Sejarah'}
-              </span>
-            </div>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
               LAPORAN KEHADIRAN
             </h2>
+            <p className="text-xs text-slate-400 font-mono tabular-nums">
+              {institutionName || institutionId} · {tz}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Secondary Action: Backup Data Menu */}
+          <div className="relative self-start sm:self-auto" ref={backupMenuRef}>
             <button
-              id="reports-backup-all-csv-btn"
+              id="reports-backup-menu-btn"
               type="button"
-              onClick={handleExportAllCSV}
-              disabled={attendanceRecords.length === 0}
-              className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Backup Semua (CSV)</span>
-            </button>
-
-            <button
-              id="reports-backup-json-btn"
-              type="button"
-              onClick={handleExportJSONBackup}
+              aria-haspopup="menu"
+              aria-expanded={isBackupMenuOpen}
+              onClick={() => setIsBackupMenuOpen((prev) => !prev)}
               className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <FileJson className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Backup JSON</span>
+              <Download className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Backup Data</span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
             </button>
+
+            {isBackupMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-1.5 w-52 bg-slate-950 border border-slate-700 rounded-xl shadow-xl py-1 z-40 text-xs"
+              >
+                <button
+                  id="reports-backup-all-csv-btn"
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportAllCSV}
+                  disabled={attendanceRecords.length === 0}
+                  title={
+                    attendanceRecords.length === 0
+                      ? 'Tiada rekod kehadiran untuk dieksport'
+                      : 'Muat turun semua transaksi kehadiran dalam format CSV'
+                  }
+                  className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Backup Semua (CSV)</span>
+                </button>
+                <button
+                  id="reports-backup-json-btn"
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportJSONBackup}
+                  className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                >
+                  <FileJson className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span>Backup JSON</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Mode Switcher */}
+        {/* Navigation Destinations + Progressive Disclosure Triggers */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
           <div className="inline-flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 overflow-x-auto max-w-full">
             <button
@@ -436,16 +558,51 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Search icon trigger */}
+            <button
+              id="reports-search-toggle-btn"
+              type="button"
+              aria-expanded={isSearchOpen || searchTerm.trim() !== ''}
+              onClick={() => setIsSearchOpen((prev) => !prev)}
+              title="Cari staf mengikut nama atau ID"
+              className={`p-2 rounded-xl border text-xs transition-colors cursor-pointer ${
+                isSearchOpen || searchTerm.trim() !== ''
+                  ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
+                  : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            {/* Penapis trigger */}
+            <button
+              id="reports-filters-toggle-btn"
+              type="button"
+              aria-expanded={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                isFiltersOpen || activeFilterCount > 0
+                  ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
+                  : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span>Penapis</span>
+              {activeFilterCount > 0 && (
+                <span className="font-mono tabular-nums text-[11px]">({activeFilterCount})</span>
+              )}
+            </button>
+
             {viewMode !== 'LOG_TRANSACTIONS' && (
               <>
                 <button
                   id="reports-print-btn"
                   type="button"
                   onClick={handlePrintReport}
-                  className="px-3.5 py-2 rounded-xl border border-indigo-500/30 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Printer className="w-3.5 h-3.5" />
+                  <Printer className="w-3.5 h-3.5 text-indigo-300" />
                   <span>Cetak</span>
                 </button>
                 <button
@@ -453,134 +610,268 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   type="button"
                   onClick={handleExportFilteredMatrixCSV}
                   disabled={matrix.rows.length === 0}
+                  title={
+                    matrix.rows.length === 0
+                      ? 'Tiada baris data untuk dieksport mengikut tapisan semasa'
+                      : 'Eksport paparan matriks semasa ke fail CSV'
+                  }
                   className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Eksport Matriks (CSV)</span>
+                  <span>Eksport</span>
                 </button>
               </>
             )}
           </div>
         </div>
-      </div>
 
-      {/* Compact 5-Filter Control Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 no-print">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {/* 1. Choose Department */}
-          <div className="space-y-1">
-            <label htmlFor="reports-filter-department" className="block text-[11px] font-medium text-slate-400">
-              Jabatan
-            </label>
-            <select
-              id="reports-filter-department"
-              value={selectedDepartment}
-              onChange={(e) => setSelectedDepartment(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
-            >
-              <option value="ALL">Semua Jabatan ({matrix.availableDepartments.length})</option>
-              {matrix.availableDepartments.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* 2. Choose Event / Session */}
-          <div className="space-y-1">
-            <label htmlFor="reports-filter-event" className="block text-[11px] font-medium text-slate-400">
-              Acara / Sesi
-            </label>
-            <select
-              id="reports-filter-event"
-              value={selectedEventId}
-              onChange={(e) => setSelectedEventId(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
-            >
-              <option value="ALL">Semua Acara / Sesi ({matrix.availableEvents.length})</option>
-              {matrix.availableEvents.map(({ event, resolvedDate }) => (
-                <option key={event.id} value={event.id}>
-                  {event.name} ({resolvedDate ? formatShortDisplayDate(resolvedDate) : 'Tiada Tarikh'})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* 3. Date From */}
-          <div className="space-y-1">
-            <label htmlFor="reports-filter-date-from" className="block text-[11px] font-medium text-slate-400">
-              Dari Tarikh
-            </label>
-            <input
-              id="reports-filter-date-from"
-              type="date"
-              value={effectiveStartDate}
-              max={effectiveEndDate || undefined}
-              onChange={(e) => setCustomStartDate(e.target.value || null)}
-              className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 font-mono tabular-nums"
-            />
-          </div>
-
-          {/* 4. Date To */}
-          <div className="space-y-1">
-            <label htmlFor="reports-filter-date-to" className="block text-[11px] font-medium text-slate-400">
-              Hingga Tarikh
-            </label>
-            <input
-              id="reports-filter-date-to"
-              type="date"
-              value={effectiveEndDate}
-              min={effectiveStartDate || undefined}
-              onChange={(e) => setCustomEndDate(e.target.value || null)}
-              className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 font-mono tabular-nums"
-            />
-          </div>
-
-          {/* 5. Search Staff */}
-          <div className="space-y-1">
-            <label htmlFor="reports-filter-search" className="block text-[11px] font-medium text-slate-400">
-              Cari Staf
-            </label>
-            <div className="relative">
+        {/* Progressive Disclosure: Staff Search Input */}
+        {(isSearchOpen || searchTerm.trim() !== '') && (
+          <div className="pt-2 border-t border-slate-800/80 flex items-center gap-2">
+            <div className="relative flex-1 max-w-md">
               <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-500" />
               <input
                 id="reports-filter-search"
                 type="text"
-                placeholder="Nama atau ID Staf..."
+                placeholder="Cari nama atau ID staf..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 text-white text-xs pl-8 pr-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500"
+                className="w-full bg-slate-950 border border-slate-700 text-white text-xs pl-8 pr-8 py-2 rounded-xl focus:outline-none focus:border-indigo-500"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Kosongkan carian"
+                  className="absolute right-2.5 top-2 text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
-        </div>
+        )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs text-slate-400">
-          <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
-            <span>
-              Julat aktif: <strong className="text-slate-200">{formatShortDisplayDate(effectiveStartDate)}</strong> —{' '}
-              <strong className="text-slate-200">{formatShortDisplayDate(effectiveEndDate)}</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{isCustomDateRange ? 'Tapisan tarikh manual' : 'Sejarah penuh automatik'}</span>
+        {/* Progressive Disclosure: Filter Controls Panel */}
+        {isFiltersOpen && (
+          <div id="reports-filter-panel" className="pt-3 border-t border-slate-800 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Department */}
+              <div className="space-y-1">
+                <label htmlFor="reports-filter-department" className="block text-[11px] font-medium text-slate-400">
+                  Jabatan
+                </label>
+                <select
+                  id="reports-filter-department"
+                  value={selectedDepartment}
+                  onChange={(e) => setSelectedDepartment(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
+                >
+                  <option value="ALL">Semua Jabatan ({matrix.availableDepartments.length})</option>
+                  {matrix.availableDepartments.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Event / Session */}
+              <div className="space-y-1">
+                <label htmlFor="reports-filter-event" className="block text-[11px] font-medium text-slate-400">
+                  Acara / Sesi
+                </label>
+                <select
+                  id="reports-filter-event"
+                  value={selectedEventId}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
+                >
+                  <option value="ALL">Semua Acara / Sesi ({matrix.availableEvents.length})</option>
+                  {matrix.availableEvents.map(({ event, resolvedDate }) => (
+                    <option key={event.id} value={event.id}>
+                      {event.name} ({resolvedDate ? formatShortDisplayDate(resolvedDate) : 'Tiada Tarikh'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Date From */}
+              <div className="space-y-1">
+                <label htmlFor="reports-filter-date-from" className="block text-[11px] font-medium text-slate-400">
+                  Dari Tarikh
+                </label>
+                <input
+                  id="reports-filter-date-from"
+                  type="date"
+                  value={effectiveStartDate}
+                  max={effectiveEndDate || undefined}
+                  onChange={(e) => setCustomStartDate(e.target.value || null)}
+                  className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 font-mono tabular-nums"
+                />
+              </div>
+
+              {/* Date To */}
+              <div className="space-y-1">
+                <label htmlFor="reports-filter-date-to" className="block text-[11px] font-medium text-slate-400">
+                  Hingga Tarikh
+                </label>
+                <input
+                  id="reports-filter-date-to"
+                  type="date"
+                  value={effectiveEndDate}
+                  min={effectiveStartDate || undefined}
+                  onChange={(e) => setCustomEndDate(e.target.value || null)}
+                  className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <div className="font-mono tabular-nums">
+                Julat: <strong className="text-slate-200">{formatShortDisplayDate(effectiveStartDate)}</strong> —{' '}
+                <strong className="text-slate-200">{formatShortDisplayDate(effectiveEndDate)}</strong> ·{' '}
+                {isCustomDateRange ? 'Tapisan manual' : 'Sejarah penuh automatik'}
+              </div>
+              <button
+                id="reports-reset-filters-btn"
+                type="button"
+                onClick={handleResetFilters}
+                disabled={activeFilterCount === 0}
+                className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Set Semula</span>
+              </button>
+            </div>
           </div>
-
-          <button
-            id="reports-reset-filters-btn"
-            type="button"
-            onClick={handleResetFilters}
-            disabled={!hasActiveFilters}
-            className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Set Semula</span>
-          </button>
-        </div>
+        )}
       </div>
 
-      {/* Summary KPIs + Printable Report Area */}
-      <div id="printable-attendance-report" className="space-y-5">
+      {/* Contextual Summary / Default Last Closed Event Card */}
+      {viewMode !== 'LOG_TRANSACTIONS' && (
+        <div className="no-print">
+          {selectedEventObject && selectedEventSummary ? (
+            <div
+              id="reports-contextual-event-summary"
+              className="bg-slate-900 border border-indigo-500/40 rounded-2xl p-5 space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
+                    <span className="text-indigo-300 font-semibold">Laporan Acara Terpilih</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{formatShortDisplayDate(resolveEventDate(selectedEventObject, tz).date)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{selectedEventObject.status}</span>
+                  </div>
+                  <h3 className="text-lg font-bold text-white">{selectedEventObject.name}</h3>
+                </div>
+
+                <button
+                  id="reports-back-all-history-btn"
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
+                >
+                  Semua Sejarah (Matriks Penuh)
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-800 text-xs">
+                <div>
+                  <div className="text-slate-400">Jumlah Layak</div>
+                  <div className="text-lg font-bold text-white font-mono tabular-nums mt-0.5">
+                    {selectedEventSummary.totalEligible !== null ? selectedEventSummary.totalEligible : '—'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Jumlah Hadir</div>
+                  <div className="text-lg font-bold text-emerald-400 font-mono tabular-nums mt-0.5">
+                    {selectedEventSummary.totalPresent}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Jumlah Tidak Hadir</div>
+                  <div className="text-lg font-bold text-rose-300 font-mono tabular-nums mt-0.5">
+                    {selectedEventSummary.totalAbsent !== null ? selectedEventSummary.totalAbsent : '—'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Peratus Kehadiran</div>
+                  <div className="text-lg font-bold text-indigo-300 font-mono tabular-nums mt-0.5">
+                    {selectedEventSummary.attendancePercentage !== null
+                      ? `${selectedEventSummary.attendancePercentage}%`
+                      : '—'}
+                  </div>
+                </div>
+              </div>
+              {selectedEventSummary.totalUnknown > 0 && (
+                <p className="text-[11px] text-amber-300/90">
+                  Nota integriti data: {selectedEventSummary.totalUnknown} staf berstatus kelayakan sejarah tidak diketahui (?) dan tidak dikira sebagai tidak hadir.
+                </p>
+              )}
+            </div>
+          ) : lastClosedEvent && lastClosedSummary ? (
+            <div
+              id="reports-last-closed-card"
+              className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
+                  <span className="text-emerald-400 font-semibold">Acara Ditutup Terkini</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-indigo-400" />
+                    {formatShortDisplayDate(resolveEventDate(lastClosedEvent, tz).date)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>CLOSED</span>
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-white">{lastClosedEvent.name}</h3>
+                <p className="text-xs text-slate-400 font-mono tabular-nums">
+                  {lastClosedSummary.totalPresent} hadir
+                  {lastClosedSummary.totalEligible !== null
+                    ? ` daripada ${lastClosedSummary.totalEligible} layak (${lastClosedSummary.attendancePercentage ?? 0}%)`
+                    : ''}
+                </p>
+              </div>
+
+              <button
+                id="reports-last-closed-view-btn"
+                type="button"
+                onClick={() => handleSelectSingleEventReport(lastClosedEvent.id)}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Lihat Laporan</span>
+              </button>
+            </div>
+          ) : (
+            <div
+              id="reports-no-closed-event-empty"
+              className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-white">Belum ada acara yang ditutup</h3>
+                <p className="text-xs text-slate-400">
+                  Ringkasan acara terkini akan dipaparkan di sini selepas acara ditutup. Matriks sejarah penuh sedia dipaparkan di bawah.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onGoToEvents}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
+              >
+                Ke Pengurusan Acara
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Printable Report Area */}
+      <div id="printable-attendance-report" className="space-y-4">
         {/* Print-only Header */}
         <div className="hidden print:block border-b-2 border-slate-800 pb-3 mb-4 text-slate-900">
           <div className="flex justify-between items-start gap-4">
@@ -623,128 +914,44 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </div>
 
-        {/* Summary Statistics Strip */}
-        {viewMode !== 'LOG_TRANSACTIONS' && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 no-print">
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl">
-              <div className="text-xs text-slate-400 font-medium">Jumlah Staf</div>
-              <div className="text-2xl font-bold text-white mt-1 font-mono tabular-nums">
-                {matrix.summary.totalStaff}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                {selectedDepartment === 'ALL'
-                  ? `${matrix.summary.departments.length} jabatan`
-                  : selectedDepartment}
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl">
-              <div className="text-xs text-slate-400 font-medium">Acara / Sesi</div>
-              <div className="text-2xl font-bold text-white mt-1 font-mono tabular-nums">
-                {matrix.summary.totalEvents}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-                {matrix.summary.totalEligibleOpportunities} peluang layak
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl">
-              <div className="text-xs text-slate-400 font-medium">Rekod Kehadiran</div>
-              <div className="text-2xl font-bold text-emerald-400 mt-1 font-mono tabular-nums">
-                {matrix.summary.totalAttendanceRecords}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-                {matrix.summary.totalAbsent} tidak hadir · {matrix.summary.totalOpenEmpty} dibuka
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl">
-              <div className="text-xs text-slate-400 font-medium">Purata Kehadiran</div>
-              <div className="text-2xl font-bold text-indigo-300 mt-1 font-mono tabular-nums">
-                {matrix.summary.averageAttendancePercentage !== null
-                  ? `${matrix.summary.averageAttendancePercentage}%`
-                  : '—'}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-                {matrix.summary.totalEligibleOpportunities > 0
-                  ? `${matrix.summary.totalAttendanceRecords} / ${matrix.summary.totalEligibleOpportunities} sesi layak`
-                  : 'Tiada peluang layak disahkan'}
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* VIEW 1: ATTENDANCE MATRIX */}
         {viewMode === 'MATRIX' && (
-          <div className="space-y-4">
-            {/* Compact Department Attendance Counts Strip */}
-            {matrix.summary.departments.length > 0 && (
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 no-print">
-                <div className="flex items-center justify-between gap-2 mb-2.5">
-                  <h3 className="text-xs font-semibold text-slate-300">
-                    Ringkasan Kehadiran Mengikut Jabatan
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('DEPARTMENT')}
-                    className="text-xs text-indigo-400 hover:text-indigo-300 font-medium cursor-pointer"
-                  >
-                    Lihat Perbandingan Jabatan &rarr;
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                  {matrix.summary.departments.map((dept) => (
-                    <button
-                      key={dept.department}
-                      type="button"
-                      onClick={() =>
-                        setSelectedDepartment((curr) =>
-                          curr === dept.department ? 'ALL' : dept.department
-                        )
-                      }
-                      className={`text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
-                        selectedDepartment === dept.department
-                          ? 'bg-indigo-600/20 border-indigo-500/50 text-white'
-                          : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 text-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold truncate">{dept.department}</span>
-                        <span className="text-xs font-mono tabular-nums text-indigo-300 shrink-0">
-                          {dept.attendancePercentage !== null ? `${dept.attendancePercentage}%` : '—'}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-                        {dept.totalPresent} hadir · {dept.staffCount} staf
-                      </div>
-                    </button>
-                  ))}
-                </div>
+          <div className="space-y-3">
+            {/* Compact Inline Matrix Context & Legend */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-400 no-print">
+              <div className="font-mono tabular-nums">
+                <strong className="text-slate-200">{matrix.summary.totalStaff}</strong> staf ·{' '}
+                <strong className="text-slate-200">{matrix.summary.totalEvents}</strong> sesi ·{' '}
+                <strong className="text-emerald-400">{matrix.summary.totalAttendanceRecords}</strong> hadir
+                {matrix.summary.averageAttendancePercentage !== null
+                  ? ` · Purata ${matrix.summary.averageAttendancePercentage}%`
+                  : ''}
+                <span className="text-slate-500">
+                  {' '}
+                  ({formatShortDisplayDate(effectiveStartDate)} — {formatShortDisplayDate(effectiveEndDate)})
+                </span>
               </div>
-            )}
 
-            {/* Status Legend */}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-400">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                <span className="inline-flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="inline-flex items-center gap-1">
                   <Check className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Hadir</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1">
                   <X className="w-3.5 h-3.5 text-rose-400" />
-                  <span>Tidak Hadir (Sesi Ditutup)</span>
+                  <span>Tidak Hadir</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1">
                   <CircleDashed className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Sesi Dibuka</span>
+                  <span>Dibuka</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1">
                   <Minus className="w-3.5 h-3.5 text-slate-500" />
                   <span>Tidak Layak</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1">
                   <HelpCircle className="w-3.5 h-3.5 text-amber-300/80" />
-                  <span>Kelayakan Sejarah Tidak Diketahui</span>
+                  <span>Tidak Diketahui</span>
                 </span>
               </div>
             </div>
@@ -760,7 +967,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <p className="text-xs text-slate-400 max-w-md mx-auto">
                   Cuba ubah julat tarikh atau set semula tapisan untuk memaparkan semua rekod sejarah institusi.
                 </p>
-                {hasActiveFilters && (
+                {activeFilterCount > 0 && (
                   <button
                     type="button"
                     onClick={handleResetFilters}
@@ -819,10 +1026,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
                     <tbody className="divide-y divide-slate-800/70">
                       {matrix.rows.map((row, idx) => (
-                        <tr
-                          key={row.staff.id}
-                          className="hover:bg-slate-800/35 transition-colors"
-                        >
+                        <tr key={row.staff.id} className="hover:bg-slate-800/35 transition-colors">
                           <td className="matrix-sticky-col sticky left-0 z-20 bg-slate-900 w-12 min-w-[48px] max-w-[48px] px-3 py-2.5 text-center font-mono tabular-nums text-slate-400 border-r border-slate-800/80">
                             {idx + 1}
                           </td>
@@ -921,12 +1125,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           const isExpanded = expandedDepartment === dept.department;
                           return (
                             <tr key={dept.department} className="hover:bg-slate-800/35 transition-colors">
-                              <td className="px-4 py-3 font-semibold text-white">
-                                {dept.department}
-                              </td>
-                              <td className="px-3 py-3 text-right font-mono tabular-nums">
-                                {dept.staffCount}
-                              </td>
+                              <td className="px-4 py-3 font-semibold text-white">{dept.department}</td>
+                              <td className="px-3 py-3 text-right font-mono tabular-nums">{dept.staffCount}</td>
                               <td className="px-3 py-3 text-right font-mono tabular-nums font-bold text-emerald-400">
                                 {dept.totalPresent}
                               </td>
@@ -1121,11 +1321,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         </td>
                         <td className="p-3.5 text-slate-300">{rec.staffDepartment}</td>
                         <td className="p-3.5 max-w-[240px]">
-                          <div className="font-medium text-white truncate" title={rec.eventName}>
-                            {rec.eventName}
-                          </div>
-                          <div className="text-[11px] text-slate-500 font-mono">
-                            {rec.eventId}
+                          <div
+                            className="font-medium text-white truncate"
+                            title={eventNameMap.get(rec.eventId) || rec.eventName}
+                          >
+                            {eventNameMap.get(rec.eventId) || rec.eventName}
                           </div>
                         </td>
                         <td className="p-3.5 font-mono tabular-nums text-emerald-400 font-semibold">
@@ -1136,9 +1336,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             </div>
                           )}
                         </td>
-                        <td className="p-3.5 text-slate-300 font-mono text-[11px]">
-                          {rec.method}
-                        </td>
+                        <td className="p-3.5 text-slate-300 font-mono text-[11px]">{rec.method}</td>
                         <td className="p-3.5 pr-5 text-right text-emerald-400 font-semibold">
                           Rekod Sah
                         </td>

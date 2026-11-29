@@ -431,6 +431,7 @@ test('6. Institution admin can read tenant-scoped events but cannot create or mu
   };
 
   await assertFails(setDoc(doc(events, 'EVT-NEW'), quickDraft));
+  await assertSucceeds(updateDoc(doc(events, 'EVT-OLD'), { name: 'Tajuk Dikemas Kini', updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(events, 'EVT-OLD'), { status: 'CLOSED', updatedAt: serverTimestamp() }));
   await assertFails(setDoc(doc(events, 'EVT-OPEN'), { ...quickDraft, status: 'OPEN' }));
   await assertFails(setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', THIRD_PARTY_UID), {

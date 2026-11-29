@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { EventItem, Staff, ScanResult, ScanMethod } from '../types';
+import { classifyCameraError, getCameraPermissionState } from '../utils/cameraSupport';
 import { formatDisplayName } from '../utils/staffUtils';
 
 interface ScannerViewProps {
@@ -52,6 +53,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pauseCountdown, setPauseCountdown] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraRetryKey, setCameraRetryKey] = useState(0);
 
   const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
   const qrRegionId = 'html5qr-code-full-region';
@@ -95,6 +97,21 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 
     const startScanner = async () => {
       if (scanMode !== 'CAMERA' || !canScan || !activeEvent) {
+        setCameraError(null);
+        return;
+      }
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        if (isMounted) {
+          setCameraError(classifyCameraError('mediadevices not supported').message);
+        }
+        return;
+      }
+
+      const permissionState = await getCameraPermissionState();
+      if (!isMounted) return;
+      if (permissionState === 'denied') {
+        setCameraError(classifyCameraError('NotAllowedError: Permission denied').message);
         return;
       }
 
@@ -147,8 +164,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         }
       } catch (err) {
         if (isMounted) {
-          console.error('Camera start error', err);
-          setCameraError('Kamera tidak dapat diakses atau kebenaran ditolak.');
+          const classified = classifyCameraError(err);
+          setCameraError(classified.message);
         }
       }
     };
@@ -177,7 +194,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         if (el) el.innerHTML = '';
       }
     };
-  }, [scanMode, canScan, activeEvent?.id]);
+  }, [scanMode, canScan, activeEvent?.id, cameraRetryKey]);
 
   if (!canScan) {
     return (
@@ -327,16 +344,30 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             </div>
 
             {cameraError && (
-              <div className="bg-rose-950/40 border border-rose-800/40 p-3.5 rounded-xl text-xs text-rose-300 text-center space-y-2">
+              <div className="bg-rose-950/40 border border-rose-800/40 p-3.5 rounded-xl text-xs text-rose-300 text-center space-y-2.5">
                 <p>{cameraError}</p>
-                {canUseSimulator && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
-                    onClick={() => setScanMode('SIMULATOR')}
-                    className="bg-indigo-600 text-white px-3 py-1.5 rounded-lg font-medium cursor-pointer"
+                    type="button"
+                    onClick={() => {
+                      setCameraError(null);
+                      setCameraRetryKey((k) => k + 1);
+                    }}
+                    className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white px-3 py-1.5 rounded-lg font-medium cursor-pointer inline-flex items-center gap-1.5"
                   >
-                    Guna Mod Simulasi / Manual Admin
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Cuba Semula Kamera</span>
                   </button>
-                )}
+                  {canUseSimulator && (
+                    <button
+                      type="button"
+                      onClick={() => setScanMode('SIMULATOR')}
+                      className="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg font-medium cursor-pointer"
+                    >
+                      Guna Mod Simulasi / Manual Admin
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

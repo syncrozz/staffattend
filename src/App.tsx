@@ -57,6 +57,8 @@ export default function App() {
     eventId: string;
     institutionId: string;
   } | null>(null);
+  const [recentlyClosedEventId, setRecentlyClosedEventId] = useState<string | null>(null);
+  const [reportContext, setReportContext] = useState<{ eventId: string; nonce: number } | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isCSVModalOpen, setIsCSVModalOpen] = useState<boolean>(false);
@@ -108,6 +110,8 @@ export default function App() {
   }, [user, activeInstitutionId, isViewer]);
 
   useEffect(() => {
+    setRecentlyClosedEventId(null);
+    setReportContext(null);
     if (!activeInstitutionId) {
       setSelectedEventId(null);
       return;
@@ -214,10 +218,23 @@ export default function App() {
   ): Promise<void> => {
     if (!activeInstitutionId || !isInstitutionAdmin) return;
     await attendanceEngine.setEventStatus(activeInstitutionId, eventId, newStatus);
-    if (newStatus === 'CLOSED' && selectedEventId === eventId) handleSelectEvent(null);
+    if (newStatus === 'CLOSED') {
+      if (selectedEventId === eventId) handleSelectEvent(null);
+      setRecentlyClosedEventId(eventId);
+    }
     if (newStatus === 'OPEN') {
       setPendingOpenEventSelection({ eventId, institutionId: activeInstitutionId });
+      if (recentlyClosedEventId === eventId) setRecentlyClosedEventId(null);
     }
+    if (newStatus === 'ARCHIVED' && recentlyClosedEventId === eventId) {
+      setRecentlyClosedEventId(null);
+    }
+  };
+
+  const handleOpenEventReport = (eventId: string) => {
+    setReportContext({ eventId, nonce: Date.now() });
+    setRecentlyClosedEventId(null);
+    setActiveTab('reports');
   };
 
   const handleCreateEvent = async (
@@ -237,6 +254,13 @@ export default function App() {
     if (!activeInstitutionId || !isInstitutionAdmin) return;
     await attendanceEngine.deleteEvent(activeInstitutionId, eventId);
     if (selectedEventId === eventId) handleSelectEvent(null);
+    if (recentlyClosedEventId === eventId) setRecentlyClosedEventId(null);
+    if (reportContext?.eventId === eventId) setReportContext(null);
+  };
+
+  const handleRenameEvent = async (eventId: string, name: string): Promise<void> => {
+    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    await attendanceEngine.renameEvent(activeInstitutionId, eventId, name);
   };
 
   const handleProcessScan = async (qrString: string, method: ScanMethod, eventId = activeEvent?.id): Promise<ScanResult> => {
@@ -347,6 +371,8 @@ export default function App() {
           {activeInstitutionId && isViewer && activeTab === 'dashboard' && (
             <DashboardView
               activeEvent={activeEvent}
+              events={events}
+              recentlyClosedEventId={recentlyClosedEventId}
               staffList={staffList}
               attendanceRecords={attendanceRecords}
               institutionTimezone={activeSettings?.timezone}
@@ -355,6 +381,8 @@ export default function App() {
               onOpenScanner={() => setActiveTab('scanner')}
               onGoToEvents={() => setActiveTab('events')}
               onGoToStaff={() => setActiveTab('staff')}
+              onOpenEventReport={handleOpenEventReport}
+              onDismissRecentlyClosed={() => setRecentlyClosedEventId(null)}
               onCloseActiveEvent={(id) => {
                 void handleSetEventStatus(id, 'CLOSED');
               }}
@@ -386,12 +414,16 @@ export default function App() {
               attendanceRecords={attendanceRecords}
               staffList={staffList}
               institutionTimezone={activeSettings?.timezone}
+              recentlyClosedEventId={recentlyClosedEventId}
               isInstitutionAdmin={isInstitutionAdmin}
               canScan={isOperator}
               onSetEventStatus={handleSetEventStatus}
               onActivateEvent={handleActivateEvent}
               onCreateEvent={handleCreateEvent}
               onDeleteEvent={handleDeleteEvent}
+              onRenameEvent={handleRenameEvent}
+              onOpenEventReport={handleOpenEventReport}
+              onDismissRecentlyClosed={() => setRecentlyClosedEventId(null)}
             />
           )}
 
@@ -419,6 +451,9 @@ export default function App() {
               institutionId={activeInstitutionId}
               institutionName={activeInstitution?.name}
               institutionTimezone={activeSettings?.timezone}
+              contextualReportRequest={reportContext}
+              onClearContextualReport={() => setReportContext(null)}
+              onGoToEvents={() => setActiveTab('events')}
               onClearRecords={handleClearRecords}
             />
           )}

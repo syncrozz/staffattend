@@ -19,7 +19,7 @@ import {
   requireVerifiedPlatformOwnerAuth,
   resolveVerifiedClaimEmail
 } from './authGuard.js';
-import { canTransitionSessionStatus } from './sessionLifecycle.js';
+import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
 import { buildSessionDraftDocument } from './eventDate.js';
 
 if (getApps().length === 0) initializeApp();
@@ -239,6 +239,43 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   });
 
   return { eventId, status };
+});
+
+export const updateSessionName = onCall({ region: REGION }, async (request) => {
+  const { uid, signInProvider } = requireSignedIn(request);
+  const { institutionId, eventId, name } = request.data || {};
+  if (typeof eventId !== 'string' || !validId.test(eventId)) {
+    throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
+  }
+  const cleanName = normalizeSessionName(name);
+  if (!cleanName) {
+    throw new HttpsError('invalid-argument', 'Tajuk acara diperlukan (maksimum 200 aksara).');
+  }
+  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+
+  const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
+  await db.runTransaction(async (transaction) => {
+    const eventSnapshot = await transaction.get(eventRef);
+    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    transaction.update(eventRef, {
+      name: cleanName,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    writeAudit(transaction, eventRef, uid, 'SESSION_RENAMED');
+  });
+
+  const attendanceSnapshot = await db.collection(`institutions/${institutionId}/attendanceRecords`)
+    .where('eventId', '==', eventId)
+    .get();
+  for (let offset = 0; offset < attendanceSnapshot.docs.length; offset += BATCH_LIMIT) {
+    const batch = db.batch();
+    attendanceSnapshot.docs.slice(offset, offset + BATCH_LIMIT).forEach((document) => {
+      batch.update(document.ref, { eventName: cleanName });
+    });
+    await batch.commit();
+  }
+
+  return { eventId, name: cleanName };
 });
 
 export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {

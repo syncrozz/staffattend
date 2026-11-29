@@ -587,13 +587,14 @@ export function exportAllRecordsCSV(params: {
     const eventDate = ev
       ? resolveEventDate(ev, tz).date || formatDateInTimezone(rec.timestamp, tz) || ''
       : formatDateInTimezone(rec.timestamp, tz) || '';
+    const eventName = ev?.name || rec.eventName;
     const scanDate = formatDateInTimezone(rec.timestamp, tz) || '';
 
     return [
       `"${sanitizeCSVCell(rec.id)}"`,
       `"${sanitizeCSVCell(rec.eventId)}"`,
       `"${sanitizeCSVCell(eventDate)}"`,
-      `"${sanitizeCSVCell(rec.eventName)}"`,
+      `"${sanitizeCSVCell(eventName)}"`,
       `"${sanitizeCSVCell(rec.staffId)}"`,
       `"${sanitizeCSVCell(rec.staffName)}"`,
       `"${sanitizeCSVCell(rec.staffDepartment)}"`,

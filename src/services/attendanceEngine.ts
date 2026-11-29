@@ -3,6 +3,7 @@ import {
   doc,
   getDocs,
   setDoc,
+  updateDoc,
   deleteDoc,
   onSnapshot,
   writeBatch,
@@ -381,6 +382,53 @@ class AttendanceEngine {
       await setStatus({ institutionId, eventId, status: newStatus });
     } catch (error) {
       throw error instanceof Error ? error : new Error('Gagal mengubah status sesi.');
+    }
+  }
+
+  public async renameEvent(
+    institutionId: string,
+    eventId: string,
+    name: string
+  ): Promise<string> {
+    const trimmed = name.trim();
+    if (!trimmed || trimmed.length > 200) {
+      throw new Error('Tajuk acara diperlukan (maksimum 200 aksara).');
+    }
+
+    try {
+      const renameSession = httpsCallable<
+        { institutionId: string; eventId: string; name: string },
+        { eventId: string; name: string }
+      >(functions, 'updateSessionName');
+      const result = await renameSession({ institutionId, eventId, name: trimmed });
+      return result.data.name;
+    } catch (callableError) {
+      const code =
+        typeof callableError === 'object' && callableError !== null && 'code' in callableError
+          ? String((callableError as { code?: unknown }).code || '')
+          : '';
+      if (code === 'functions/permission-denied' || code === 'functions/invalid-argument') {
+        throw callableError instanceof Error
+          ? callableError
+          : new Error('Gagal mengemas kini tajuk acara.');
+      }
+
+      try {
+        await updateDoc(doc(db, 'institutions', institutionId, 'events', eventId), {
+          name: trimmed,
+          updatedAt: serverTimestamp()
+        });
+        return trimmed;
+      } catch (fallbackError) {
+        const fbCode =
+          typeof fallbackError === 'object' && fallbackError !== null && 'code' in fallbackError
+            ? String((fallbackError as { code?: unknown }).code || '')
+            : '';
+        if (fbCode === 'permission-denied') {
+          throw new Error('Hanya pentadbir institusi yang sah boleh mengubah tajuk acara.');
+        }
+        throw new Error('Gagal mengemas kini tajuk acara. Sila cuba lagi sebentar.');
+      }
     }
   }
 
