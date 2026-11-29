@@ -30,13 +30,17 @@ test('SidebarNav renders icon-only navigation items by default without visible c
   assert.doesNotMatch(html, />Pusat Operasi</);
   assert.doesNotMatch(html, />Pengurusan Event</);
   assert.doesNotMatch(html, />Prinsip Konsep</);
+  assert.match(html, /data-captions-visible="false"/);
+  assert.match(html, /md:w-\[76px\]/);
+  assert.doesNotMatch(html, /md:-translate-x-full/);
 });
 
-test('SidebarNav reveals captions only on hover, click, or focus and closes on outside click or Escape', () => {
+test('SidebarNav keeps icons visible and auto-appears captions on cursor enter/focus while auto-hiding on leave', () => {
+  assert.match(sidebarSource, /onMouseEnter=\{\(\) => setIsExpanded\(true\)\}/);
+  assert.match(sidebarSource, /onMouseLeave=\{\(\) => \{[\s\S]*?setIsExpanded\(false\)/);
+  assert.match(sidebarSource, /isExpanded[\s\S]*?'md:w-64 md:shadow-2xl'[\s\S]*?'md:w-\[76px\]'/);
   assert.match(sidebarSource, /onMouseEnter=\{\(\) => setHoveredTab\(item\.id\)\}/);
-  assert.match(sidebarSource, /onMouseLeave=/);
   assert.match(sidebarSource, /setClickedTab\(\(current\) => \(current === item\.id \? null : item\.id\)\)/);
-  assert.match(sidebarSource, /isCaptionOpen = hoveredTab === item\.id \|\| clickedTab === item\.id/);
   assert.match(sidebarSource, /id=\{`nav-caption-\$\{item\.id\}`\}/);
   assert.match(sidebarSource, /event\.key === 'Escape'/);
 });

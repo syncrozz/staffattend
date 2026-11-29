@@ -425,7 +425,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             max-height: none !important;
             border: 1px solid #cbd5e1 !important;
           }
-          .matrix-sticky-col,
           .matrix-sticky-head {
             position: static !important;
             background: transparent !important;
@@ -984,13 +983,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   <table className="matrix-print-table w-full border-collapse text-left text-xs text-slate-200">
                     <thead className="matrix-sticky-head sticky top-0 z-30 bg-slate-950 border-b border-slate-800 text-[11px] font-semibold text-slate-300">
                       <tr>
-                        <th className="matrix-sticky-col sticky left-0 z-40 bg-slate-950 w-12 min-w-[48px] max-w-[48px] px-3 py-3 text-center border-r border-slate-800/80">
+                        <th className="bg-slate-950 w-12 min-w-[48px] max-w-[48px] px-3 py-3 text-center border-r border-slate-800/80">
                           NO.
                         </th>
-                        <th className="matrix-sticky-col sticky left-[48px] z-40 bg-slate-950 w-24 min-w-[96px] max-w-[96px] px-3 py-3 border-r border-slate-800/80">
+                        <th className="bg-slate-950 w-24 min-w-[96px] max-w-[96px] px-3 py-3 border-r border-slate-800/80">
                           ID STAF
                         </th>
-                        <th className="matrix-sticky-col sticky left-[144px] z-40 bg-slate-950 w-56 min-w-[210px] max-w-[240px] px-3 py-3 border-r border-slate-700">
+                        <th className="bg-slate-950 w-56 min-w-[210px] max-w-[240px] px-3 py-3 border-r border-slate-700">
                           NAMA STAF
                         </th>
 
@@ -1027,13 +1026,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <tbody className="divide-y divide-slate-800/70">
                       {matrix.rows.map((row, idx) => (
                         <tr key={row.staff.id} className="hover:bg-slate-800/35 transition-colors">
-                          <td className="matrix-sticky-col sticky left-0 z-20 bg-slate-900 w-12 min-w-[48px] max-w-[48px] px-3 py-2.5 text-center font-mono tabular-nums text-slate-400 border-r border-slate-800/80">
+                          <td className="w-12 min-w-[48px] max-w-[48px] px-3 py-2.5 text-center font-mono tabular-nums text-slate-400 border-r border-slate-800/80">
                             {idx + 1}
                           </td>
-                          <td className="matrix-sticky-col sticky left-[48px] z-20 bg-slate-900 w-24 min-w-[96px] max-w-[96px] px-3 py-2.5 font-mono tabular-nums font-semibold text-indigo-300 border-r border-slate-800/80 whitespace-nowrap">
+                          <td className="w-24 min-w-[96px] max-w-[96px] px-3 py-2.5 font-mono tabular-nums font-semibold text-indigo-300 border-r border-slate-800/80 whitespace-nowrap">
                             {row.staff.id}
                           </td>
-                          <td className="matrix-sticky-col sticky left-[144px] z-20 bg-slate-900 w-56 min-w-[210px] max-w-[240px] px-3 py-2.5 border-r border-slate-700">
+                          <td className="w-56 min-w-[210px] max-w-[240px] px-3 py-2.5 border-r border-slate-700">
                             <div className="font-semibold text-white truncate" title={row.staff.name}>
                               {formatDisplayName(row.staff.name)}
                             </div>

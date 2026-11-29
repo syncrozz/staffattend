@@ -577,13 +577,14 @@ test('ReportsView and sibling views enforce SES v4.5 UI, print layout, isolation
   assert.match(reportsViewSource, /Mengikut Jabatan/);
   assert.match(reportsViewSource, /Log Transaksi/);
 
-  // Frozen columns & summary columns
+  // Unfrozen horizontal columns & summary columns
   assert.match(reportsViewSource, /NO\./);
   assert.match(reportsViewSource, /ID STAF/);
   assert.match(reportsViewSource, /NAMA STAF/);
   assert.match(reportsViewSource, /JUMLAH HADIR/);
   assert.match(reportsViewSource, /JUMLAH SESI/);
-  assert.match(reportsViewSource, /sticky left-0/);
+  assert.doesNotMatch(reportsViewSource, /sticky left-/);
+  assert.match(reportsViewSource, /matrix-sticky-head sticky top-0/);
 
   // Print landscape layout & institution metadata
   assert.match(reportsViewSource, /@page\s*\{\s*size:\s*landscape;/);
