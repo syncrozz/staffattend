@@ -2,7 +2,7 @@ export type EventStatus = 'DRAFT' | 'OPEN' | 'CLOSED' | 'ARCHIVED';
 
 export type EventCategory = 'Mesyuarat' | 'Program' | 'Kursus' | 'Taklimat' | 'Aktiviti' | 'Lain-lain';
 
-export type InstitutionRole = 'INSTITUTION_ADMIN' | 'OPERATOR' | 'VIEWER';
+export type InstitutionRole = 'INSTITUTION_ADMIN' | 'DEPARTMENT_MANAGER' | 'OPERATOR' | 'VIEWER';
 
 export type ScanMethod = 'CAMERA_SCAN' | 'SIMULATOR' | 'MANUAL_OVERRIDE' | 'KIOSK_SCAN';
 
@@ -31,6 +31,7 @@ export interface UserMembershipSummary {
   institutionCode: string;
   role: InstitutionRole;
   status: 'ACTIVE' | 'REVOKED';
+  managedDepartments?: string[] | null;
   updatedAt: string;
 }
 
@@ -64,6 +65,7 @@ export interface InstitutionMember {
   displayName: string;
   role: InstitutionRole;
   status: 'ACTIVE' | 'REVOKED';
+  managedDepartments?: string[] | null;
   assignedByUid: string;
   createdAt: string;
   updatedAt: string;
@@ -74,6 +76,7 @@ export interface InstitutionInvitation {
   email: string;
   displayName: string;
   role: InstitutionRole;
+  managedDepartments?: string[] | null;
   createdAt: string | null;
 }
 

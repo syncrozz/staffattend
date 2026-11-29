@@ -243,6 +243,7 @@ class AttendanceEngine {
             displayName: d.displayName,
             role: d.role,
             status: d.status,
+            managedDepartments: Array.isArray(d.managedDepartments) ? d.managedDepartments : null,
             assignedByUid: d.assignedByUid,
             createdAt: normalizeTimestamp(d.createdAt),
             updatedAt: normalizeTimestamp(d.updatedAt)
@@ -439,7 +440,7 @@ class AttendanceEngine {
             ? String((fallbackError as { code?: unknown }).code || '')
             : '';
         if (fbCode === 'permission-denied') {
-          throw new Error('Hanya pentadbir institusi yang sah boleh mengubah tajuk acara.');
+          throw new Error('Hanya pentadbir institusi atau pengurus jabatan yang sah boleh mengubah tajuk acara.');
         }
         throw new Error('Gagal mengemas kini tajuk acara. Sila cuba lagi sebentar.');
       }

@@ -806,3 +806,132 @@ test('12. Institution Admins cannot create, elevate to, modify, or revoke INSTIT
   );
 });
 
+test('13. DEPARTMENT_MANAGER can scan via camera and rename own department event, but cannot override manually or edit staff/settings', async () => {
+  const deptMgrUid = 'uid_dept_mgr_013';
+  const otherMgrUid = 'uid_dept_mgr_014';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
+      id: 'kpmbp',
+      name: 'KPMBP',
+      code: 'KPMBP',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'members', deptMgrUid), {
+      uid: deptMgrUid,
+      institutionId: 'kpmbp',
+      email: 'ketua.akademik@mara.gov.my',
+      displayName: 'Ketua Akademik',
+      role: 'DEPARTMENT_MANAGER',
+      status: 'ACTIVE',
+      managedDepartments: ['Akademik'],
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'staff', 'ST200'), {
+      id: 'ST200',
+      institutionId: 'kpmbp',
+      name: 'Staf Akademik',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: 'staf.akademik@mara.gov.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'events', 'EVT-OWN-DEPT'), {
+      id: 'EVT-OWN-DEPT',
+      institutionId: 'kpmbp',
+      name: 'Taklimat Akademik',
+      status: 'OPEN',
+      targetDepartments: ['Akademik'],
+      ownerUid: deptMgrUid,
+      createdByUid: deptMgrUid,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'events', 'EVT-OTHER-DEPT'), {
+      id: 'EVT-OTHER-DEPT',
+      institutionId: 'kpmbp',
+      name: 'Taklimat Lain',
+      status: 'OPEN',
+      targetDepartments: ['Kewangan'],
+      ownerUid: otherMgrUid,
+      createdByUid: otherMgrUid,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+  });
+
+  const deptMgrDb = testEnv
+    .authenticatedContext(deptMgrUid, microsoftAuth(deptMgrUid, 'ketua.akademik@mara.gov.my'))
+    .firestore();
+
+  // Can rename own event within managedDepartments
+  await assertSucceeds(
+    updateDoc(doc(deptMgrDb, 'institutions', 'kpmbp', 'events', 'EVT-OWN-DEPT'), {
+      name: 'Taklimat Akademik Pindaan',
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Cannot rename another manager's or outside-department event
+  await assertFails(
+    updateDoc(doc(deptMgrDb, 'institutions', 'kpmbp', 'events', 'EVT-OTHER-DEPT'), {
+      name: 'Hijacked Title',
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Can record CAMERA_SCAN attendance, but CANNOT record MANUAL_OVERRIDE or create staff
+  await assertSucceeds(
+    setDoc(doc(deptMgrDb, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-OWN-DEPT__ST200'), {
+      id: 'EVT-OWN-DEPT__ST200',
+      institutionId: 'kpmbp',
+      eventId: 'EVT-OWN-DEPT',
+      eventName: 'Taklimat Akademik Pindaan',
+      staffId: 'ST200',
+      staffName: 'Staf Akademik',
+      staffDepartment: 'Akademik',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:15 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: deptMgrUid
+    })
+  );
+  await assertFails(
+    setDoc(doc(deptMgrDb, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-OTHER-DEPT__ST200'), {
+      id: 'EVT-OTHER-DEPT__ST200',
+      institutionId: 'kpmbp',
+      eventId: 'EVT-OTHER-DEPT',
+      eventName: 'Taklimat Lain',
+      staffId: 'ST200',
+      staffName: 'Staf Akademik',
+      staffDepartment: 'Akademik',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:16 AM',
+      method: 'MANUAL_OVERRIDE',
+      recordedByUid: deptMgrUid
+    })
+  );
+  await assertFails(
+    setDoc(doc(deptMgrDb, 'institutions', 'kpmbp', 'staff', 'ST201'), {
+      id: 'ST201',
+      institutionId: 'kpmbp',
+      name: 'Unauthorized',
+      department: 'Akademik',
+      position: 'Staf',
+      email: 'unauth@mara.gov.my',
+      status: 'ACTIVE',
+      updatedByUid: deptMgrUid,
+      updatedAt: serverTimestamp()
+    })
+  );
+});
+
+

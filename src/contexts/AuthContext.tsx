@@ -287,6 +287,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 institutionCode: d.institutionCode,
                 role: d.role,
                 status: d.status,
+                managedDepartments: Array.isArray(d.managedDepartments) ? d.managedDepartments : null,
                 updatedAt: normalizeTimestamp(d.updatedAt)
               });
             }

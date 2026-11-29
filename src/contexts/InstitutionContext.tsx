@@ -29,6 +29,7 @@ import {
   InstitutionSettings
 } from '../types';
 import { resolveInstitutionTimezone } from '../utils/eventDate';
+import { normalizeManagedDepartments } from '../utils/departmentManager';
 
 const functions = getFunctions(app, 'asia-southeast1');
 
@@ -41,6 +42,8 @@ interface InstitutionContextValue {
   activeMember: InstitutionMember | null;
   effectiveRole: InstitutionRole | null;
   isInstitutionAdmin: boolean;
+  isDepartmentManager: boolean;
+  managedDepartments: string[];
   isOperator: boolean;
   isViewer: boolean;
   allInstitutions: Institution[];
@@ -53,6 +56,7 @@ interface InstitutionContextValue {
     email: string;
     displayName: string;
     role: InstitutionRole;
+    managedDepartments?: string[] | null;
   }) => Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }>;
   appointInstitutionAdmin: (input: {
     institutionId: string;
@@ -249,6 +253,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
               displayName: d.displayName,
               role: d.role,
               status: d.status,
+              managedDepartments: Array.isArray(d.managedDepartments) ? d.managedDepartments : null,
               assignedByUid: d.assignedByUid,
               createdAt: normalizeTimestamp(d.createdAt),
               updatedAt: normalizeTimestamp(d.updatedAt)
@@ -431,11 +436,18 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       email: string;
       displayName: string;
       role: InstitutionRole;
+      managedDepartments?: string[] | null;
     }): Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }> => {
       if (!user) throw new Error('Sila log masuk dahulu.');
       try {
         const invite = httpsCallable<
-          { institutionId: string; email: string; displayName: string; role: InstitutionRole },
+          {
+            institutionId: string;
+            email: string;
+            displayName: string;
+            role: InstitutionRole;
+            managedDepartments?: string[] | null;
+          },
           { status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }
         >(functions, 'createInstitutionInvitation');
         const result = await invite(input);
@@ -581,8 +593,19 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const effectiveRole: InstitutionRole | null = activeMember?.status === 'ACTIVE' ? activeMember.role : null;
   const isInstitutionActive = !activeInstitution || activeInstitution.status === 'ACTIVE';
   const isInstitutionAdmin = effectiveRole === 'INSTITUTION_ADMIN' && isInstitutionActive;
-  const isOperator = effectiveRole === 'INSTITUTION_ADMIN' || effectiveRole === 'OPERATOR';
-  const isViewer = effectiveRole === 'INSTITUTION_ADMIN' || effectiveRole === 'OPERATOR' || effectiveRole === 'VIEWER';
+  const isDepartmentManager = effectiveRole === 'DEPARTMENT_MANAGER' && isInstitutionActive;
+  const managedDepartments = isDepartmentManager
+    ? normalizeManagedDepartments(activeMember?.managedDepartments)
+    : [];
+  const isOperator =
+    effectiveRole === 'INSTITUTION_ADMIN' ||
+    effectiveRole === 'DEPARTMENT_MANAGER' ||
+    effectiveRole === 'OPERATOR';
+  const isViewer =
+    effectiveRole === 'INSTITUTION_ADMIN' ||
+    effectiveRole === 'DEPARTMENT_MANAGER' ||
+    effectiveRole === 'OPERATOR' ||
+    effectiveRole === 'VIEWER';
 
   return (
     <InstitutionContext.Provider
@@ -593,6 +616,8 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         activeMember,
         effectiveRole,
         isInstitutionAdmin,
+        isDepartmentManager,
+        managedDepartments,
         isOperator,
         isViewer,
         allInstitutions,

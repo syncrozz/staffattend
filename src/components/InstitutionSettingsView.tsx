@@ -3,10 +3,17 @@ import { QrCode, ShieldCheck, Users, UserPlus, CheckCircle2, Ban } from 'lucide-
 import { useAuth } from '../contexts/AuthContext';
 import { useInstitution } from '../contexts/InstitutionContext';
 import { attendanceEngine } from '../services/attendanceEngine';
-import { InstitutionInvitation, InstitutionMember, InstitutionRole } from '../types';
+import { InstitutionInvitation, InstitutionMember, InstitutionRole, Staff } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
+import { normalizeManagedDepartments } from '../utils/departmentManager';
 
-export const InstitutionSettingsView: React.FC = () => {
+interface InstitutionSettingsViewProps {
+  staffList?: Staff[];
+}
+
+export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = ({
+  staffList = []
+}) => {
   const { user, isPlatformOwner } = useAuth();
   const {
     activeInstitutionId,
@@ -31,8 +38,10 @@ export const InstitutionSettingsView: React.FC = () => {
   const [memberForm, setMemberForm] = useState({
     email: '',
     displayName: '',
-    role: 'OPERATOR' as InstitutionRole
+    role: 'OPERATOR' as InstitutionRole,
+    managedDepartments: [] as string[]
   });
+  const [customDepartmentInput, setCustomDepartmentInput] = useState('');
 
   const [notice, setNotice] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -131,16 +140,66 @@ export const InstitutionSettingsView: React.FC = () => {
     }
   };
 
+  const availableDepartments = Array.from(
+    new Set<string>([
+      ...staffList
+        .filter((staff) => staff.status === 'ACTIVE')
+        .map((staff) => staff.department.trim())
+        .filter(Boolean),
+      ...memberForm.managedDepartments
+    ])
+  ).sort((a, b) => a.localeCompare(b));
+
+  const toggleManagedDepartment = (department: string) => {
+    setMemberForm((prev) => {
+      const exists = prev.managedDepartments.includes(department);
+      return {
+        ...prev,
+        managedDepartments: exists
+          ? prev.managedDepartments.filter((item) => item !== department)
+          : [...prev.managedDepartments, department]
+      };
+    });
+  };
+
+  const handleAddCustomDepartment = () => {
+    const cleanDept = customDepartmentInput.trim();
+    if (!cleanDept || cleanDept.length > 120) return;
+    setMemberForm((prev) => ({
+      ...prev,
+      managedDepartments: prev.managedDepartments.includes(cleanDept)
+        ? prev.managedDepartments
+        : [...prev.managedDepartments, cleanDept]
+    }));
+    setCustomDepartmentInput('');
+  };
+
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMemberBusy(true);
     setMemberError(null);
+
+    const normalizedDepartments =
+      memberForm.role === 'DEPARTMENT_MANAGER'
+        ? normalizeManagedDepartments(memberForm.managedDepartments)
+        : [];
+    if (memberForm.role === 'DEPARTMENT_MANAGER' && normalizedDepartments.length === 0) {
+      setMemberError('Pilih atau masukkan sekurang-kurangnya satu jabatan untuk Pengurus Jabatan.');
+      return;
+    }
+
+    setMemberBusy(true);
     try {
       const result = await assignInstitutionMember({
         institutionId: activeInstitutionId,
-        ...memberForm
+        email: memberForm.email,
+        displayName: memberForm.displayName,
+        role: memberForm.role,
+        ...(memberForm.role === 'DEPARTMENT_MANAGER'
+          ? { managedDepartments: normalizedDepartments }
+          : {})
       });
-      setMemberForm({ email: '', displayName: '', role: 'OPERATOR' });
+      setMemberForm({ email: '', displayName: '', role: 'OPERATOR', managedDepartments: [] });
+      setCustomDepartmentInput('');
       if (result.status === 'ACTIVE') {
         setNotice(`${result.email} kini ahli aktif dengan peranan ${result.role}.`);
       } else {
@@ -342,11 +401,21 @@ export const InstitutionSettingsView: React.FC = () => {
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white"
               />
               <select
+                id="institution-member-role-select"
+                aria-label="Peranan ahli institusi"
                 value={memberForm.role}
-                onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as InstitutionRole })}
+                onChange={(e) => {
+                  const nextRole = e.target.value as InstitutionRole;
+                  setMemberForm((prev) => ({
+                    ...prev,
+                    role: nextRole,
+                    managedDepartments: nextRole === 'DEPARTMENT_MANAGER' ? prev.managedDepartments : []
+                  }));
+                }}
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white"
               >
                 <option value="OPERATOR">OPERATOR</option>
+                <option value="DEPARTMENT_MANAGER">DEPARTMENT_MANAGER (Pengurus Jabatan)</option>
                 <option value="VIEWER">VIEWER</option>
               </select>
             </div>
@@ -359,6 +428,72 @@ export const InstitutionSettingsView: React.FC = () => {
                 className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white"
               />
             </div>
+            {memberForm.role === 'DEPARTMENT_MANAGER' && (
+              <div
+                id="institution-member-departments-box"
+                className="p-3 rounded-lg bg-slate-900/90 border border-indigo-500/30 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-indigo-200 text-[11px]">
+                    Jabatan Seliaan *
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {memberForm.managedDepartments.length} dipilih
+                  </span>
+                </div>
+                {availableDepartments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {availableDepartments.map((department) => {
+                      const selected = memberForm.managedDepartments.includes(department);
+                      return (
+                        <button
+                          key={department}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => toggleManagedDepartment(department)}
+                          className={`rounded-lg border px-2.5 py-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-indigo-400 bg-indigo-600/30 text-indigo-100'
+                              : 'border-slate-700 bg-slate-800 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {department}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="institution-member-custom-dept-input"
+                    type="text"
+                    maxLength={120}
+                    placeholder="Tambah nama jabatan (cth: Akademik)"
+                    value={customDepartmentInput}
+                    onChange={(e) => setCustomDepartmentInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomDepartment();
+                      }
+                    }}
+                    className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
+                  />
+                  <button
+                    id="institution-member-add-dept-btn"
+                    type="button"
+                    onClick={handleAddCustomDepartment}
+                    disabled={!customDepartmentInput.trim()}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-[11px] font-semibold text-indigo-300 border border-slate-700 cursor-pointer"
+                  >
+                    Tambah
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-relaxed">
+                  Pengurus Jabatan boleh mewujudkan dan mengurus sesi serta imbasan QR untuk jabatan yang dipilih sahaja.
+                </p>
+              </div>
+            )}
             <p className="text-[10px] leading-relaxed text-slate-400">
               UID dipadankan secara automatik apabila pemilik emel log masuk dengan Microsoft 365 atau Google. Pelantikan <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> dikawal dan hanya boleh dibuat oleh Platform Owner.
             </p>
@@ -382,6 +517,11 @@ export const InstitutionSettingsView: React.FC = () => {
                       <div className="font-semibold text-white truncate">{invitation.displayName}</div>
                       <div className="text-[10px] text-slate-400 truncate">{invitation.email}</div>
                       <div className="text-[10px] font-mono text-amber-200">{invitation.role}</div>
+                      {invitation.role === 'DEPARTMENT_MANAGER' && invitation.managedDepartments && invitation.managedDepartments.length > 0 && (
+                        <div className="text-[10px] text-indigo-300 truncate">
+                          Jabatan: {invitation.managedDepartments.join(', ')}
+                        </div>
+                      )}
                     </div>
                     {(invitation.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
                       <button
@@ -418,6 +558,11 @@ export const InstitutionSettingsView: React.FC = () => {
                           AKTIF
                         </span>
                       </div>
+                      {m.role === 'DEPARTMENT_MANAGER' && m.managedDepartments && m.managedDepartments.length > 0 && (
+                        <div className="mt-1 text-[10px] text-slate-300 truncate">
+                          Jabatan: {m.managedDepartments.join(', ')}
+                        </div>
+                      )}
                     </div>
                     {m.uid !== user?.uid && (m.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
                       <button

@@ -27,6 +27,7 @@ interface DashboardViewProps {
   attendanceRecords: AttendanceRecord[];
   institutionTimezone?: string;
   isInstitutionAdmin: boolean;
+  canCloseActiveEvent?: boolean;
   canScan: boolean;
   onOpenScanner: () => void;
   onGoToEvents: () => void;
@@ -45,6 +46,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   attendanceRecords,
   institutionTimezone,
   isInstitutionAdmin,
+  canCloseActiveEvent,
   canScan,
   onOpenScanner,
   onGoToEvents,
@@ -186,7 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-              {isInstitutionAdmin && (
+              {(canCloseActiveEvent ?? isInstitutionAdmin) && (
                 <button
                   id="dashboard-close-event-btn"
                   type="button"

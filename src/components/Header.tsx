@@ -19,6 +19,7 @@ interface HeaderProps {
   isPlatformOwner: boolean;
   effectiveRole: InstitutionRole | null;
   isInstitutionAdmin?: boolean;
+  canCloseActiveEvent?: boolean;
   activeInstitutionId: string | null;
   institutions: InstitutionOption[];
   canScan: boolean;
@@ -36,6 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
   isPlatformOwner,
   effectiveRole,
   isInstitutionAdmin = false,
+  canCloseActiveEvent,
   activeInstitutionId,
   institutions,
   canScan,
@@ -55,8 +57,12 @@ export const Header: React.FC<HeaderProps> = ({
   const hasMicrosoftLinked = linkedProviders.includes('microsoft.com');
   const microsoftAuthEnabled = getMicrosoftAuthEnabled();
   const showMicrosoftLinkPrompt = microsoftAuthEnabled && !hasMicrosoftLinked;
+  const isAuthorizedCloser =
+    canCloseActiveEvent !== undefined
+      ? canCloseActiveEvent
+      : isInstitutionAdmin && effectiveRole === 'INSTITUTION_ADMIN';
   const canQuickCloseActiveEvent = Boolean(
-    activeEvent && isInstitutionAdmin && effectiveRole === 'INSTITUTION_ADMIN' && onCloseActiveEvent
+    activeEvent && isAuthorizedCloser && onCloseActiveEvent
   );
 
   useEffect(() => {

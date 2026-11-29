@@ -9,7 +9,8 @@ import {
   ArrowRight,
   KeyRound,
   RefreshCw,
-  ShieldAlert
+  ShieldAlert,
+  X
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useInstitution } from '../contexts/InstitutionContext';
@@ -50,9 +51,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
   const [instForm, setInstForm] = useState({
     name: '',
-    code: '',
-    domain: '',
-    defaultEmailDomain: ''
+    code: ''
   });
   const [adminForm, setAdminForm] = useState({
     institutionId: activeInstitutionId || '',
@@ -72,6 +71,13 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [pendingStatusToggle, setPendingStatusToggle] = useState<{
+    id: string;
+    name: string;
+    code: string;
+    nextStatus: 'ACTIVE' | 'SUSPENDED';
+  } | null>(null);
+  const [statusToggleBusy, setStatusToggleBusy] = useState(false);
 
   const refreshAppointments = useCallback(async () => {
     if (!isPlatformOwner || !platformOwner) return;
@@ -90,6 +96,38 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     void refreshAppointments();
   }, [refreshAppointments]);
 
+  useEffect(() => {
+    if (!pendingStatusToggle) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !statusToggleBusy) {
+        setPendingStatusToggle(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingStatusToggle, statusToggleBusy]);
+
+  const handleConfirmInstitutionStatusToggle = async () => {
+    if (!pendingStatusToggle || statusToggleBusy) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setStatusToggleBusy(true);
+    try {
+      await toggleInstitutionStatus(pendingStatusToggle.id, pendingStatusToggle.nextStatus);
+      setStatusMsg(
+        pendingStatusToggle.nextStatus === 'SUSPENDED'
+          ? `Institusi "${pendingStatusToggle.name}" (${pendingStatusToggle.code}) telah digantung.`
+          : `Institusi "${pendingStatusToggle.name}" (${pendingStatusToggle.code}) telah diaktifkan semula.`
+      );
+      setPendingStatusToggle(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengemas kini status institusi.');
+      setPendingStatusToggle(null);
+    } finally {
+      setStatusToggleBusy(false);
+    }
+  };
+
   if (!isPlatformOwner || !platformOwner) {
     return (
       <div className="p-6 bg-rose-950/40 border border-rose-500/40 rounded-2xl text-xs text-rose-200">
@@ -106,7 +144,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     try {
       const id = await createInstitution(instForm);
       setStatusMsg(`Institusi "${instForm.name}" (${id}) berjaya diwujudkan.`);
-      setInstForm({ name: '', code: '', domain: '', defaultEmailDomain: '' });
+      setInstForm({ name: '', code: '' });
       setAdminForm((prev) => ({ ...prev, institutionId: id }));
       setMemberForm((prev) => ({ ...prev, institutionId: id }));
     } catch (err) {
@@ -460,28 +498,16 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-400 mb-1">Kod Unik (A-Z / 0-9) *</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. KPMBP"
-                value={instForm.code}
-                onChange={(e) => setInstForm({ ...instForm, code: e.target.value.toUpperCase() })}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono uppercase"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-400 mb-1">Domain Rasmi</label>
-              <input
-                type="text"
-                placeholder="e.g. bpenawar.kpm.edu.my"
-                value={instForm.domain}
-                onChange={(e) => setInstForm({ ...instForm, domain: e.target.value, defaultEmailDomain: e.target.value })}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
+          <div>
+            <label className="block text-slate-400 mb-1">Kod Unik (A-Z / 0-9) *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. KPMBP"
+              value={instForm.code}
+              onChange={(e) => setInstForm({ ...instForm, code: e.target.value.toUpperCase() })}
+              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono uppercase"
+            />
           </div>
           <button
             type="submit"
@@ -614,9 +640,17 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                     <button
+                      type="button"
+                      id={`platform-toggle-inst-status-${inst.id}`}
                       onClick={() =>
-                        toggleInstitutionStatus(inst.id, inst.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE')
+                        setPendingStatusToggle({
+                          id: inst.id,
+                          name: inst.name,
+                          code: inst.code,
+                          nextStatus: inst.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'
+                        })
                       }
+                      aria-label={inst.status === 'ACTIVE' ? `Gantung institusi ${inst.name}` : `Aktifkan semula institusi ${inst.name}`}
                       className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs cursor-pointer"
                       title={inst.status === 'ACTIVE' ? 'Gantung Institusi' : 'Aktifkan Semula'}
                     >
@@ -632,6 +666,123 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             })}
           </div>
         )}
+      </div>
+
+      <ConfirmInstitutionStatusModal
+        pending={pendingStatusToggle}
+        isBusy={statusToggleBusy}
+        onCancel={() => {
+          if (!statusToggleBusy) setPendingStatusToggle(null);
+        }}
+        onConfirm={() => {
+          void handleConfirmInstitutionStatusToggle();
+        }}
+      />
+    </div>
+  );
+};
+
+export interface ConfirmInstitutionStatusModalProps {
+  pending: {
+    id: string;
+    name: string;
+    code: string;
+    nextStatus: 'ACTIVE' | 'SUSPENDED';
+  } | null;
+  isBusy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+export const ConfirmInstitutionStatusModal: React.FC<ConfirmInstitutionStatusModalProps> = ({
+  pending,
+  isBusy,
+  onCancel,
+  onConfirm
+}) => {
+  if (!pending) return null;
+
+  const isSuspending = pending.nextStatus === 'SUSPENDED';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onCancel}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="platform-inst-status-modal-title"
+        className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div
+              className={`p-2 rounded-xl border shrink-0 ${
+                isSuspending
+                  ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
+                  : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+              }`}
+            >
+              {isSuspending ? <Ban className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
+            </div>
+            <div className="space-y-1">
+              <h3 id="platform-inst-status-modal-title" className="text-base font-bold text-white">
+                {isSuspending ? 'Gantung Institusi?' : 'Aktifkan Semula Institusi?'}
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {isSuspending ? (
+                  <>
+                    Adakah anda pasti mahu menggantung <strong className="text-white">{pending.name}</strong>{' '}
+                    (<span className="font-mono text-indigo-300">{pending.code}</span>)? Semua pentadbir, pengurus jabatan dan operator bagi institusi ini tidak akan dapat mengurus sesi atau merekod imbasan kehadiran sehingga diaktifkan semula.
+                  </>
+                ) : (
+                  <>
+                    Adakah anda pasti mahu mengaktifkan semula <strong className="text-white">{pending.name}</strong>{' '}
+                    (<span className="font-mono text-indigo-300">{pending.code}</span>)? Akses operasi ahli aktif di institusi ini akan dipulihkan.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onCancel}
+            aria-label="Tutup dialog"
+            className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="pt-2 flex items-center justify-end gap-2">
+          <button
+            id="platform-cancel-inst-status-btn"
+            type="button"
+            disabled={isBusy}
+            onClick={onCancel}
+            className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            id="platform-confirm-inst-status-btn"
+            type="button"
+            disabled={isBusy}
+            onClick={onConfirm}
+            className={`disabled:opacity-50 text-white font-semibold text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer ${
+              isSuspending ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'
+            }`}
+          >
+            {isBusy
+              ? 'Memproses...'
+              : isSuspending
+              ? 'Ya, Gantung Institusi'
+              : 'Ya, Aktifkan Semula'}
+          </button>
+        </div>
       </div>
     </div>
   );

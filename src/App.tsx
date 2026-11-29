@@ -26,6 +26,7 @@ import { ConceptGuideView } from './components/ConceptGuideView';
 import { InstitutionSettingsView } from './components/InstitutionSettingsView';
 import { PlatformAdminView } from './components/PlatformAdminView';
 import { CSVImportModal } from './components/CSVImportModal';
+import { canActorManageSession } from './utils/departmentManager';
 
 export default function App() {
   const {
@@ -43,6 +44,8 @@ export default function App() {
     activeSettings,
     effectiveRole,
     isInstitutionAdmin,
+    isDepartmentManager,
+    managedDepartments,
     isOperator,
     isViewer,
     allInstitutions,
@@ -213,11 +216,28 @@ export default function App() {
     }
   };
 
+  const canManageSessionEvent = (eventId: string): boolean => {
+    if (isInstitutionAdmin) return true;
+    if (!isDepartmentManager) return false;
+    const targetEvent = events.find((ev) => ev.id === eventId);
+    if (!targetEvent) return false;
+    return canActorManageSession({
+      role: 'DEPARTMENT_MANAGER',
+      actorUid: user.uid,
+      managedDepartments,
+      event: targetEvent
+    });
+  };
+
+  const canCloseCurrentActiveEvent = activeEvent
+    ? canManageSessionEvent(activeEvent.id)
+    : false;
+
   const handleSetEventStatus = async (
     eventId: string,
     newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED'
   ): Promise<void> => {
-    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
     await attendanceEngine.setEventStatus(activeInstitutionId, eventId, newStatus);
     if (newStatus === 'CLOSED') {
       if (selectedEventId === eventId) handleSelectEvent(null);
@@ -241,18 +261,20 @@ export default function App() {
   const handleCreateEvent = async (
     newEventData: { name: string; targetDepartments: string[] | null }
   ): Promise<void> => {
-    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    if (!activeInstitutionId || (!isInstitutionAdmin && (!isDepartmentManager || managedDepartments.length === 0))) {
+      return;
+    }
     await attendanceEngine.createEvent(activeInstitutionId, newEventData);
   };
 
   const handleActivateEvent = async (eventId: string): Promise<void> => {
-    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
     await attendanceEngine.activateEvent(activeInstitutionId, eventId);
     handleSelectEvent(eventId);
   };
 
   const handleDeleteEvent = async (eventId: string): Promise<void> => {
-    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
     await attendanceEngine.deleteEvent(activeInstitutionId, eventId);
     if (selectedEventId === eventId) handleSelectEvent(null);
     if (recentlyClosedEventId === eventId) setRecentlyClosedEventId(null);
@@ -260,7 +282,7 @@ export default function App() {
   };
 
   const handleRenameEvent = async (eventId: string, name: string): Promise<void> => {
-    if (!activeInstitutionId || !isInstitutionAdmin) return;
+    if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
     await attendanceEngine.renameEvent(activeInstitutionId, eventId, name);
   };
 
@@ -324,6 +346,7 @@ export default function App() {
         isPlatformOwner={isPlatformOwner}
         effectiveRole={effectiveRole}
         isInstitutionAdmin={isInstitutionAdmin}
+        canCloseActiveEvent={canCloseCurrentActiveEvent}
         activeInstitutionId={activeInstitutionId}
         institutions={institutionOptions}
         canScan={isOperator && Boolean(activeInstitutionId)}
@@ -359,7 +382,7 @@ export default function App() {
           )}
 
           {activeTab === 'institution' && (isInstitutionAdmin || isPlatformOwner) && (
-            <InstitutionSettingsView />
+            <InstitutionSettingsView staffList={staffList} />
           )}
 
           {activeTab === 'concept' && <ConceptGuideView />}
@@ -385,6 +408,7 @@ export default function App() {
               attendanceRecords={attendanceRecords}
               institutionTimezone={resolvedInstitutionTimezone}
               isInstitutionAdmin={isInstitutionAdmin}
+              canCloseActiveEvent={canCloseCurrentActiveEvent}
               canScan={isOperator}
               onOpenScanner={() => setActiveTab('scanner')}
               onGoToEvents={() => setActiveTab('events')}
@@ -403,6 +427,9 @@ export default function App() {
               activeEvent={activeEvent}
               staffList={staffList}
               isInstitutionAdmin={isInstitutionAdmin}
+              isDepartmentManager={isDepartmentManager}
+              institutionId={activeInstitutionId}
+              isInstitutionActive={!activeInstitution || activeInstitution.status === 'ACTIVE'}
               canScan={isOperator}
               allowManualOverride={activeSettings?.allowManualOverride ?? true}
               qrPrefix={activeSettings?.qrPrefix || 'STAFF'}
@@ -411,6 +438,7 @@ export default function App() {
               onSelectEvent={handleSelectEvent}
               onProcessScan={handleProcessScan}
               onGoToEvents={() => setActiveTab('events')}
+              onGoToDashboard={() => setActiveTab('dashboard')}
               soundEnabled={soundEnabled}
               onToggleSound={(enabled) => setSoundEnabled(enabled)}
             />
@@ -424,6 +452,9 @@ export default function App() {
               institutionTimezone={resolvedInstitutionTimezone}
               recentlyClosedEventId={recentlyClosedEventId}
               isInstitutionAdmin={isInstitutionAdmin}
+              isDepartmentManager={isDepartmentManager}
+              managedDepartments={managedDepartments}
+              currentUserUid={user.uid}
               canScan={isOperator}
               onSetEventStatus={handleSetEventStatus}
               onActivateEvent={handleActivateEvent}

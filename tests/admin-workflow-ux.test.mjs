@@ -219,7 +219,8 @@ test('admin can rename event titles via Pencil trigger backed by updateSessionNa
   const engineSource = fs.readFileSync('src/services/attendanceEngine.ts', 'utf8');
 
   assert.match(functionsIndexSource, /export const updateSessionName = onCall/);
-  assert.match(functionsIndexSource, /requireInstitutionAdmin\(uid,\s*institutionId,\s*signInProvider\)/);
+  assert.match(functionsIndexSource, /requireSessionActor\(uid,\s*institutionId,\s*signInProvider\)/);
+  assert.match(functionsIndexSource, /assertCanManageExistingEvent\(actor,\s*uid,\s*eventSnapshot\.data\(\)\)/);
   assert.match(functionsIndexSource, /normalizeSessionName\(name\)/);
   assert.match(functionsIndexSource, /writeAudit\(transaction,\s*eventRef,\s*uid,\s*'SESSION_RENAMED'\)/);
   assert.match(functionsIndexSource, /eventName:\s*cleanName/);

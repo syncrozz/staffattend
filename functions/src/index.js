@@ -26,6 +26,11 @@ import {
   isAcceptedAdminAppointmentValid,
   normalizeAuthEmail
 } from './institutionAdminAuth.js';
+import {
+  canDepartmentManagerManageEvent,
+  isDepartmentSelectionAllowedForManager,
+  normalizeManagedDepartments
+} from './departmentManager.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -185,6 +190,93 @@ async function requireInstitutionAdmin(uid, institutionId, signInProvider = null
   }
 }
 
+async function requireSessionActor(uid, institutionId, signInProvider = null) {
+  if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
+    throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
+  }
+
+  const [institutionSnapshot, memberSnapshot, userMembershipSnapshot, userRecord] = await Promise.all([
+    db.doc(`institutions/${institutionId}`).get(),
+    db.doc(`institutions/${institutionId}/members/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${institutionId}`).get(),
+    auth.getUser(uid)
+  ]);
+
+  const verifiedRecord = assertVerifiedFirebaseUserRecord(
+    userRecord,
+    signInProvider,
+    HttpsError,
+    'permission-denied'
+  );
+  const invitationSnapshot = await fetchAdminInvitationSnapshot(institutionId, verifiedRecord.email);
+
+  const institutionData = institutionSnapshot.exists ? institutionSnapshot.data() : null;
+  const memberData = memberSnapshot.exists ? memberSnapshot.data() : null;
+
+  const evaluation = evaluateInstitutionAdminAccess({
+    uid,
+    institutionId,
+    institutionData,
+    memberData,
+    userMembershipData: userMembershipSnapshot.exists ? userMembershipSnapshot.data() : null,
+    appointmentData: invitationSnapshot?.exists ? invitationSnapshot.data() : null,
+    userRecord,
+    signInProvider
+  });
+
+  if (evaluation.allowed) {
+    if (evaluation.needsReconciliation) {
+      await reconcileInstitutionAdminMembershipDocs({
+        uid,
+        institutionId,
+        userRecord,
+        signInProvider,
+        evaluation
+      });
+    }
+    return { role: 'INSTITUTION_ADMIN', managedDepartments: null };
+  }
+
+  const verifiedEmail = normalizeAuthEmail(verifiedRecord.email || userRecord?.email);
+  const memberEmailMatches =
+    !memberData?.email || normalizeAuthEmail(memberData.email) === verifiedEmail;
+
+  if (
+    institutionData?.status === 'ACTIVE' &&
+    memberData &&
+    memberData.uid === uid &&
+    memberData.status === 'ACTIVE' &&
+    memberData.role === 'DEPARTMENT_MANAGER' &&
+    memberEmailMatches
+  ) {
+    const managedDepartments = normalizeManagedDepartments(memberData.managedDepartments);
+    if (managedDepartments.length === 0) {
+      throw new HttpsError(
+        'permission-denied',
+        'Akaun Pengurus Jabatan belum mempunyai jabatan yang ditetapkan.'
+      );
+    }
+    return { role: 'DEPARTMENT_MANAGER', managedDepartments };
+  }
+
+  throw new HttpsError('permission-denied', 'Akses pengurusan sesi tidak dibenarkan.');
+}
+
+function assertCanManageExistingEvent(actor, uid, eventData) {
+  if (actor.role === 'INSTITUTION_ADMIN') return;
+  if (
+    actor.role === 'DEPARTMENT_MANAGER' &&
+    canDepartmentManagerManageEvent({
+      actorUid: uid,
+      managedDepartments: actor.managedDepartments,
+      eventData
+    })
+  ) {
+    return;
+  }
+  throw new HttpsError('permission-denied', 'Anda hanya dibenarkan mengurus sesi jabatan anda sendiri.');
+}
+
 function normalizeDepartments(value) {
   if (value === null) return null;
   if (!Array.isArray(value) || value.length === 0 || value.length > 100) {
@@ -218,7 +310,16 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
     throw new HttpsError('invalid-argument', 'Nama sesi diperlukan (maksimum 200 aksara).');
   }
   const targetDepartments = normalizeDepartments(request.data?.targetDepartments);
-  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
+  if (
+    actor.role === 'DEPARTMENT_MANAGER' &&
+    !isDepartmentSelectionAllowedForManager(actor.managedDepartments, targetDepartments)
+  ) {
+    throw new HttpsError(
+      'permission-denied',
+      'Pengurus Jabatan hanya boleh mewujudkan sesi untuk jabatan yang ditetapkan.'
+    );
+  }
 
   const [institutionSnapshot, settingsSnapshot] = await Promise.all([
     db.doc(`institutions/${institutionId}`).get(),
@@ -254,7 +355,7 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
   if (typeof eventId !== 'string' || !validId.test(eventId)) {
     throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
   }
-  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   const lockRef = eventRef.collection('_system').doc('activation');
@@ -263,6 +364,7 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
     const [eventSnapshot, lockSnapshot] = await Promise.all([transaction.get(eventRef), transaction.get(lockRef)]);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
     const event = eventSnapshot.data();
+    assertCanManageExistingEvent(actor, uid, event);
     if (event.status === 'OPEN' && event.openedAt && event.openedByUid) return 'already-open';
     if (event.status !== 'DRAFT') throw new HttpsError('failed-precondition', 'Hanya sesi DRAFT boleh diaktifkan.');
     const lock = lockSnapshot.data();
@@ -310,12 +412,13 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
     await batch.commit();
   }
 
-  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+  const latestActor = await requireSessionActor(uid, institutionId, signInProvider);
   await db.runTransaction(async (transaction) => {
     const [currentEvent, currentLock] = await Promise.all([transaction.get(eventRef), transaction.get(lockRef)]);
     if (!currentEvent.exists || currentEvent.data()?.status !== 'DRAFT') {
       throw new HttpsError('failed-precondition', 'Sesi telah berubah dan tidak boleh diaktifkan.');
     }
+    assertCanManageExistingEvent(latestActor, uid, currentEvent.data());
     if (currentLock.data()?.token !== lockToken) {
       throw new HttpsError('aborted', 'Aktivasi sesi telah diambil alih oleh permintaan lain.');
     }
@@ -340,12 +443,13 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   if (typeof eventId !== 'string' || !validId.test(eventId) || !['OPEN', 'CLOSED', 'ARCHIVED'].includes(status)) {
     throw new HttpsError('invalid-argument', 'Perubahan status sesi tidak sah.');
   }
-  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   await db.runTransaction(async (transaction) => {
     const eventSnapshot = await transaction.get(eventRef);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
     const currentStatus = eventSnapshot.data()?.status;
     if (!canTransitionSessionStatus(currentStatus, status)) {
       const message = status === 'CLOSED'
@@ -382,12 +486,13 @@ export const updateSessionName = onCall({ region: REGION }, async (request) => {
   if (!cleanName) {
     throw new HttpsError('invalid-argument', 'Tajuk acara diperlukan (maksimum 200 aksara).');
   }
-  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   await db.runTransaction(async (transaction) => {
     const eventSnapshot = await transaction.get(eventRef);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
     transaction.update(eventRef, {
       name: cleanName,
       updatedAt: FieldValue.serverTimestamp()
@@ -415,7 +520,7 @@ export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memor
   if (typeof eventId !== 'string' || !validId.test(eventId)) {
     throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
   }
-  await requireInstitutionAdmin(uid, institutionId, signInProvider);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   const activationLockRef = eventRef.collection('_system').doc('activation');
@@ -425,6 +530,7 @@ export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memor
       transaction.get(activationLockRef)
     ]);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
     const lockStartedAt = activationLock.data()?.startedAt;
     if (
       activationLock.exists &&
@@ -540,10 +646,22 @@ async function requireInstitutionMemberAdmin(uid, institutionId, { email: tokenE
 }
 
 function normalizeInvitationRole(value) {
-  if (!['INSTITUTION_ADMIN', 'OPERATOR', 'VIEWER'].includes(value)) {
+  if (!['INSTITUTION_ADMIN', 'DEPARTMENT_MANAGER', 'OPERATOR', 'VIEWER'].includes(value)) {
     throw new HttpsError('invalid-argument', 'Peranan ahli tidak sah.');
   }
   return value;
+}
+
+function normalizeRoleManagedDepartments(role, rawDepartments) {
+  if (role !== 'DEPARTMENT_MANAGER') return null;
+  const departments = normalizeManagedDepartments(rawDepartments);
+  if (departments.length === 0) {
+    throw new HttpsError(
+      'invalid-argument',
+      'Pilih sekurang-kurangnya satu jabatan untuk peranan Pengurus Jabatan (DEPARTMENT_MANAGER).'
+    );
+  }
+  return departments;
 }
 
 function invitationError(error) {
@@ -574,6 +692,7 @@ async function writeInstitutionMembership({
   email,
   displayName,
   role,
+  managedDepartments = null,
   assignedByUid,
   invitationRef = null,
   requirePendingInvitation = false,
@@ -628,6 +747,8 @@ async function writeInstitutionMembership({
     }
     const safeAssignedByUid = assignedByUid || uid;
     const now = FieldValue.serverTimestamp();
+    const normalizedDepartments =
+      role === 'DEPARTMENT_MANAGER' ? normalizeManagedDepartments(managedDepartments) : null;
     transaction.set(memberRef, {
       uid,
       institutionId,
@@ -635,6 +756,9 @@ async function writeInstitutionMembership({
       displayName,
       role,
       status: 'ACTIVE',
+      ...(role === 'DEPARTMENT_MANAGER' && normalizedDepartments?.length
+        ? { managedDepartments: normalizedDepartments }
+        : {}),
       assignedByUid: safeAssignedByUid,
       ...(!memberSnapshot.exists || !currentMember?.createdAt ? { createdAt: now } : {}),
       updatedAt: now
@@ -646,6 +770,9 @@ async function writeInstitutionMembership({
       institutionCode: institutionSnapshot.data().code || institution.code || institutionId.toUpperCase(),
       role,
       status: 'ACTIVE',
+      ...(role === 'DEPARTMENT_MANAGER' && normalizedDepartments?.length
+        ? { managedDepartments: normalizedDepartments }
+        : {}),
       updatedAt: now
     });
     if (invitationRef && invitationSnapshot?.exists) {
@@ -667,7 +794,8 @@ async function createOrActivateAppointment({
   institution,
   email,
   displayName: requestedName,
-  role
+  role,
+  managedDepartments = null
 }) {
   if (role === 'INSTITUTION_ADMIN' && !isPlatformOwnerActor) {
     throw new HttpsError(
@@ -760,6 +888,9 @@ async function createOrActivateAppointment({
           ? currentInv.data().acceptedAt
           : now;
 
+      const normalizedDepartments =
+        role === 'DEPARTMENT_MANAGER' ? normalizeManagedDepartments(managedDepartments) : null;
+
       transaction.set(
         invitationRef,
         {
@@ -767,6 +898,9 @@ async function createOrActivateAppointment({
           email,
           displayName,
           role,
+          ...(role === 'DEPARTMENT_MANAGER' && normalizedDepartments?.length
+            ? { managedDepartments: normalizedDepartments }
+            : { managedDepartments: FieldValue.delete() }),
           status: 'ACCEPTED',
           requiredProvider,
           appointmentSource,
@@ -790,6 +924,9 @@ async function createOrActivateAppointment({
         displayName,
         role,
         status: 'ACTIVE',
+        ...(role === 'DEPARTMENT_MANAGER' && normalizedDepartments?.length
+          ? { managedDepartments: normalizedDepartments }
+          : {}),
         assignedByUid: actorUid,
         ...(!currentMemberSnap.exists || !existingMemberData?.createdAt ? { createdAt: now } : {}),
         updatedAt: now
@@ -802,6 +939,9 @@ async function createOrActivateAppointment({
         institutionCode: currentInstitution.data().code || institution.code || institutionId.toUpperCase(),
         role,
         status: 'ACTIVE',
+        ...(role === 'DEPARTMENT_MANAGER' && normalizedDepartments?.length
+          ? { managedDepartments: normalizedDepartments }
+          : {}),
         updatedAt: now
       });
     });
@@ -827,11 +967,16 @@ async function createOrActivateAppointment({
       }
       const now = FieldValue.serverTimestamp();
       const isReappointingRevoked = existingInvitation.exists && existingInvitation.data()?.status === 'REVOKED';
+      const normalizedDepartments =
+        role === 'DEPARTMENT_MANAGER' ? normalizeManagedDepartments(managedDepartments) : null;
       transaction.set(invitationRef, {
         institutionId,
         email,
         displayName: requestedName || email.split('@')[0],
         role,
+        ...(role === 'DEPARTMENT_MANAGER' && normalizedDepartments?.length
+          ? { managedDepartments: normalizedDepartments }
+          : { managedDepartments: FieldValue.delete() }),
         status: 'PENDING',
         requiredProvider,
         appointmentSource,
@@ -866,6 +1011,7 @@ export const createInstitutionInvitation = onCall({ region: REGION }, async (req
     throw invitationError(error);
   }
   const role = normalizeInvitationRole(request.data?.role);
+  const managedDepartments = normalizeRoleManagedDepartments(role, request.data?.managedDepartments);
   const requestedName = typeof request.data?.displayName === 'string'
     ? request.data.displayName.trim().slice(0, 120)
     : '';
@@ -883,7 +1029,8 @@ export const createInstitutionInvitation = onCall({ region: REGION }, async (req
     institution: institutionSnapshot.data(),
     email,
     displayName: requestedName,
-    role
+    role,
+    managedDepartments
   });
 });
 
@@ -1080,6 +1227,8 @@ export const claimInstitutionInvitations = onCall({ region: REGION }, async (req
     const institutionSnapshot = await db.doc(`institutions/${institutionId}`).get();
     if (!institutionSnapshot.exists || institutionSnapshot.data()?.status !== 'ACTIVE') continue;
     const role = normalizeInvitationRole(invitation.role);
+    const managedDepartments =
+      role === 'DEPARTMENT_MANAGER' ? normalizeManagedDepartments(invitation.managedDepartments) : null;
     await assertNoOtherActiveMemberForEmail(institutionId, email, uid);
     const displayName = invitation.displayName || userRecord.displayName || email.split('@')[0];
     await writeInstitutionMembership({
@@ -1089,6 +1238,7 @@ export const claimInstitutionInvitations = onCall({ region: REGION }, async (req
       email,
       displayName,
       role,
+      managedDepartments,
       assignedByUid: invitation.appointedByUid || invitation.invitedByUid || uid,
       invitationRef: db.doc(`institutionInvitations/${invitation.id}`),
       requirePendingInvitation: true,
@@ -1169,11 +1319,14 @@ export const listInstitutionInvitations = onCall({ region: REGION }, async (requ
   const invitations = snapshot.docs
     .map((document) => ({ id: document.id, ...document.data() }))
     .filter((invitation) => invitation.status === 'PENDING')
-    .map(({ id, email, displayName, role, createdAt }) => ({
+    .map(({ id, email, displayName, role, managedDepartments, createdAt }) => ({
       id,
       email,
       displayName,
       role,
+      ...(role === 'DEPARTMENT_MANAGER' && Array.isArray(managedDepartments)
+        ? { managedDepartments }
+        : {}),
       createdAt: createdAt?.toDate?.().toISOString() || null
     }));
   return { invitations };

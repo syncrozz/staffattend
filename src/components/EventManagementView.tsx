@@ -19,6 +19,11 @@ import { EventItem, EventStatus, AttendanceRecord, Staff } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
 import { selectAudienceStaff } from '../utils/sessionAudience';
 import { formatShortDisplayDate, resolveEventDate } from '../utils/eventDate';
+import {
+  canActorManageSession,
+  isDepartmentSelectionAllowedForManager,
+  normalizeManagedDepartments
+} from '../utils/departmentManager';
 
 interface EventManagementViewProps {
   events: EventItem[];
@@ -27,6 +32,9 @@ interface EventManagementViewProps {
   institutionTimezone?: string;
   recentlyClosedEventId?: string | null;
   isInstitutionAdmin: boolean;
+  isDepartmentManager?: boolean;
+  managedDepartments?: string[];
+  currentUserUid?: string;
   canScan: boolean;
   onSetEventStatus: (eventId: string, newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED') => Promise<void>;
   onActivateEvent: (eventId: string) => Promise<void>;
@@ -44,6 +52,9 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   institutionTimezone,
   recentlyClosedEventId,
   isInstitutionAdmin,
+  isDepartmentManager = false,
+  managedDepartments = [],
+  currentUserUid,
   onSetEventStatus,
   onActivateEvent,
   onCreateEvent,
@@ -62,6 +73,17 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
 
+  const normalizedManagedDepartments = normalizeManagedDepartments(managedDepartments);
+  const canCreateSessions =
+    isInstitutionAdmin || (isDepartmentManager && normalizedManagedDepartments.length > 0);
+  const canManageThisEvent = (event: EventItem) =>
+    canActorManageSession({
+      role: isInstitutionAdmin ? 'INSTITUTION_ADMIN' : isDepartmentManager ? 'DEPARTMENT_MANAGER' : null,
+      actorUid: currentUserUid,
+      managedDepartments: normalizedManagedDepartments,
+      event
+    });
+
   // New Event Form State
   const [formData, setFormData] = useState({
     name: '',
@@ -72,6 +94,9 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const availableDepartments = Array.from(
     new Set<string>(activeStaff.map((staff) => staff.department.trim()).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b));
+  const selectableDepartments = isInstitutionAdmin
+    ? availableDepartments
+    : normalizedManagedDepartments;
   const targetStaff = selectAudienceStaff(activeStaff, formData.targetDepartments);
   const targetStaffCount = new Set(targetStaff.map((staff) => staff.id)).size;
 
@@ -87,9 +112,26 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     return matchesStatus && matchesSearch;
   });
 
+  const handleOpenCreateModal = () => {
+    if (!canCreateSessions) return;
+    setCreateError(null);
+    setFormData({
+      name: '',
+      targetDepartments: isInstitutionAdmin ? null : normalizedManagedDepartments
+    });
+    setIsCreateModalOpen(true);
+  };
+
   const handleSubmitNewEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isInstitutionAdmin || !formData.name.trim() || isSubmitting) return;
+    if (!canCreateSessions || !formData.name.trim() || isSubmitting) return;
+    if (
+      !isInstitutionAdmin &&
+      !isDepartmentSelectionAllowedForManager(normalizedManagedDepartments, formData.targetDepartments)
+    ) {
+      setCreateError('Pilih sekurang-kurangnya satu jabatan di bawah seliaan anda.');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -101,7 +143,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       setIsCreateModalOpen(false);
       setFormData({
         name: '',
-        targetDepartments: null
+        targetDepartments: isInstitutionAdmin ? null : normalizedManagedDepartments
       });
       setCreateError(null);
     } catch (error) {
@@ -112,14 +154,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   };
 
   const handleToggleEventStatus = async (
-    eventId: string,
+    event: EventItem,
     newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED'
   ) => {
-    if (!isInstitutionAdmin || isSubmitting) return;
+    if (!canManageThisEvent(event) || isSubmitting) return;
     setIsSubmitting(true);
     setOpenActionMenuId(null);
     try {
-      await onSetEventStatus(eventId, newStatus);
+      await onSetEventStatus(event.id, newStatus);
       setCreateError(null);
     } catch (error) {
       setCreateError(error instanceof Error ? error.message : 'Gagal mengubah status sesi.');
@@ -129,7 +171,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   };
 
   const handleDeleteEvent = async (event: EventItem, attendeeCount: number) => {
-    if (!isInstitutionAdmin || isSubmitting) return;
+    if (!canManageThisEvent(event) || isSubmitting) return;
     setOpenActionMenuId(null);
     const attendanceWarning = attendeeCount > 0
       ? ` Sebanyak ${attendeeCount} rekod kehadiran juga akan dipadam.`
@@ -150,7 +192,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   };
 
   const handleStartRename = (event: EventItem) => {
-    if (!isInstitutionAdmin || isSubmitting) return;
+    if (!canManageThisEvent(event) || isSubmitting) return;
     setOpenActionMenuId(null);
     setCreateError(null);
     setEditingEventId(event.id);
@@ -165,7 +207,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
   const handleSubmitRename = async (e: React.FormEvent, event: EventItem) => {
     e.preventDefault();
-    if (!isInstitutionAdmin || isSubmitting) return;
+    if (!canManageThisEvent(event) || isSubmitting) return;
     const trimmed = editingTitle.trim();
     if (!trimmed) return;
     if (trimmed === event.name.trim()) {
@@ -200,11 +242,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
           </p>
         </div>
 
-        {isInstitutionAdmin ? (
+        {canCreateSessions ? (
           <button
             id="event-create-new-btn"
             type="button"
-            onClick={() => setIsCreateModalOpen(true)}
+            onClick={handleOpenCreateModal}
             className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Plus className="w-4 h-4 flex-shrink-0" />
@@ -329,6 +371,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
             const attendeeCount = eventAttendees.length;
             const resolvedDate = resolveEventDate(event, institutionTimezone).date;
             const displayDate = formatShortDisplayDate(resolvedDate);
+            const canEditEvent = canManageThisEvent(event);
             const isMenuOpen = openActionMenuId === event.id;
             const targetTotal = typeof event.targetCount === 'number' && event.targetCount > 0
               ? event.targetCount
@@ -378,7 +421,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   </div>
 
                   {/* Event Name */}
-                  {isInstitutionAdmin && editingEventId === event.id ? (
+                  {canEditEvent && editingEventId === event.id ? (
                     <form
                       onSubmit={(e) => void handleSubmitRename(e, event)}
                       className="flex items-center gap-1.5"
@@ -425,7 +468,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       <h3 className="font-bold text-white text-base leading-snug line-clamp-2 flex-1">
                         {event.name}
                       </h3>
-                      {isInstitutionAdmin && (
+                      {canEditEvent && (
                         <button
                           type="button"
                           disabled={isSubmitting}
@@ -464,7 +507,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 {/* Primary & Secondary Action Hierarchy */}
                 <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
                   {/* Primary Contextual Action */}
-                  {event.status === 'DRAFT' && isInstitutionAdmin ? (
+                  {event.status === 'DRAFT' && canEditEvent ? (
                     <button
                       type="button"
                       disabled={isSubmitting}
@@ -482,11 +525,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     >
                       Aktifkan Acara
                     </button>
-                  ) : event.status === 'OPEN' && isInstitutionAdmin ? (
+                  ) : event.status === 'OPEN' && canEditEvent ? (
                     <button
                       type="button"
                       disabled={isSubmitting}
-                      onClick={() => void handleToggleEventStatus(event.id, 'CLOSED')}
+                      onClick={() => void handleToggleEventStatus(event, 'CLOSED')}
                       className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
                       Tutup Acara
@@ -513,7 +556,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
                   {/* Secondary Actions */}
                   <div className="flex items-center gap-1.5 relative">
-                    {event.status !== 'ARCHIVED' || isInstitutionAdmin ? (
+                    {event.status !== 'ARCHIVED' || canEditEvent ? (
                       <button
                         type="button"
                         onClick={() => setSelectedEventForDetail(event)}
@@ -525,7 +568,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       </button>
                     ) : null}
 
-                    {isInstitutionAdmin && (
+                    {canEditEvent && (
                       <div className="relative">
                         <button
                           type="button"
@@ -544,7 +587,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                 <button
                                   type="button"
                                   disabled={isSubmitting}
-                                  onClick={() => void handleToggleEventStatus(event.id, 'OPEN')}
+                                  onClick={() => void handleToggleEventStatus(event, 'OPEN')}
                                   className="w-full text-left px-3 py-2 text-emerald-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                                 >
                                   <RotateCcw className="w-3.5 h-3.5" />
@@ -553,7 +596,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                 <button
                                   type="button"
                                   disabled={isSubmitting}
-                                  onClick={() => void handleToggleEventStatus(event.id, 'ARCHIVED')}
+                                  onClick={() => void handleToggleEventStatus(event, 'ARCHIVED')}
                                   className="w-full text-left px-3 py-2 text-slate-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                                 >
                                   <Archive className="w-3.5 h-3.5" />
@@ -596,7 +639,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       )}
 
       {/* Modal: Create New Event */}
-      {isCreateModalOpen && isInstitutionAdmin && (
+      {isCreateModalOpen && canCreateSessions && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-white">
             <h3 className="text-lg font-bold">Tambah Acara / Program Baharu</h3>
@@ -624,21 +667,27 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   <label className="block text-slate-400 font-semibold">Sasaran Bahagian</label>
                   <span className="text-[11px] text-indigo-300">{targetStaffCount} staf aktif</span>
                 </div>
-                <p className="mt-1 text-[11px] text-slate-500">Pilih bahagian yang dijemput. Jumlah peserta dikira automatik.</p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {isInstitutionAdmin
+                    ? 'Pilih bahagian yang dijemput. Jumlah peserta dikira automatik.'
+                    : 'Sesi anda terhad kepada jabatan di bawah seliaan anda sahaja.'}
+                </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={formData.targetDepartments === null}
-                    onClick={() => setFormData({ ...formData, targetDepartments: null })}
-                    className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-                      formData.targetDepartments === null
-                        ? 'border-indigo-400 bg-indigo-600/30 text-indigo-200'
-                        : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Semua Bahagian ({new Set(activeStaff.map((staff) => staff.id)).size})
-                  </button>
-                  {availableDepartments.map((department) => {
+                  {isInstitutionAdmin && (
+                    <button
+                      type="button"
+                      aria-pressed={formData.targetDepartments === null}
+                      onClick={() => setFormData({ ...formData, targetDepartments: null })}
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                        formData.targetDepartments === null
+                          ? 'border-indigo-400 bg-indigo-600/30 text-indigo-200'
+                          : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Semua Bahagian ({new Set(activeStaff.map((staff) => staff.id)).size})
+                    </button>
+                  )}
+                  {selectableDepartments.map((department) => {
                     const selected = formData.targetDepartments?.includes(department) ?? false;
                     const departmentCount = selectAudienceStaff(activeStaff, [department]).length;
 
@@ -669,7 +718,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     );
                   })}
                 </div>
-                {availableDepartments.length === 0 && (
+                {selectableDepartments.length === 0 && (
                   <p className="mt-2 text-[11px] text-amber-300">
                     Tiada staf aktif ditemui. Tambah atau import staf untuk mengira sasaran bahagian.
                   </p>
@@ -689,7 +738,12 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting || !formData.name.trim() || targetStaffCount === 0}
+                  disabled={
+                    isSubmitting ||
+                    !formData.name.trim() ||
+                    targetStaffCount === 0 ||
+                    (!isInstitutionAdmin && (!formData.targetDepartments || formData.targetDepartments.length === 0))
+                  }
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl shadow-md cursor-pointer"
                 >
                   Cipta Sesi

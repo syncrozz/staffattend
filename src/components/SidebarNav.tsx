@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { LayoutDashboard, QrCode, Calendar, Users, FileText, BookOpen, Settings, ShieldCheck } from 'lucide-react';
 import { ActiveTab } from '../types';
 
@@ -23,6 +23,32 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   isPlatformOwner,
   hasActiveInstitution
 }) => {
+  const navRef = useRef<HTMLElement | null>(null);
+  const [hoveredTab, setHoveredTab] = useState<ActiveTab | null>(null);
+  const [clickedTab, setClickedTab] = useState<ActiveTab | null>(null);
+
+  useEffect(() => {
+    if (!clickedTab) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (navRef.current && !navRef.current.contains(event.target as Node)) {
+        setClickedTab(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setClickedTab(null);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [clickedTab]);
+
   const navItems: {
     id: ActiveTab;
     label: string;
@@ -83,61 +109,105 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     }
   ];
 
-  return (
-    <nav id="main-sidebar-nav" className="bg-slate-900/95 border-b md:border-b-0 md:border-r border-slate-800 w-full md:w-64 flex-shrink-0 p-2 sm:p-3 md:min-h-[calc(100vh-65px)]">
-      <div className="flex md:flex-col gap-1 overflow-x-auto md:overflow-x-visible no-scrollbar pb-1 md:pb-0 touch-pan-x">
-        <div className="hidden md:block px-3 py-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-          Navigasi Utama
-        </div>
+  const visibleItems = navItems.filter((item) => item.visible);
 
-        {navItems
-          .filter((item) => item.visible)
-          .map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
+  return (
+    <nav
+      ref={navRef}
+      id="main-sidebar-nav"
+      aria-label="Navigasi Utama"
+      className="bg-slate-900/95 border-b md:border-b-0 md:border-r border-slate-800 w-full md:w-[76px] flex-shrink-0 p-2 sm:p-2.5 md:min-h-[calc(100vh-65px)] relative z-30"
+    >
+      <div className="flex md:flex-col flex-wrap items-center justify-center md:justify-start gap-1.5">
+        {visibleItems.map((item, index) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          const isCaptionOpen = hoveredTab === item.id || clickedTab === item.id;
+          const mobileAlignClass =
+            index === 0
+              ? 'left-0'
+              : index === visibleItems.length - 1
+              ? 'right-0'
+              : 'left-1/2 -translate-x-1/2';
+
+          return (
+            <div
+              key={item.id}
+              className="relative flex items-center justify-center"
+              onMouseEnter={() => setHoveredTab(item.id)}
+              onMouseLeave={() => setHoveredTab((current) => (current === item.id ? null : current))}
+            >
               <button
-                key={item.id}
+                type="button"
                 id={`nav-tab-${item.id}`}
-                onClick={() => onTabChange(item.id)}
-                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                aria-expanded={isCaptionOpen}
+                onClick={() => {
+                  onTabChange(item.id);
+                  setClickedTab((current) => (current === item.id ? null : item.id));
+                }}
+                onFocus={() => setHoveredTab(item.id)}
+                onBlur={() => setHoveredTab((current) => (current === item.id ? null : current))}
+                className={`relative flex items-center justify-center w-11 h-11 md:w-12 md:h-12 rounded-xl transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20 font-semibold'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
                 }`}
               >
-                <div className="flex items-center space-x-2.5">
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                  <span>{item.label}</span>
-                </div>
+                <Icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-slate-300'}`} />
 
-                {item.badge && (
+                {item.badge === 'AKTIF' && (
                   <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                    aria-hidden="true"
+                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-slate-900"
+                  />
+                )}
+                {item.badge === 'OWNER' && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-slate-900"
+                  />
+                )}
+                {typeof item.badge === 'number' && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center border ${
                       isActive
-                        ? 'bg-white/20 text-white'
-                        : item.badge === 'AKTIF'
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        : item.badge === 'OWNER'
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                        : 'bg-slate-800 text-slate-300'
+                        ? 'bg-white text-indigo-700 border-indigo-600'
+                        : 'bg-slate-800 text-slate-200 border-slate-700'
                     }`}
                   >
-                    {item.badge}
+                    {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
               </button>
-            );
-          })}
-      </div>
 
-      <div className="hidden md:block mt-8 p-3.5 rounded-xl bg-slate-800/60 border border-slate-800/80 text-xs">
-        <div className="text-indigo-400 font-bold mb-1 flex items-center gap-1.5">
-          <span>Prinsip Konsep</span>
-        </div>
-        <p className="text-slate-400 text-[11px] leading-relaxed">
-          &quot;QR menjadi identiti staf, Event menjadi konteks kehadiran, dan Attendance menjadi rekod transaksi.&quot;
-        </p>
+              {isCaptionOpen && (
+                <div
+                  role="tooltip"
+                  id={`nav-caption-${item.id}`}
+                  className={`pointer-events-none absolute top-full mt-2 ${mobileAlignClass} md:top-1/2 md:-translate-y-1/2 md:left-full md:right-auto md:translate-x-0 md:mt-0 md:ml-3 z-50 bg-slate-900 border border-slate-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-2xl whitespace-nowrap flex items-center gap-2`}
+                >
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && (
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${
+                        item.badge === 'AKTIF'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          : item.badge === 'OWNER'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : 'bg-slate-800 text-slate-300 border border-slate-700'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </nav>
   );
