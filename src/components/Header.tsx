@@ -200,7 +200,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               id="header-signout-btn"
               onClick={onSignOut}
-              className="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center space-x-1 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white border border-rose-500/60 transition-colors flex items-center space-x-1 cursor-pointer"
               title="Log keluar daripada sesi semasa"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -215,13 +215,16 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center bg-slate-800 border border-slate-700 rounded-xl px-2 py-1 text-[11px] sm:text-xs flex-shrink-0">
               <Building2 className="w-3.5 h-3.5 text-indigo-400 mr-1.5 flex-shrink-0" />
               <select
+                id="header-institution-select"
+                aria-label="Pilih Institusi"
                 value={activeInstitutionId || ''}
                 onChange={(e) => onSelectInstitution(e.target.value)}
-                className="bg-slate-800 text-white font-semibold focus:outline-none cursor-pointer max-w-[160px] truncate"
+                title={institutions.find((inst) => inst.id === activeInstitutionId)?.name || 'Pilih Institusi'}
+                className="bg-slate-800 text-white font-semibold focus:outline-none cursor-pointer max-w-[140px] truncate"
               >
                 {institutions.map((inst) => (
-                  <option key={inst.id} value={inst.id}>
-                    {inst.code} — {inst.name}
+                  <option key={inst.id} value={inst.id} title={inst.name}>
+                    {inst.code || inst.id.toUpperCase()}
                   </option>
                 ))}
               </select>
