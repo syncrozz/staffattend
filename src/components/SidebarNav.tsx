@@ -18,6 +18,7 @@ interface SidebarNavProps {
   todayCount: number;
   canScan: boolean;
   canManageInstitution: boolean;
+  canViewOperationalConsole?: boolean;
   isPlatformOwner: boolean;
   hasActiveInstitution: boolean;
 }
@@ -29,6 +30,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   todayCount,
   canScan,
   canManageInstitution,
+  canViewOperationalConsole = true,
   isPlatformOwner,
   hasActiveInstitution
 }) => {
@@ -68,7 +70,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       id: 'dashboard',
       label: 'Pusat Operasi',
       icon: LayoutDashboard,
-      visible: hasActiveInstitution
+      visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'scanner',
@@ -81,20 +83,20 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       id: 'events',
       label: 'Pengurusan Event',
       icon: Calendar,
-      visible: hasActiveInstitution
+      visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'staff',
       label: 'Direktori Staf & QR',
       icon: Users,
-      visible: hasActiveInstitution
+      visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'reports',
       label: 'Laporan Kehadiran',
       icon: FileText,
       badge: todayCount > 0 ? todayCount : undefined,
-      visible: hasActiveInstitution
+      visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'institution',

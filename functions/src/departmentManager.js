@@ -37,3 +37,60 @@ export function canDepartmentManagerManageEvent({
     eventData.targetDepartments
   );
 }
+
+export function isDepartmentInManagedScope(managedDepartments, department) {
+  if (typeof department !== 'string') return false;
+  const trimmed = department.trim();
+  if (!trimmed) return false;
+  const allowedDepartments = normalizeManagedDepartments(managedDepartments);
+  return allowedDepartments.includes(trimmed);
+}
+
+export function isEventTargetedToDepartmentManager(managedDepartments, eventData) {
+  if (!eventData || !Array.isArray(eventData.targetDepartments) || eventData.targetDepartments.length === 0) {
+    return false;
+  }
+  const allowedSet = new Set(normalizeManagedDepartments(managedDepartments));
+  if (allowedSet.size === 0) return false;
+  return eventData.targetDepartments.some(
+    (department) => typeof department === 'string' && allowedSet.has(department.trim())
+  );
+}
+
+export function isStaffDepartmentEligibleForEvent(staffDepartment, eventData) {
+  if (typeof staffDepartment !== 'string' || !staffDepartment.trim()) return false;
+  if (!eventData) return false;
+  if (eventData.targetDepartments === undefined || eventData.targetDepartments === null) {
+    return true;
+  }
+  if (!Array.isArray(eventData.targetDepartments) || eventData.targetDepartments.length === 0) {
+    return false;
+  }
+  const normalizedStaffDept = staffDepartment.trim();
+  return eventData.targetDepartments.some(
+    (department) => typeof department === 'string' && department.trim() === normalizedStaffDept
+  );
+}
+
+export function canActorScanStaffForEvent({
+  role,
+  managedDepartments,
+  staffDepartment,
+  eventData
+}) {
+  if (!eventData || eventData.status !== 'OPEN') return false;
+  if (!isStaffDepartmentEligibleForEvent(staffDepartment, eventData)) return false;
+
+  if (role === 'INSTITUTION_ADMIN' || role === 'OPERATOR') {
+    return true;
+  }
+
+  if (role === 'DEPARTMENT_MANAGER') {
+    return (
+      isDepartmentInManagedScope(managedDepartments, staffDepartment) &&
+      isEventTargetedToDepartmentManager(managedDepartments, eventData)
+    );
+  }
+
+  return false;
+}

@@ -6,6 +6,7 @@ import { attendanceEngine } from '../services/attendanceEngine';
 import { InstitutionInvitation, InstitutionMember, InstitutionRole, Staff } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
 import { normalizeManagedDepartments } from '../utils/departmentManager';
+import { AccessRequestsPanel } from './AccessRequestsPanel';
 
 interface InstitutionSettingsViewProps {
   staffList?: Staff[];
@@ -48,6 +49,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [memberError, setMemberError] = useState<string | null>(null);
   const [memberBusy, setMemberBusy] = useState(false);
+  const [revokingMemberUid, setRevokingMemberUid] = useState<string | null>(null);
 
   useEffect(() => {
     if (activeSettings) {
@@ -224,6 +226,23 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
     }
   };
 
+  const handleRevokeMember = async (member: InstitutionMember) => {
+    if (revokingMemberUid) return;
+    setMemberError(null);
+    setNotice(null);
+    setRevokingMemberUid(member.uid);
+    try {
+      await revokeInstitutionMember(activeInstitutionId, member.uid);
+      setNotice(`Akses keahlian untuk ${member.email} telah ditarik balik.`);
+    } catch (error) {
+      setMemberError(
+        error instanceof Error ? error.message : 'Gagal menarik balik akses ahli institusi.'
+      );
+    } finally {
+      setRevokingMemberUid(null);
+    }
+  };
+
   const activeMembers = members.filter((m) => m.status === 'ACTIVE');
   const inactiveMembers = members.filter((m) => m.status !== 'ACTIVE');
 
@@ -375,7 +394,17 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
         </div>
       </form>
 
-      {/* Members Management (Operator / Viewer access follows the appointed person) */}
+      {/* Access Requests Review & Approval (Phase 2) */}
+      <AccessRequestsPanel
+        institutionId={activeInstitutionId}
+        institutionName={activeInstitution.name}
+        institutionCode={activeInstitution.code}
+        currentUserUid={user?.uid || ''}
+        staffList={staffList}
+        onMembershipApproved={(message) => setNotice(message)}
+      />
+
+      {/* Members Management (Operator / Department Manager access follows the appointed person) */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 text-xs shadow-lg">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-white flex items-center space-x-2">
@@ -416,7 +445,6 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
               >
                 <option value="OPERATOR">OPERATOR</option>
                 <option value="DEPARTMENT_MANAGER">DEPARTMENT_MANAGER (Pengurus Jabatan)</option>
-                <option value="VIEWER">VIEWER</option>
               </select>
             </div>
             <div>
@@ -566,8 +594,10 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                     </div>
                     {m.uid !== user?.uid && (m.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
                       <button
-                        onClick={() => revokeInstitutionMember(activeInstitutionId, m.uid)}
-                        className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
+                        type="button"
+                        disabled={revokingMemberUid === m.uid}
+                        onClick={() => void handleRevokeMember(m)}
+                        className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-400 rounded-lg cursor-pointer"
                         title="Tarik balik akses"
                       >
                         <Ban className="w-3.5 h-3.5" />

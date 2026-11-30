@@ -38,6 +38,7 @@ interface ScannerViewProps {
   staffList: Staff[];
   isInstitutionAdmin: boolean;
   isDepartmentManager?: boolean;
+  managedDepartments?: string[];
   institutionId?: string | null;
   isInstitutionActive?: boolean;
   canScan: boolean;
@@ -69,6 +70,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   staffList,
   isInstitutionAdmin,
   isDepartmentManager = false,
+  managedDepartments = [],
   institutionId = null,
   isInstitutionActive = true,
   canScan,
@@ -117,7 +119,9 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     institutionId,
     events,
     selectedEventId,
-    activeEvent
+    activeEvent,
+    isDepartmentManager,
+    managedDepartments
   });
 
   useEffect(() => {
@@ -406,7 +410,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           <Lock className="w-4 h-4 text-rose-400 shrink-0" />
           <span>
             {authorizationError ||
-              'Peranan anda (`VIEWER`) tidak mempunyai kebenaran merekod imbasan kehadiran.'}
+              'Akaun anda tidak mempunyai kebenaran operasi untuk merekod imbasan kehadiran.'}
           </span>
         </div>
       </div>
@@ -561,16 +565,24 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 <span>Lihat Pengurusan Sesi</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-            ) : (
+            ) : onGoToDashboard ? (
               <button
                 id="scanner-empty-action-btn"
                 type="button"
-                onClick={onGoToDashboard || onGoToEvents}
+                onClick={onGoToDashboard}
                 className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-5 py-2.5 rounded-xl shadow-md transition-colors cursor-pointer"
               >
                 <span>Lihat Status Operasi</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+            ) : (
+              <div
+                id="scanner-operator-wait-notice"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-slate-300"
+              >
+                <Info className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span>Peranti pengimbas sedia. Sesi terbuka akan muncul secara automatik apabila diaktifkan pentadbir.</span>
+              </div>
             )}
           </div>
         </div>

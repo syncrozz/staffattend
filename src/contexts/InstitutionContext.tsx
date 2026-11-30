@@ -43,6 +43,10 @@ interface InstitutionContextValue {
   effectiveRole: InstitutionRole | null;
   isInstitutionAdmin: boolean;
   isDepartmentManager: boolean;
+  isOperatorOnly: boolean;
+  isLegacyViewer: boolean;
+  isInstitutionSuspended: boolean;
+  canViewOperationalData: boolean;
   managedDepartments: string[];
   isOperator: boolean;
   isViewer: boolean;
@@ -159,7 +163,9 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     if (memberships.length > 0) {
-      const nextId = memberships[0].institutionId;
+      const preferredMembership =
+        memberships.find((m) => m.role !== 'VIEWER') || memberships[0];
+      const nextId = preferredMembership.institutionId;
       setActiveInstitutionId(nextId);
       try {
         localStorage.setItem(ACTIVE_INSTITUTION_STORAGE_KEY, nextId);
@@ -172,10 +178,20 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       } catch {}
     } else {
       setActiveInstitutionId(null);
+      try {
+        localStorage.removeItem(ACTIVE_INSTITUTION_STORAGE_KEY);
+      } catch {}
     }
 
     setInstitutionReady(true);
   }, [authReady, membershipsLoaded, user, memberships, allInstitutions, activeInstitutionId, isPlatformOwner]);
+
+  const selectedMembershipSummary = memberships.find(
+    (m) => m.institutionId === activeInstitutionId && m.status === 'ACTIVE'
+  );
+  const knownLegacyViewerSummary = Boolean(
+    !isPlatformOwner && selectedMembershipSummary?.role === 'VIEWER'
+  );
 
   // Subscribe to active institution, settings, and authoritative member record
   useEffect(() => {
@@ -188,58 +204,65 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
     setActiveMemberLoaded(false);
 
-    const instPath = `institutions/${activeInstitutionId}`;
-    const unsubInst = onSnapshot(
-      doc(db, 'institutions', activeInstitutionId),
-      (snap) => {
-        if (snap.exists()) {
-          const d = snap.data();
-          setActiveInstitution({
-            id: d.id,
-            slug: typeof d.slug === 'string' && d.slug ? d.slug : d.id,
-            name: d.name,
-            code: d.code,
-            domain: d.domain,
-            status: d.status,
-            createdByUid: d.createdByUid,
-            createdAt: normalizeTimestamp(d.createdAt),
-            updatedAt: normalizeTimestamp(d.updatedAt)
-          });
-        } else {
+    let unsubInst: () => void = () => {};
+    let unsubSettings: () => void = () => {};
+
+    if (knownLegacyViewerSummary) {
+      setActiveInstitution(null);
+      setActiveSettings(null);
+    } else {
+      unsubInst = onSnapshot(
+        doc(db, 'institutions', activeInstitutionId),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            setActiveInstitution({
+              id: d.id,
+              slug: typeof d.slug === 'string' && d.slug ? d.slug : d.id,
+              name: d.name,
+              code: d.code,
+              domain: d.domain,
+              status: d.status,
+              createdByUid: d.createdByUid,
+              createdAt: normalizeTimestamp(d.createdAt),
+              updatedAt: normalizeTimestamp(d.updatedAt)
+            });
+          } else {
+            setActiveInstitution(null);
+          }
+        },
+        (error) => {
+          console.warn('Institution listener notice:', error);
           setActiveInstitution(null);
         }
-      },
-      (error) => {
-        console.warn('Institution listener notice:', error);
-        setActiveInstitution(null);
-      }
-    );
+      );
 
-    const unsubSettings = onSnapshot(
-      doc(db, 'institutions', activeInstitutionId, 'settings', 'general'),
-      (snap) => {
-        if (snap.exists()) {
-          const d = snap.data();
-          setActiveSettings({
-            institutionId: d.institutionId,
-            defaultEmailDomain: d.defaultEmailDomain,
-            avatarBaseUrl: d.avatarBaseUrl,
-            qrPrefix: d.qrPrefix || 'STAFF',
-            allowManualOverride: Boolean(d.allowManualOverride),
-            requireAuthorizedDevice: Boolean(d.requireAuthorizedDevice),
-            timezone: d.timezone || 'Asia/Kuala_Lumpur',
-            updatedByUid: d.updatedByUid,
-            updatedAt: normalizeTimestamp(d.updatedAt)
-          });
-        } else {
+      unsubSettings = onSnapshot(
+        doc(db, 'institutions', activeInstitutionId, 'settings', 'general'),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data();
+            setActiveSettings({
+              institutionId: d.institutionId,
+              defaultEmailDomain: d.defaultEmailDomain,
+              avatarBaseUrl: d.avatarBaseUrl,
+              qrPrefix: d.qrPrefix || 'STAFF',
+              allowManualOverride: Boolean(d.allowManualOverride),
+              requireAuthorizedDevice: Boolean(d.requireAuthorizedDevice),
+              timezone: d.timezone || 'Asia/Kuala_Lumpur',
+              updatedByUid: d.updatedByUid,
+              updatedAt: normalizeTimestamp(d.updatedAt)
+            });
+          } else {
+            setActiveSettings(null);
+          }
+        },
+        (error) => {
+          console.warn('Settings listener notice:', error);
           setActiveSettings(null);
         }
-      },
-      (error) => {
-        console.warn('Settings listener notice:', error);
-        setActiveSettings(null);
-      }
-    );
+      );
+    }
 
     const unsubMember = onSnapshot(
       doc(db, 'institutions', activeInstitutionId, 'members', user.uid),
@@ -279,7 +302,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       unsubSettings();
       unsubMember();
     };
-  }, [user, activeInstitutionId]);
+  }, [user, activeInstitutionId, knownLegacyViewerSummary]);
 
   // If user's membership summary indicates active INSTITUTION_ADMIN via Google but canonical member doc is missing or stale,
   // request server-authoritative reconciliation (server verifies ACCEPTED appointment before repairing docs).
@@ -535,26 +558,20 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const revokeInstitutionMember = useCallback(
     async (institutionId: string, uid: string) => {
       if (!user) throw new Error('Sila log masuk dahulu.');
-      const memberRef = doc(db, 'institutions', institutionId, 'members', uid);
-      const userMembershipRef = doc(db, 'users', uid, 'memberships', institutionId);
-      const userMembershipSnap = await getDoc(userMembershipRef);
-
-      const batch = writeBatch(db);
-      batch.update(memberRef, {
-        status: 'REVOKED',
-        assignedByUid: user.uid,
-        updatedAt: serverTimestamp()
-      });
-      if (userMembershipSnap.exists()) {
-        batch.update(userMembershipRef, {
-          status: 'REVOKED',
-          updatedAt: serverTimestamp()
-        });
-      }
       try {
-        await batch.commit();
+        const revoke = httpsCallable<
+          { institutionId: string; uid: string },
+          {
+            status: 'REVOKED';
+            uid: string;
+            institutionId: string;
+            role: InstitutionRole | null;
+            alreadyRevoked?: boolean;
+          }
+        >(functions, 'revokeInstitutionMember');
+        await revoke({ institutionId, uid });
       } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, `institutions/${institutionId}/members/${uid}`);
+        throw error instanceof Error ? error : new Error('Gagal menarik balik akses ahli institusi.');
       }
     },
     [user]
@@ -597,22 +614,40 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [user, activeInstitutionId, activeInstitution, activeSettings]
   );
 
-  const effectiveRole: InstitutionRole | null = activeMember?.status === 'ACTIVE' ? activeMember.role : null;
-  const isInstitutionActive = !activeInstitution || activeInstitution.status === 'ACTIVE';
+  const activeMembershipSummary = memberships.find(
+    (m) => m.institutionId === activeInstitutionId && m.status === 'ACTIVE'
+  );
+  const isLegacyViewer =
+    !isPlatformOwner &&
+    (activeMember?.role === 'VIEWER' ||
+      (!activeMember && activeMembershipSummary?.role === 'VIEWER'));
+  const isInstitutionActive = activeInstitution?.status === 'ACTIVE';
+  const isInstitutionSuspended = Boolean(activeInstitution && activeInstitution.status === 'SUSPENDED');
+  const effectiveRole: InstitutionRole | null = isLegacyViewer
+    ? 'VIEWER'
+    : isInstitutionActive && activeMember?.status === 'ACTIVE' && activeMember.role !== 'VIEWER'
+    ? activeMember.role
+    : null;
   const isInstitutionAdmin = effectiveRole === 'INSTITUTION_ADMIN' && isInstitutionActive;
   const isDepartmentManager = effectiveRole === 'DEPARTMENT_MANAGER' && isInstitutionActive;
+  const isOperatorOnly = effectiveRole === 'OPERATOR' && isInstitutionActive;
   const managedDepartments = isDepartmentManager
     ? normalizeManagedDepartments(activeMember?.managedDepartments)
     : [];
   const isOperator =
-    effectiveRole === 'INSTITUTION_ADMIN' ||
-    effectiveRole === 'DEPARTMENT_MANAGER' ||
-    effectiveRole === 'OPERATOR';
+    isInstitutionActive &&
+    (effectiveRole === 'INSTITUTION_ADMIN' ||
+      effectiveRole === 'DEPARTMENT_MANAGER' ||
+      effectiveRole === 'OPERATOR');
+  const canViewOperationalData =
+    isInstitutionActive &&
+    (effectiveRole === 'INSTITUTION_ADMIN' || effectiveRole === 'DEPARTMENT_MANAGER');
+  // Legacy VIEWER is explicitly excluded from operational reads.
   const isViewer =
-    effectiveRole === 'INSTITUTION_ADMIN' ||
-    effectiveRole === 'DEPARTMENT_MANAGER' ||
-    effectiveRole === 'OPERATOR' ||
-    effectiveRole === 'VIEWER';
+    isInstitutionActive &&
+    (effectiveRole === 'INSTITUTION_ADMIN' ||
+      effectiveRole === 'DEPARTMENT_MANAGER' ||
+      effectiveRole === 'OPERATOR');
 
   return (
     <InstitutionContext.Provider
@@ -624,6 +659,10 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         effectiveRole,
         isInstitutionAdmin,
         isDepartmentManager,
+        isOperatorOnly,
+        isLegacyViewer,
+        isInstitutionSuspended,
+        canViewOperationalData,
         managedDepartments,
         isOperator,
         isViewer,

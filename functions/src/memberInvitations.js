@@ -17,6 +17,16 @@ export function invitationDocumentId(institutionId, email) {
     .digest('hex');
 }
 
+export const ASSIGNABLE_INVITATION_ROLES = Object.freeze([
+  'INSTITUTION_ADMIN',
+  'DEPARTMENT_MANAGER',
+  'OPERATOR'
+]);
+
+export function isDeprecatedInvitationRole(role) {
+  return role === 'VIEWER';
+}
+
 export function resolveRequiredProvider(invitation) {
   if (invitation?.requiredProvider === 'google.com' || invitation?.role === 'INSTITUTION_ADMIN') {
     return 'google.com';
@@ -27,6 +37,7 @@ export function resolveRequiredProvider(invitation) {
 export function canProviderClaimInvitation(invitation, signInProvider) {
   if (!invitation || invitation.status !== 'PENDING') return false;
   if (invitation.acceptedUid || invitation.revokedAt) return false;
+  if (isDeprecatedInvitationRole(invitation.role)) return false;
 
   const requiredProvider = resolveRequiredProvider(invitation);
   if (requiredProvider === 'google.com') {

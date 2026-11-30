@@ -126,7 +126,7 @@ test('frontend and backend resolve institution timezone automatically without br
 test('role restrictions, QR backward compatibility, and Firestore data safety remain intact', () => {
   // Manual override strictly restricted to INSTITUTION_ADMIN in UI and Firestore rules
   assert.match(scannerViewSource, /const canUseSimulator = isInstitutionAdmin && allowManualOverride;/);
-  assert.match(rulesSource, /incoming\(\)\.method == 'CAMERA_SCAN'[\s\S]*?isInstitutionAdmin\(institutionId\)/);
+  assert.match(rulesSource, /memberData\.role == 'INSTITUTION_ADMIN'[\s\S]*?memberData\.role == 'OPERATOR'[\s\S]*?method == 'CAMERA_SCAN'[\s\S]*?memberData\.role == 'DEPARTMENT_MANAGER'[\s\S]*?method == 'CAMERA_SCAN'/);
 
   // Backward compatibility: STAFF| prefix still parsed when institution qrPrefix changes
   assert.match(attendanceEngineSource, /trimmed\.toUpperCase\(\)\.startsWith\('STAFF\|'\)/);

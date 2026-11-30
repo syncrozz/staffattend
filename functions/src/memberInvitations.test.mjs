@@ -134,3 +134,24 @@ test('revoked or already-claimed appointments cannot be claimed by any UID or pr
     []
   );
 });
+
+test('Phase 3 Stage 2 blocks claiming legacy deprecated VIEWER invitations across all providers', () => {
+  const legacyViewerInvite = {
+    id: 'legacy_viewer_inv',
+    status: 'PENDING',
+    email: 'viewer.legacy@gmail.com',
+    role: 'VIEWER'
+  };
+
+  assert.equal(canProviderClaimInvitation(legacyViewerInvite, 'google.com'), false);
+  assert.equal(canProviderClaimInvitation(legacyViewerInvite, 'microsoft.com'), false);
+
+  const partitioned = partitionInvitationsForClaim(
+    [legacyViewerInvite],
+    'viewer.legacy@gmail.com',
+    'google.com'
+  );
+  assert.equal(partitioned.claimable.length, 0);
+  assert.equal(partitioned.skippedGoogleOnlyAdmin.length, 0);
+});
+

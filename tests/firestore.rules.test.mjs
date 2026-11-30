@@ -774,16 +774,17 @@ test('12. Institution Admins cannot create, elevate to, modify, or revoke INSTIT
   );
   await assertFails(deleteDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', secondAdminUid)));
 
-  // Institution Admin CAN manage non-admin OPERATOR role
-  await assertSucceeds(
+  // Direct client-side membership updates and deletes are denied (must use trusted Cloud Functions)
+  await assertFails(
     updateDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', INST_A_OPERATOR_UID), {
       role: 'VIEWER',
       assignedByUid: INST_A_ADMIN_UID,
       updatedAt: serverTimestamp()
     })
   );
+  await assertFails(deleteDoc(doc(instAdminDb, 'institutions', 'kpmbp', 'members', INST_A_OPERATOR_UID)));
 
-  // Platform Owner CAN bootstrap own INSTITUTION_ADMIN record and revoke another INSTITUTION_ADMIN
+  // Platform Owner CAN bootstrap own initial INSTITUTION_ADMIN record, but direct client updates/deletes are denied
   await assertSucceeds(
     setDoc(doc(ownerDb, 'institutions', 'kpmbp', 'members', OWNER_1_UID), {
       uid: OWNER_1_UID,
@@ -797,13 +798,14 @@ test('12. Institution Admins cannot create, elevate to, modify, or revoke INSTIT
       updatedAt: serverTimestamp()
     })
   );
-  await assertSucceeds(
+  await assertFails(
     updateDoc(doc(ownerDb, 'institutions', 'kpmbp', 'members', secondAdminUid), {
       status: 'REVOKED',
       assignedByUid: OWNER_1_UID,
       updatedAt: serverTimestamp()
     })
   );
+  await assertFails(deleteDoc(doc(ownerDb, 'institutions', 'kpmbp', 'members', secondAdminUid)));
 });
 
 test('13. DEPARTMENT_MANAGER can scan via camera and rename own department event, but cannot override manually or edit staff/settings', async () => {
@@ -1028,4 +1030,927 @@ test('14. institutionAccessRequests block direct client writes/approvals and pen
       )
     )
   );
+});
+
+test('15. Phase 2 access request review rules enforce admin tenant scoping, audit log immutability, and block direct client approval/rejection', async () => {
+  const applicantUid = 'uid_applicant_phase2';
+  const applicantEmail = 'pemohon.phase2@gmail.com';
+  const reqId = `inst_a__${applicantUid}`;
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'platformOwners', OWNER_1_UID), {
+      uid: OWNER_1_UID,
+      email: OWNER_1_EMAIL,
+      displayName: 'Owner 1',
+      role: 'PLATFORM_OWNER',
+      status: 'ACTIVE',
+      createdAt: new Date(),
+      lastLoginAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_a'), {
+      id: 'inst_a',
+      slug: 'inst-a',
+      name: 'Institusi A',
+      code: 'INSTA',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_b'), {
+      id: 'inst_b',
+      slug: 'inst-b',
+      name: 'Institusi B',
+      code: 'INSTB',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_a', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID,
+      institutionId: 'inst_a',
+      email: 'admin.a@inst.edu.my',
+      displayName: 'Admin A',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_b', 'members', INST_B_ADMIN_UID), {
+      uid: INST_B_ADMIN_UID,
+      institutionId: 'inst_b',
+      email: 'admin.b@inst.edu.my',
+      displayName: 'Admin B',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutionAccessRequests', reqId), {
+      requestId: reqId,
+      institutionId: 'inst_a',
+      institutionSlug: 'inst-a',
+      userId: applicantUid,
+      userEmail: applicantEmail,
+      userDisplayName: 'Pemohon Phase 2',
+      status: 'APPROVED',
+      requestedAt: new Date(),
+      updatedAt: new Date(),
+      reviewedByUid: INST_A_ADMIN_UID,
+      reviewedByEmail: 'admin.a@inst.edu.my',
+      reviewedAt: new Date(),
+      assignedRole: 'DEPARTMENT_MANAGER',
+      assignedDepartments: ['Akademik']
+    });
+    await setDoc(doc(adminDb, 'institutionAccessRequests', reqId, 'auditLogs', 'log_1'), {
+      requestId: reqId,
+      institutionId: 'inst_a',
+      applicantUid,
+      approverUid: INST_A_ADMIN_UID,
+      action: 'ACCESS_REQUEST_APPROVED',
+      assignedRole: 'DEPARTMENT_MANAGER',
+      assignedDepartments: ['Akademik'],
+      createdAt: new Date()
+    });
+  });
+
+  const adminADb = testEnv
+    .authenticatedContext(INST_A_ADMIN_UID, googleAuth(INST_A_ADMIN_UID, 'admin.a@inst.edu.my'))
+    .firestore();
+  const adminBDb = testEnv
+    .authenticatedContext(INST_B_ADMIN_UID, googleAuth(INST_B_ADMIN_UID, 'admin.b@inst.edu.my'))
+    .firestore();
+  const ownerDb = testEnv
+    .authenticatedContext(OWNER_1_UID, googleAuth(OWNER_1_UID, OWNER_1_EMAIL))
+    .firestore();
+  const applicantDb = testEnv
+    .authenticatedContext(applicantUid, googleAuth(applicantUid, applicantEmail))
+    .firestore();
+
+  // Inst A Admin, Platform Owner, and Applicant can read approved request document
+  await assertSucceeds(getDoc(doc(adminADb, 'institutionAccessRequests', reqId)));
+  await assertSucceeds(getDoc(doc(ownerDb, 'institutionAccessRequests', reqId)));
+  await assertSucceeds(getDoc(doc(applicantDb, 'institutionAccessRequests', reqId)));
+
+  // Inst B Admin CANNOT read Inst A's access request
+  await assertFails(getDoc(doc(adminBDb, 'institutionAccessRequests', reqId)));
+
+  // Neither Admin A nor Platform Owner nor Applicant may mutate access request directly from client SDK
+  await assertFails(
+    updateDoc(doc(adminADb, 'institutionAccessRequests', reqId), {
+      status: 'REJECTED',
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertFails(
+    updateDoc(doc(ownerDb, 'institutionAccessRequests', reqId), {
+      assignedRole: 'OPERATOR',
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Audit logs subcollection is strictly server-only (zero client reads/writes)
+  await assertFails(getDoc(doc(adminADb, 'institutionAccessRequests', reqId, 'auditLogs', 'log_1')));
+  await assertFails(
+    setDoc(doc(adminADb, 'institutionAccessRequests', reqId, 'auditLogs', 'log_spoof'), {
+      requestId: reqId,
+      institutionId: 'inst_a',
+      applicantUid,
+      approverUid: INST_A_ADMIN_UID,
+      action: 'ACCESS_REQUEST_APPROVED',
+      createdAt: serverTimestamp()
+    })
+  );
+});
+
+test('16. Phase 3 Stage 1 enforces parent institution status == ACTIVE and blocks direct client membership mutations', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'platformOwners', OWNER_1_UID), {
+      uid: OWNER_1_UID,
+      email: OWNER_1_EMAIL,
+      displayName: 'Owner 1',
+      role: 'PLATFORM_OWNER',
+      status: 'ACTIVE',
+      createdAt: new Date(),
+      lastLoginAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_susp'), {
+      id: 'inst_susp',
+      slug: 'inst_susp',
+      name: 'Suspended Institution',
+      code: 'SUSP',
+      status: 'SUSPENDED',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_susp', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID,
+      institutionId: 'inst_susp',
+      email: 'admin.a@inst.edu.my',
+      displayName: 'Admin A',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'users', INST_A_OPERATOR_UID, 'memberships', 'inst_susp'), {
+      uid: INST_A_OPERATOR_UID,
+      institutionId: 'inst_susp',
+      institutionName: 'Suspended Institution',
+      institutionCode: 'SUSP',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_susp', 'staff', 'ST900'), {
+      id: 'ST900',
+      institutionId: 'inst_susp',
+      name: 'Suspended Staff',
+      department: 'IT',
+      position: 'Pegawai',
+      email: 'st900@inst.edu.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: new Date()
+    });
+  });
+
+  const suspAdminDb = testEnv
+    .authenticatedContext(INST_A_ADMIN_UID, googleAuth(INST_A_ADMIN_UID, 'admin.a@inst.edu.my'))
+    .firestore();
+  const ownerDb = testEnv
+    .authenticatedContext(OWNER_1_UID, googleAuth(OWNER_1_UID, OWNER_1_EMAIL))
+    .firestore();
+
+  // Active member of a SUSPENDED institution cannot read or write operational data
+  await assertFails(getDoc(doc(suspAdminDb, 'institutions', 'inst_susp')));
+  await assertFails(getDoc(doc(suspAdminDb, 'institutions', 'inst_susp', 'staff', 'ST900')));
+  await assertFails(
+    setDoc(doc(suspAdminDb, 'institutions', 'inst_susp', 'staff', 'ST901'), {
+      id: 'ST901',
+      institutionId: 'inst_susp',
+      name: 'Blocked Staff',
+      department: 'IT',
+      position: 'Pegawai',
+      email: 'st901@inst.edu.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Platform Owner retains governance read/reactivation access on SUSPENDED institution
+  await assertSucceeds(getDoc(doc(ownerDb, 'institutions', 'inst_susp')));
+  await assertSucceeds(
+    updateDoc(doc(ownerDb, 'institutions', 'inst_susp'), {
+      status: 'ACTIVE',
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // Direct client updates/deletes on users/{uid}/memberships/{institutionId} are strictly denied
+  await assertFails(
+    updateDoc(doc(ownerDb, 'users', INST_A_OPERATOR_UID, 'memberships', 'inst_susp'), {
+      status: 'REVOKED',
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertFails(deleteDoc(doc(ownerDb, 'users', INST_A_OPERATOR_UID, 'memberships', 'inst_susp')));
+});
+
+test('17. Phase 3 Stage 2 enforces DEPARTMENT_MANAGER isolation, OPERATOR scanner-only scope, attendance validation, and legacy VIEWER denial', async () => {
+  const deptMgrUid = 'uid_stage2_dept_mgr';
+  const operatorUid = 'uid_stage2_operator';
+  const legacyViewerUid = 'uid_stage2_legacy_viewer';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2'), {
+      id: 'inst_s2',
+      slug: 'inst-s2',
+      name: 'Stage 2 College',
+      code: 'S2C',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'settings', 'general'), {
+      institutionId: 'inst_s2',
+      institutionName: 'Stage 2 College',
+      qrPrefix: 'S2C',
+      allowManualOverride: true,
+      timezone: 'Asia/Kuala_Lumpur',
+      updatedByUid: OWNER_1_UID,
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID,
+      institutionId: 'inst_s2',
+      email: 'admin.s2@inst.edu.my',
+      displayName: 'Admin S2',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'members', deptMgrUid), {
+      uid: deptMgrUid,
+      institutionId: 'inst_s2',
+      email: 'mgr.s2@inst.edu.my',
+      displayName: 'Pengurus Akademik',
+      role: 'DEPARTMENT_MANAGER',
+      status: 'ACTIVE',
+      managedDepartments: ['Akademik'],
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'members', operatorUid), {
+      uid: operatorUid,
+      institutionId: 'inst_s2',
+      email: 'op.s2@inst.edu.my',
+      displayName: 'Operator S2',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'members', legacyViewerUid), {
+      uid: legacyViewerUid,
+      institutionId: 'inst_s2',
+      email: 'viewer.s2@inst.edu.my',
+      displayName: 'Legacy Viewer S2',
+      role: 'VIEWER',
+      status: 'ACTIVE',
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'users', legacyViewerUid, 'memberships', 'inst_s2'), {
+      uid: legacyViewerUid,
+      institutionId: 'inst_s2',
+      institutionName: 'Stage 2 College',
+      institutionCode: 'S2C',
+      role: 'VIEWER',
+      status: 'ACTIVE',
+      updatedAt: new Date()
+    });
+
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'staff', 'ST_AKAD'), {
+      id: 'ST_AKAD',
+      institutionId: 'inst_s2',
+      name: 'Staf Akademik',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: 'akad@inst.edu.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'staff', 'ST_KEW'), {
+      id: 'ST_KEW',
+      institutionId: 'inst_s2',
+      name: 'Staf Kewangan',
+      department: 'Kewangan',
+      position: 'Pegawai',
+      email: 'kew@inst.edu.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: new Date()
+    });
+
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'events', 'EVT_AKAD_OPEN'), {
+      id: 'EVT_AKAD_OPEN',
+      institutionId: 'inst_s2',
+      name: 'Sesi Akademik',
+      status: 'OPEN',
+      targetDepartments: ['Akademik'],
+      ownerUid: deptMgrUid,
+      createdByUid: deptMgrUid,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'events', 'EVT_KEW_OPEN'), {
+      id: 'EVT_KEW_OPEN',
+      institutionId: 'inst_s2',
+      name: 'Sesi Kewangan',
+      status: 'OPEN',
+      targetDepartments: ['Kewangan'],
+      ownerUid: INST_A_ADMIN_UID,
+      createdByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'events', 'EVT_CLOSED'), {
+      id: 'EVT_CLOSED',
+      institutionId: 'inst_s2',
+      name: 'Sesi Ditutup',
+      status: 'CLOSED',
+      targetDepartments: ['Akademik'],
+      ownerUid: INST_A_ADMIN_UID,
+      createdByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'attendanceRecords', 'EVT_CLOSED__ST_AKAD'), {
+      id: 'EVT_CLOSED__ST_AKAD',
+      institutionId: 'inst_s2',
+      eventId: 'EVT_CLOSED',
+      eventName: 'Sesi Ditutup',
+      staffId: 'ST_AKAD',
+      staffName: 'Staf Akademik',
+      staffDepartment: 'Akademik',
+      timestamp: new Date(),
+      formattedTime: '08:00 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: INST_A_ADMIN_UID
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s2', 'attendanceRecords', 'EVT_KEW_OPEN__ST_KEW'), {
+      id: 'EVT_KEW_OPEN__ST_KEW',
+      institutionId: 'inst_s2',
+      eventId: 'EVT_KEW_OPEN',
+      eventName: 'Sesi Kewangan',
+      staffId: 'ST_KEW',
+      staffName: 'Staf Kewangan',
+      staffDepartment: 'Kewangan',
+      timestamp: new Date(),
+      formattedTime: '08:05 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: INST_A_ADMIN_UID
+    });
+  });
+
+  const deptMgrDb = testEnv
+    .authenticatedContext(deptMgrUid, googleAuth(deptMgrUid, 'mgr.s2@inst.edu.my'))
+    .firestore();
+  const operatorDb = testEnv
+    .authenticatedContext(operatorUid, googleAuth(operatorUid, 'op.s2@inst.edu.my'))
+    .firestore();
+  const legacyViewerDb = testEnv
+    .authenticatedContext(legacyViewerUid, googleAuth(legacyViewerUid, 'viewer.s2@inst.edu.my'))
+    .firestore();
+
+  // 1) DEPARTMENT_MANAGER: strictly isolated to managedDepartments
+  await assertSucceeds(getDoc(doc(deptMgrDb, 'institutions', 'inst_s2', 'staff', 'ST_AKAD')));
+  await assertFails(getDoc(doc(deptMgrDb, 'institutions', 'inst_s2', 'staff', 'ST_KEW')));
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(deptMgrDb, 'institutions', 'inst_s2', 'staff'),
+        where('institutionId', '==', 'inst_s2'),
+        where('department', 'in', ['Akademik'])
+      )
+    )
+  );
+  await assertFails(
+    getDocs(
+      query(collection(deptMgrDb, 'institutions', 'inst_s2', 'staff'), where('institutionId', '==', 'inst_s2'))
+    )
+  );
+  await assertSucceeds(getDoc(doc(deptMgrDb, 'institutions', 'inst_s2', 'events', 'EVT_AKAD_OPEN')));
+  await assertFails(getDoc(doc(deptMgrDb, 'institutions', 'inst_s2', 'events', 'EVT_KEW_OPEN')));
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(deptMgrDb, 'institutions', 'inst_s2', 'attendanceRecords'),
+        where('institutionId', '==', 'inst_s2'),
+        where('staffDepartment', 'in', ['Akademik'])
+      )
+    )
+  );
+  await assertFails(
+    getDoc(doc(deptMgrDb, 'institutions', 'inst_s2', 'attendanceRecords', 'EVT_KEW_OPEN__ST_KEW'))
+  );
+  // Cross-department scan & spoofed staffDepartment rejected
+  await assertFails(
+    setDoc(doc(deptMgrDb, 'institutions', 'inst_s2', 'attendanceRecords', 'EVT_AKAD_OPEN__ST_KEW'), {
+      id: 'EVT_AKAD_OPEN__ST_KEW',
+      institutionId: 'inst_s2',
+      eventId: 'EVT_AKAD_OPEN',
+      eventName: 'Sesi Akademik',
+      staffId: 'ST_KEW',
+      staffName: 'Staf Kewangan',
+      staffDepartment: 'Akademik',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:00 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: deptMgrUid
+    })
+  );
+
+  // 2) OPERATOR: single-doc staff get only (NO list), OPEN events only, own attendance list only
+  await assertSucceeds(getDoc(doc(operatorDb, 'institutions', 'inst_s2', 'staff', 'ST_AKAD')));
+  await assertFails(
+    getDocs(
+      query(collection(operatorDb, 'institutions', 'inst_s2', 'staff'), where('institutionId', '==', 'inst_s2'))
+    )
+  );
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(operatorDb, 'institutions', 'inst_s2', 'events'),
+        where('institutionId', '==', 'inst_s2'),
+        where('status', '==', 'OPEN')
+      )
+    )
+  );
+  await assertFails(getDoc(doc(operatorDb, 'institutions', 'inst_s2', 'events', 'EVT_CLOSED')));
+  await assertFails(
+    getDocs(
+      query(
+        collection(operatorDb, 'institutions', 'inst_s2', 'attendanceRecords'),
+        where('institutionId', '==', 'inst_s2')
+      )
+    )
+  );
+  await assertSucceeds(
+    getDocs(
+      query(
+        collection(operatorDb, 'institutions', 'inst_s2', 'attendanceRecords'),
+        where('institutionId', '==', 'inst_s2'),
+        where('recordedByUid', '==', operatorUid)
+      )
+    )
+  );
+  // Operator cannot scan staff whose department is outside event targetDepartments
+  await assertFails(
+    setDoc(doc(operatorDb, 'institutions', 'inst_s2', 'attendanceRecords', 'EVT_AKAD_OPEN__ST_KEW'), {
+      id: 'EVT_AKAD_OPEN__ST_KEW',
+      institutionId: 'inst_s2',
+      eventId: 'EVT_AKAD_OPEN',
+      eventName: 'Sesi Akademik',
+      staffId: 'ST_KEW',
+      staffName: 'Staf Kewangan',
+      staffDepartment: 'Kewangan',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:01 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: operatorUid
+    })
+  );
+
+  // 3) LEGACY VIEWER: retains own membership summary read, DENIED all operational reads/writes
+  await assertSucceeds(getDoc(doc(legacyViewerDb, 'users', legacyViewerUid, 'memberships', 'inst_s2')));
+  await assertFails(getDoc(doc(legacyViewerDb, 'institutions', 'inst_s2')));
+  await assertFails(getDoc(doc(legacyViewerDb, 'institutions', 'inst_s2', 'settings', 'general')));
+  await assertFails(getDoc(doc(legacyViewerDb, 'institutions', 'inst_s2', 'staff', 'ST_AKAD')));
+  await assertFails(getDoc(doc(legacyViewerDb, 'institutions', 'inst_s2', 'events', 'EVT_AKAD_OPEN')));
+  await assertFails(
+    getDoc(doc(legacyViewerDb, 'institutions', 'inst_s2', 'attendanceRecords', 'EVT_CLOSED__ST_AKAD'))
+  );
+});
+
+test('18. Phase 3 Stage 5 security negative-test matrix: Platform Owner without membership, revoked/rejected users, forged staffDepartment, cross-department queries, and Operator/Manager/Viewer attacks', async () => {
+  const deptMgrUid = 'uid_s5_dept_mgr';
+  const operatorUid = 'uid_s5_operator';
+  const otherOperatorUid = 'uid_s5_operator_2';
+  const legacyViewerUid = 'uid_s5_viewer';
+  const revokedUid = 'uid_s5_revoked';
+  const rejectedUid = 'uid_s5_rejected';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'platformOwners', OWNER_1_UID), {
+      uid: OWNER_1_UID,
+      email: OWNER_1_EMAIL,
+      displayName: 'Owner 1',
+      role: 'PLATFORM_OWNER',
+      status: 'ACTIVE',
+      createdAt: new Date(),
+      lastLoginAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5'), {
+      id: 'inst_s5',
+      slug: 'inst-s5',
+      name: 'Stage 5 Security College',
+      code: 'S5C',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'settings', 'general'), {
+      institutionId: 'inst_s5',
+      qrPrefix: 'S5C',
+      allowManualOverride: true,
+      requireAuthorizedDevice: false,
+      timezone: 'Asia/Kuala_Lumpur',
+      updatedByUid: OWNER_1_UID,
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID,
+      institutionId: 'inst_s5',
+      email: 'admin.s5@inst.edu.my',
+      displayName: 'Admin S5',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'members', deptMgrUid), {
+      uid: deptMgrUid,
+      institutionId: 'inst_s5',
+      email: 'mgr.s5@inst.edu.my',
+      displayName: 'Manager Akademik',
+      role: 'DEPARTMENT_MANAGER',
+      status: 'ACTIVE',
+      managedDepartments: ['Akademik'],
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'members', operatorUid), {
+      uid: operatorUid,
+      institutionId: 'inst_s5',
+      email: 'op.s5@inst.edu.my',
+      displayName: 'Operator S5',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'members', legacyViewerUid), {
+      uid: legacyViewerUid,
+      institutionId: 'inst_s5',
+      email: 'viewer.s5@inst.edu.my',
+      displayName: 'Legacy Viewer S5',
+      role: 'VIEWER',
+      status: 'ACTIVE',
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'members', revokedUid), {
+      uid: revokedUid,
+      institutionId: 'inst_s5',
+      email: 'revoked.s5@inst.edu.my',
+      displayName: 'Revoked Admin S5',
+      role: 'INSTITUTION_ADMIN',
+      status: 'REVOKED',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutionAccessRequests', `inst_s5__${rejectedUid}`), {
+      requestId: `inst_s5__${rejectedUid}`,
+      institutionId: 'inst_s5',
+      institutionSlug: 'inst-s5',
+      userId: rejectedUid,
+      userEmail: 'rejected.s5@gmail.com',
+      userDisplayName: 'Rejected Applicant',
+      status: 'REJECTED',
+      requestedAt: new Date(),
+      updatedAt: new Date(),
+      reviewedByUid: INST_A_ADMIN_UID,
+      reviewedByEmail: 'admin.s5@inst.edu.my',
+      reviewedAt: new Date(),
+      rejectionNote: 'Bukan staf institusi'
+    });
+
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'staff', 'ST_AKAD'), {
+      id: 'ST_AKAD',
+      institutionId: 'inst_s5',
+      name: 'Staf Akademik',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: 'akad@inst.edu.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'staff', 'ST_KEW'), {
+      id: 'ST_KEW',
+      institutionId: 'inst_s5',
+      name: 'Staf Kewangan',
+      department: 'Kewangan',
+      position: 'Pegawai',
+      email: 'kew@inst.edu.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: new Date()
+    });
+
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'events', 'EVT_AKAD_OPEN'), {
+      id: 'EVT_AKAD_OPEN',
+      institutionId: 'inst_s5',
+      name: 'Sesi Akademik',
+      status: 'OPEN',
+      targetDepartments: ['Akademik'],
+      ownerUid: deptMgrUid,
+      createdByUid: deptMgrUid,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'events', 'EVT_ALL_OPEN'), {
+      id: 'EVT_ALL_OPEN',
+      institutionId: 'inst_s5',
+      name: 'Perhimpunan Institusi',
+      status: 'OPEN',
+      targetDepartments: null,
+      ownerUid: INST_A_ADMIN_UID,
+      createdByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'events', 'EVT_DRAFT'), {
+      id: 'EVT_DRAFT',
+      institutionId: 'inst_s5',
+      name: 'Draf Sesi',
+      status: 'DRAFT',
+      targetDepartments: ['Akademik'],
+      ownerUid: INST_A_ADMIN_UID,
+      createdByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'events', 'EVT_CLOSED'), {
+      id: 'EVT_CLOSED',
+      institutionId: 'inst_s5',
+      name: 'Sesi Ditutup',
+      status: 'CLOSED',
+      targetDepartments: ['Akademik'],
+      ownerUid: INST_A_ADMIN_UID,
+      createdByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_CLOSED__ST_AKAD'), {
+      id: 'EVT_CLOSED__ST_AKAD',
+      institutionId: 'inst_s5',
+      eventId: 'EVT_CLOSED',
+      eventName: 'Sesi Ditutup',
+      staffId: 'ST_AKAD',
+      staffName: 'Staf Akademik',
+      staffDepartment: 'Akademik',
+      timestamp: new Date(),
+      formattedTime: '08:00 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: otherOperatorUid
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_s5', 'scannerDevices', 'DEV_1'), {
+      id: 'DEV_1',
+      institutionId: 'inst_s5',
+      label: 'Kaunter Utama',
+      status: 'ACTIVE',
+      registeredByUid: INST_A_ADMIN_UID,
+      createdAt: new Date()
+    });
+  });
+
+  // Note: OWNER_1_UID is a Platform Owner with NO membership record in inst_s5
+  const ownerNoMemberDb = testEnv
+    .authenticatedContext(OWNER_1_UID, googleAuth(OWNER_1_UID, OWNER_1_EMAIL))
+    .firestore();
+  const adminDb = testEnv
+    .authenticatedContext(INST_A_ADMIN_UID, googleAuth(INST_A_ADMIN_UID, 'admin.s5@inst.edu.my'))
+    .firestore();
+  const deptMgrDb = testEnv
+    .authenticatedContext(deptMgrUid, googleAuth(deptMgrUid, 'mgr.s5@inst.edu.my'))
+    .firestore();
+  const operatorDb = testEnv
+    .authenticatedContext(operatorUid, googleAuth(operatorUid, 'op.s5@inst.edu.my'))
+    .firestore();
+  const legacyViewerDb = testEnv
+    .authenticatedContext(legacyViewerUid, googleAuth(legacyViewerUid, 'viewer.s5@inst.edu.my'))
+    .firestore();
+  const revokedDb = testEnv
+    .authenticatedContext(revokedUid, googleAuth(revokedUid, 'revoked.s5@inst.edu.my'))
+    .firestore();
+  const rejectedDb = testEnv
+    .authenticatedContext(rejectedUid, googleAuth(rejectedUid, 'rejected.s5@gmail.com'))
+    .firestore();
+
+  // 1) Platform Owner WITHOUT operational membership: governance allowed, operational DENIED
+  await assertSucceeds(getDoc(doc(ownerNoMemberDb, 'institutions', 'inst_s5')));
+  await assertSucceeds(getDoc(doc(ownerNoMemberDb, 'institutions', 'inst_s5', 'settings', 'general')));
+  await assertSucceeds(
+    getDocs(query(collection(ownerNoMemberDb, 'institutions', 'inst_s5', 'members'), where('institutionId', '==', 'inst_s5')))
+  );
+  await assertFails(getDoc(doc(ownerNoMemberDb, 'institutions', 'inst_s5', 'staff', 'ST_AKAD')));
+  await assertFails(
+    getDocs(query(collection(ownerNoMemberDb, 'institutions', 'inst_s5', 'staff'), where('institutionId', '==', 'inst_s5')))
+  );
+  await assertFails(getDoc(doc(ownerNoMemberDb, 'institutions', 'inst_s5', 'events', 'EVT_AKAD_OPEN')));
+  await assertFails(
+    getDocs(query(collection(ownerNoMemberDb, 'institutions', 'inst_s5', 'events'), where('institutionId', '==', 'inst_s5')))
+  );
+  await assertFails(
+    getDoc(doc(ownerNoMemberDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_CLOSED__ST_AKAD'))
+  );
+  await assertFails(getDoc(doc(ownerNoMemberDb, 'institutions', 'inst_s5', 'scannerDevices', 'DEV_1')));
+
+  // 2) Forged staffDepartment is denied for ALL roles (Admin, Operator, Manager)
+  for (const [actorDb, actorUid, method] of [
+    [adminDb, INST_A_ADMIN_UID, 'MANUAL_OVERRIDE'],
+    [operatorDb, operatorUid, 'CAMERA_SCAN'],
+    [deptMgrDb, deptMgrUid, 'CAMERA_SCAN']
+  ]) {
+    await assertFails(
+      setDoc(doc(actorDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_AKAD_OPEN__ST_AKAD'), {
+        id: 'EVT_AKAD_OPEN__ST_AKAD',
+        institutionId: 'inst_s5',
+        eventId: 'EVT_AKAD_OPEN',
+        eventName: 'Sesi Akademik',
+        staffId: 'ST_AKAD',
+        staffName: 'Staf Akademik',
+        staffDepartment: 'Kewangan', // FORGED: actual staff department is Akademik
+        timestamp: serverTimestamp(),
+        formattedTime: '09:00 AM',
+        method,
+        recordedByUid: actorUid
+      })
+    );
+  }
+
+  // 3) OPERATOR: valid CAMERA_SCAN on OPEN event succeeds; MANUAL_OVERRIDE, CLOSED event, DRAFT read, and other-operator CLOSED record get fail
+  await assertSucceeds(
+    setDoc(doc(operatorDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_AKAD_OPEN__ST_AKAD'), {
+      id: 'EVT_AKAD_OPEN__ST_AKAD',
+      institutionId: 'inst_s5',
+      eventId: 'EVT_AKAD_OPEN',
+      eventName: 'Sesi Akademik',
+      staffId: 'ST_AKAD',
+      staffName: 'Staf Akademik',
+      staffDepartment: 'Akademik',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:05 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: operatorUid
+    })
+  );
+  await assertFails(
+    setDoc(doc(operatorDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_ALL_OPEN__ST_KEW'), {
+      id: 'EVT_ALL_OPEN__ST_KEW',
+      institutionId: 'inst_s5',
+      eventId: 'EVT_ALL_OPEN',
+      eventName: 'Perhimpunan Institusi',
+      staffId: 'ST_KEW',
+      staffName: 'Staf Kewangan',
+      staffDepartment: 'Kewangan',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:06 AM',
+      method: 'MANUAL_OVERRIDE',
+      recordedByUid: operatorUid
+    })
+  );
+  await assertFails(
+    setDoc(doc(operatorDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_CLOSED__ST_KEW'), {
+      id: 'EVT_CLOSED__ST_KEW',
+      institutionId: 'inst_s5',
+      eventId: 'EVT_CLOSED',
+      eventName: 'Sesi Ditutup',
+      staffId: 'ST_KEW',
+      staffName: 'Staf Kewangan',
+      staffDepartment: 'Kewangan',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:07 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: operatorUid
+    })
+  );
+  await assertFails(getDoc(doc(operatorDb, 'institutions', 'inst_s5', 'events', 'EVT_DRAFT')));
+  await assertFails(getDoc(doc(operatorDb, 'institutions', 'inst_s5', 'events', 'EVT_CLOSED')));
+  await assertFails(
+    getDoc(doc(operatorDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_CLOSED__ST_AKAD'))
+  );
+
+  // 4) DEPARTMENT_MANAGER: cross-department queries and institution-wide (targetDepartments: null) event access/scans denied
+  await assertFails(
+    getDocs(
+      query(
+        collection(deptMgrDb, 'institutions', 'inst_s5', 'staff'),
+        where('institutionId', '==', 'inst_s5'),
+        where('department', 'in', ['Kewangan'])
+      )
+    )
+  );
+  await assertFails(
+    getDocs(
+      query(
+        collection(deptMgrDb, 'institutions', 'inst_s5', 'attendanceRecords'),
+        where('institutionId', '==', 'inst_s5'),
+        where('staffDepartment', 'in', ['Kewangan'])
+      )
+    )
+  );
+  await assertFails(getDoc(doc(deptMgrDb, 'institutions', 'inst_s5', 'events', 'EVT_ALL_OPEN')));
+  await assertFails(
+    setDoc(doc(deptMgrDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_ALL_OPEN__ST_AKAD'), {
+      id: 'EVT_ALL_OPEN__ST_AKAD',
+      institutionId: 'inst_s5',
+      eventId: 'EVT_ALL_OPEN',
+      eventName: 'Perhimpunan Institusi',
+      staffId: 'ST_AKAD',
+      staffName: 'Staf Akademik',
+      staffDepartment: 'Akademik',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:08 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: deptMgrUid
+    })
+  );
+
+  // 5) Attendance records are immutable (no client updates even by Admin)
+  await assertFails(
+    updateDoc(doc(adminDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_CLOSED__ST_AKAD'), {
+      staffDepartment: 'Kewangan'
+    })
+  );
+
+  // 6) LEGACY VIEWER direct write attempts fail
+  await assertFails(
+    setDoc(doc(legacyViewerDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_ALL_OPEN__ST_AKAD'), {
+      id: 'EVT_ALL_OPEN__ST_AKAD',
+      institutionId: 'inst_s5',
+      eventId: 'EVT_ALL_OPEN',
+      eventName: 'Perhimpunan Institusi',
+      staffId: 'ST_AKAD',
+      staffName: 'Staf Akademik',
+      staffDepartment: 'Akademik',
+      timestamp: serverTimestamp(),
+      formattedTime: '09:09 AM',
+      method: 'CAMERA_SCAN',
+      recordedByUid: legacyViewerUid
+    })
+  );
+
+  // 7) REVOKED member (stale frontend state) and REJECTED applicant have ZERO operational access
+  for (const blockedDb of [revokedDb, rejectedDb]) {
+    await assertFails(getDoc(doc(blockedDb, 'institutions', 'inst_s5')));
+    await assertFails(getDoc(doc(blockedDb, 'institutions', 'inst_s5', 'staff', 'ST_AKAD')));
+    await assertFails(getDoc(doc(blockedDb, 'institutions', 'inst_s5', 'events', 'EVT_AKAD_OPEN')));
+    await assertFails(
+      getDoc(doc(blockedDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_CLOSED__ST_AKAD'))
+    );
+    await assertFails(
+      setDoc(doc(blockedDb, 'institutions', 'inst_s5', 'attendanceRecords', 'EVT_ALL_OPEN__ST_AKAD'), {
+        id: 'EVT_ALL_OPEN__ST_AKAD',
+        institutionId: 'inst_s5',
+        eventId: 'EVT_ALL_OPEN',
+        eventName: 'Perhimpunan Institusi',
+        staffId: 'ST_AKAD',
+        staffName: 'Staf Akademik',
+        staffDepartment: 'Akademik',
+        timestamp: serverTimestamp(),
+        formattedTime: '09:10 AM',
+        method: 'CAMERA_SCAN',
+        recordedByUid: blockedDb === revokedDb ? revokedUid : rejectedUid
+      })
+    );
+  }
 });

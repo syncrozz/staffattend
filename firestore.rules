@@ -63,25 +63,43 @@ service cloud.firestore {
 
     // Authoritative Platform Owner check: requires verified Google email AND bound Firestore UID doc
     function isPlatformOwner() {
+      let ownerPath = /databases/$(database)/documents/platformOwners/$(request.auth.uid);
       return isApprovedBootstrapOwnerEmail()
-        && exists(/databases/$(database)/documents/platformOwners/$(request.auth.uid))
-        && get(/databases/$(database)/documents/platformOwners/$(request.auth.uid)).data.status == 'ACTIVE'
-        && get(/databases/$(database)/documents/platformOwners/$(request.auth.uid)).data.role == 'PLATFORM_OWNER'
-        && get(/databases/$(database)/documents/platformOwners/$(request.auth.uid)).data.uid == request.auth.uid
-        && get(/databases/$(database)/documents/platformOwners/$(request.auth.uid)).data.email == request.auth.token.email.lower();
+        && exists(ownerPath)
+        && isPlatformOwnerDataValid(get(ownerPath).data);
+    }
+
+    function isPlatformOwnerDataValid(ownerData) {
+      return ownerData.status == 'ACTIVE'
+        && ownerData.role == 'PLATFORM_OWNER'
+        && ownerData.uid == request.auth.uid
+        && ownerData.email == request.auth.token.email.lower();
+    }
+
+    function isInstitutionActive(institutionId) {
+      let instPath = /databases/$(database)/documents/institutions/$(institutionId);
+      return isValidId(institutionId)
+        && exists(instPath)
+        && get(instPath).data.status == 'ACTIVE';
     }
 
     function isActiveMember(institutionId) {
+      let memberPath = /databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid);
       return isVerifiedApprovedUser()
-        && isValidId(institutionId)
-        && exists(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid))
-        && get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
-        && get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.uid == request.auth.uid;
+        && isInstitutionActive(institutionId)
+        && exists(memberPath)
+        && isActiveMemberDoc(get(memberPath).data);
+    }
+
+    function isActiveMemberDoc(memberData) {
+      return memberData.status == 'ACTIVE'
+        && memberData.uid == request.auth.uid;
     }
 
     function hasInstitutionRole(institutionId, allowedRoles) {
+      let memberPath = /databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid);
       return isActiveMember(institutionId)
-        && get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.role in allowedRoles;
+        && get(memberPath).data.role in allowedRoles;
     }
 
     function isInstitutionAdmin(institutionId) {
@@ -92,17 +110,74 @@ service cloud.firestore {
       return hasInstitutionRole(institutionId, ['INSTITUTION_ADMIN', 'DEPARTMENT_MANAGER', 'OPERATOR']);
     }
 
-    function isInstitutionViewer(institutionId) {
-      return hasInstitutionRole(institutionId, ['INSTITUTION_ADMIN', 'DEPARTMENT_MANAGER', 'OPERATOR', 'VIEWER']);
+    function isOperationalMember(institutionId) {
+      return isInstitutionOperator(institutionId);
+    }
+
+    function isOperatorOnly(institutionId) {
+      return hasInstitutionRole(institutionId, ['OPERATOR']);
+    }
+
+    function hasManagedDepartmentsList(memberData) {
+      return 'managedDepartments' in memberData
+        && memberData.managedDepartments is list
+        && memberData.managedDepartments.size() > 0;
+    }
+
+    function isDepartmentManager(institutionId) {
+      let memberPath = /databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid);
+      return hasInstitutionRole(institutionId, ['DEPARTMENT_MANAGER'])
+        && hasManagedDepartmentsList(get(memberPath).data);
+    }
+
+    function memberManagedDepartments(institutionId) {
+      return get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.managedDepartments;
+    }
+
+    function canActorRecordAttendance(memberData, staffDepartment, eventData, method) {
+      return (
+        memberData.role == 'INSTITUTION_ADMIN'
+        || (
+          memberData.role == 'OPERATOR'
+          && (method == 'CAMERA_SCAN' || method == 'KIOSK_SCAN')
+        )
+        || (
+          memberData.role == 'DEPARTMENT_MANAGER'
+          && hasManagedDepartmentsList(memberData)
+          && staffDepartment is string
+          && staffDepartment in memberData.managedDepartments
+          && 'targetDepartments' in eventData
+          && eventData.targetDepartments is list
+          && eventData.targetDepartments.size() > 0
+          && eventData.targetDepartments.hasAny(memberData.managedDepartments)
+          && (method == 'CAMERA_SCAN' || method == 'KIOSK_SCAN')
+        )
+      );
+    }
+
+    function isDepartmentInManagedScope(institutionId, department) {
+      return department is string
+        && department in memberManagedDepartments(institutionId);
+    }
+
+    function isEventTargetedToDepartmentManager(institutionId, eventData) {
+      return 'targetDepartments' in eventData
+        && eventData.targetDepartments is list
+        && eventData.targetDepartments.size() > 0
+        && eventData.targetDepartments.hasAny(memberManagedDepartments(institutionId));
+    }
+
+    function isStaffDepartmentEligibleForEvent(staffDepartment, eventData) {
+      return !('targetDepartments' in eventData)
+        || eventData.targetDepartments == null
+        || (eventData.targetDepartments is list && staffDepartment in eventData.targetDepartments);
     }
 
     function isDepartmentManagerEventOwner(institutionId) {
-      return hasInstitutionRole(institutionId, ['DEPARTMENT_MANAGER'])
-        && 'managedDepartments' in get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data
-        && get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.managedDepartments is list
+      return isDepartmentManager(institutionId)
         && existing().targetDepartments is list
         && existing().targetDepartments.size() > 0
-        && existing().targetDepartments.hasOnly(get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data.managedDepartments)
+        && existing().targetDepartments.hasOnly(memberManagedDepartments(institutionId))
         && (existing().createdByUid == request.auth.uid || ('ownerUid' in existing() && existing().ownerUid == request.auth.uid));
     }
 
@@ -262,7 +337,7 @@ service cloud.firestore {
 
     function isValidInstitutionAccessRequest(data, requestId) {
       return data.keys().hasAll(['requestId', 'institutionId', 'institutionSlug', 'userId', 'userEmail', 'userDisplayName', 'status', 'requestedAt', 'updatedAt'])
-        && data.keys().hasOnly(['requestId', 'institutionId', 'institutionSlug', 'userId', 'userEmail', 'userDisplayName', 'userPhotoURL', 'status', 'requestedAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'institutionId', 'institutionSlug', 'userId', 'userEmail', 'userDisplayName', 'userPhotoURL', 'status', 'requestedAt', 'updatedAt', 'reviewedByUid', 'reviewedByEmail', 'reviewedAt', 'assignedRole', 'assignedDepartments', 'rejectionNote'])
         && isValidAccessRequestId(data.requestId) && data.requestId == requestId
         && isValidId(data.institutionId)
         && isValidSlug(data.institutionSlug)
@@ -273,7 +348,13 @@ service cloud.firestore {
         && (!('userPhotoURL' in data) || (data.userPhotoURL is string && data.userPhotoURL.size() <= 500))
         && data.status in ['PENDING', 'APPROVED', 'REJECTED', 'REVOKED']
         && data.requestedAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
+        && (!('reviewedByEmail' in data) || (data.reviewedByEmail is string && data.reviewedByEmail.size() >= 5 && data.reviewedByEmail.size() <= 254))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && (!('assignedRole' in data) || data.assignedRole in ['DEPARTMENT_MANAGER', 'OPERATOR', 'VIEWER'])
+        && (!('assignedDepartments' in data) || (data.assignedDepartments is list && data.assignedDepartments.size() >= 1 && data.assignedDepartments.size() <= 100 && data.assignedDepartments[0] is string && data.assignedDepartments[0].size() >= 1 && data.assignedDepartments[0].size() <= 120))
+        && (!('rejectionNote' in data) || (data.rejectionNote is string && data.rejectionNote.size() >= 1 && data.rejectionNote.size() <= 500));
     }
 
     // =========================================================================
@@ -326,6 +407,10 @@ service cloud.firestore {
         );
       allow list: if isVerifiedApprovedUser() && existing().userId == request.auth.uid;
       allow create, update, delete: if false;
+
+      match /auditLogs/{logId} {
+        allow read, write: if false;
+      }
     }
 
     // =========================================================================
@@ -357,38 +442,19 @@ service cloud.firestore {
         allow get: if isValidId(uid) && isValidId(institutionId) && isVerifiedApprovedUser() && (request.auth.uid == uid || isPlatformOwner() || isInstitutionAdmin(institutionId));
         allow list: if isValidId(uid) && isVerifiedApprovedUser() && request.auth.uid == uid && existing().uid == request.auth.uid;
 
+        // Initial creator bootstrap only (Platform Owner creating own record in createInstitution batch).
+        // All other membership creations, role changes, and revocations are exclusively backend-controlled.
         allow create: if isValidId(uid)
           && isValidId(institutionId)
-          && (
-            isPlatformOwner() ||
-            (isInstitutionAdmin(institutionId) && incoming().role != 'INSTITUTION_ADMIN')
-          )
+          && isPlatformOwner()
           && uid == request.auth.uid
           && isValidUserMembership(incoming(), uid, institutionId)
+          && incoming().role == 'INSTITUTION_ADMIN'
+          && incoming().status == 'ACTIVE'
           && incoming().updatedAt == request.time;
 
-        allow update: if isValidId(uid)
-          && isValidId(institutionId)
-          && (
-            isPlatformOwner() ||
-            (
-              isInstitutionAdmin(institutionId) &&
-              existing().role != 'INSTITUTION_ADMIN' &&
-              incoming().role != 'INSTITUTION_ADMIN'
-            )
-          )
-          && isValidUserMembership(incoming(), uid, institutionId)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['institutionName', 'institutionCode', 'role', 'status', 'managedDepartments', 'updatedAt'])
-          && incoming().uid == existing().uid
-          && incoming().institutionId == existing().institutionId
-          && incoming().updatedAt == request.time;
-
-        allow delete: if isValidId(uid)
-          && isValidId(institutionId)
-          && (
-            isPlatformOwner() ||
-            (isInstitutionAdmin(institutionId) && existing().role != 'INSTITUTION_ADMIN')
-          );
+        allow update: if false;
+        allow delete: if false;
       }
     }
 
@@ -396,7 +462,7 @@ service cloud.firestore {
     // INSTITUTION TENANT TREE (COMPLETE ISOLATION PER INSTITUTION)
     // =========================================================================
     match /institutions/{institutionId} {
-      allow get: if isValidId(institutionId) && (isPlatformOwner() || isInstitutionViewer(institutionId));
+      allow get: if isValidId(institutionId) && (isPlatformOwner() || isOperationalMember(institutionId));
       allow list: if isPlatformOwner() && existing().status in ['ACTIVE', 'SUSPENDED'];
 
       allow create: if isValidId(institutionId)
@@ -423,8 +489,8 @@ service cloud.firestore {
 
       // Institution Settings
       match /settings/{settingId} {
-        allow get: if isValidId(institutionId) && isValidId(settingId) && (isPlatformOwner() || isInstitutionViewer(institutionId));
-        allow list: if isValidId(institutionId) && (isPlatformOwner() || isInstitutionViewer(institutionId)) && existing().institutionId == institutionId;
+        allow get: if isValidId(institutionId) && isValidId(settingId) && (isPlatformOwner() || isOperationalMember(institutionId));
+        allow list: if isValidId(institutionId) && (isPlatformOwner() || isOperationalMember(institutionId)) && existing().institutionId == institutionId;
 
         allow create: if isValidId(institutionId)
           && isValidId(settingId)
@@ -454,50 +520,41 @@ service cloud.firestore {
         );
         allow list: if isValidId(institutionId) && (isPlatformOwner() || isInstitutionAdmin(institutionId)) && existing().institutionId == institutionId;
 
+        // Initial creator bootstrap only (Platform Owner creating own record in createInstitution batch).
+        // All other membership creations, role changes, and revocations are exclusively backend-controlled.
         allow create: if isValidId(institutionId)
           && isValidId(memberUid)
-          && (
-            isPlatformOwner() ||
-            (isInstitutionAdmin(institutionId) && incoming().role != 'INSTITUTION_ADMIN')
-          )
+          && isPlatformOwner()
           && memberUid == request.auth.uid
           && isValidInstitutionMember(incoming(), institutionId, memberUid)
+          && incoming().role == 'INSTITUTION_ADMIN'
+          && incoming().status == 'ACTIVE'
           && incoming().email == request.auth.token.email.lower()
           && incoming().assignedByUid == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
 
-        allow update: if isValidId(institutionId)
-          && isValidId(memberUid)
-          && (
-            isPlatformOwner() ||
-            (
-              isInstitutionAdmin(institutionId) &&
-              existing().role != 'INSTITUTION_ADMIN' &&
-              incoming().role != 'INSTITUTION_ADMIN'
-            )
-          )
-          && isValidInstitutionMember(incoming(), institutionId, memberUid)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'managedDepartments', 'assignedByUid', 'updatedAt'])
-          && incoming().uid == existing().uid
-          && incoming().institutionId == existing().institutionId
-          && incoming().email == existing().email
-          && incoming().createdAt == existing().createdAt
-          && incoming().assignedByUid == request.auth.uid
-          && incoming().updatedAt == request.time;
-
-        allow delete: if isValidId(institutionId)
-          && isValidId(memberUid)
-          && (
-            isPlatformOwner() ||
-            (isInstitutionAdmin(institutionId) && existing().role != 'INSTITUTION_ADMIN')
-          );
+        allow update: if false;
+        allow delete: if false;
       }
 
       // Staff Directory (Permanent QR Identity)
+      // INSTITUTION_ADMIN: full read/list/write; DEPARTMENT_MANAGER: strictly managedDepartments;
+      // OPERATOR: single-doc get only for QR scan validation (no directory list); legacy VIEWER: denied.
       match /staff/{staffId} {
-        allow get: if isValidId(institutionId) && isValidId(staffId) && isInstitutionViewer(institutionId);
-        allow list: if isValidId(institutionId) && isInstitutionViewer(institutionId) && existing().institutionId == institutionId;
+        allow get: if isValidId(institutionId)
+          && isValidId(staffId)
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && (resource == null || isDepartmentInManagedScope(institutionId, existing().department)))
+            || isOperatorOnly(institutionId)
+          );
+        allow list: if isValidId(institutionId)
+          && existing().institutionId == institutionId
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && isDepartmentInManagedScope(institutionId, existing().department))
+          );
 
         allow create: if isValidId(institutionId)
           && isValidId(staffId)
@@ -520,15 +577,29 @@ service cloud.firestore {
       }
 
       // Events
+      // INSTITUTION_ADMIN: all events; DEPARTMENT_MANAGER: events targeting managedDepartments;
+      // OPERATOR: OPEN sessions only; legacy VIEWER: denied.
       match /events/{eventId} {
-        allow get: if isValidId(institutionId) && isValidId(eventId) && isInstitutionViewer(institutionId);
-        allow list: if isValidId(institutionId) && isInstitutionViewer(institutionId) && existing().institutionId == institutionId;
+        allow get: if isValidId(institutionId)
+          && isValidId(eventId)
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && (resource == null || isEventTargetedToDepartmentManager(institutionId, existing())))
+            || (isOperatorOnly(institutionId) && (resource == null || existing().status == 'OPEN'))
+          );
+        allow list: if isValidId(institutionId)
+          && existing().institutionId == institutionId
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && isEventTargetedToDepartmentManager(institutionId, existing()))
+            || (isOperatorOnly(institutionId) && existing().status == 'OPEN')
+          );
 
         // Creation and lifecycle changes are performed by trusted callable functions.
         allow create: if false;
 
         // Lifecycle updates and audience snapshot writes are server-owned callable operations;
-        // institution admins may rename event titles without mutating lifecycle or tenant fields.
+        // institution admins and owning department managers may rename event titles without mutating lifecycle or tenant fields.
         allow update: if isValidId(institutionId)
           && isValidId(eventId)
           && (isInstitutionAdmin(institutionId) || isDepartmentManagerEventOwner(institutionId))
@@ -544,13 +615,37 @@ service cloud.firestore {
       }
 
       // Attendance Records (Atomic & Duplicate-Proof: {eventId}__{staffId})
+      // INSTITUTION_ADMIN: institution-wide; DEPARTMENT_MANAGER: strictly managedDepartments;
+      // OPERATOR: own recorded scans (list) & active OPEN-event duplicate checks (get); legacy VIEWER: denied.
       match /attendanceRecords/{recordId} {
-        allow get: if isValidId(institutionId) && isValidId(recordId) && isInstitutionViewer(institutionId);
-        allow list: if isValidId(institutionId) && isInstitutionViewer(institutionId) && existing().institutionId == institutionId;
+        allow get: if isValidId(institutionId)
+          && isValidId(recordId)
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && (resource == null || isDepartmentInManagedScope(institutionId, existing().staffDepartment)))
+            || (
+              isOperatorOnly(institutionId)
+              && (
+                resource == null
+                || existing().recordedByUid == request.auth.uid
+                || (
+                  exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(existing().eventId))
+                  && get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(existing().eventId)).data.status == 'OPEN'
+                )
+              )
+            )
+          );
+        allow list: if isValidId(institutionId)
+          && existing().institutionId == institutionId
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && isDepartmentInManagedScope(institutionId, existing().staffDepartment))
+            || (isOperatorOnly(institutionId) && existing().recordedByUid == request.auth.uid)
+          );
 
         allow create: if isValidId(institutionId)
           && isValidId(recordId)
-          && isInstitutionOperator(institutionId)
+          && isActiveMember(institutionId)
           && isValidAttendanceRecord(incoming(), institutionId, recordId)
           && incoming().timestamp == request.time
           && exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId))
@@ -561,10 +656,16 @@ service cloud.firestore {
           )
           && exists(/databases/$(database)/documents/institutions/$(institutionId)/staff/$(incoming().staffId))
           && get(/databases/$(database)/documents/institutions/$(institutionId)/staff/$(incoming().staffId)).data.status == 'ACTIVE'
-          && (
-            incoming().method == 'CAMERA_SCAN' ||
-            incoming().method == 'KIOSK_SCAN' ||
-            isInstitutionAdmin(institutionId)
+          && incoming().staffDepartment == get(/databases/$(database)/documents/institutions/$(institutionId)/staff/$(incoming().staffId)).data.department
+          && isStaffDepartmentEligibleForEvent(
+            get(/databases/$(database)/documents/institutions/$(institutionId)/staff/$(incoming().staffId)).data.department,
+            get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)).data
+          )
+          && canActorRecordAttendance(
+            get(/databases/$(database)/documents/institutions/$(institutionId)/members/$(request.auth.uid)).data,
+            get(/databases/$(database)/documents/institutions/$(institutionId)/staff/$(incoming().staffId)).data.department,
+            get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)).data,
+            incoming().method
           );
 
         allow update: if false;

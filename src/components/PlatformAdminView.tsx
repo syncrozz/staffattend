@@ -559,7 +559,6 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
               >
                 <option value="OPERATOR">OPERATOR</option>
-                <option value="VIEWER">VIEWER</option>
               </select>
             </div>
           </div>
@@ -576,7 +575,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             </div>
           </div>
           <p className="text-[11px] leading-relaxed text-slate-400">
-            Untuk peranan <code className="font-mono text-slate-200">OPERATOR</code> atau <code className="font-mono text-slate-200">VIEWER</code>, penerima boleh mengesahkan akses melalui Microsoft 365 atau Google. Gunakan bahagian Pelantikan Pentadbir Institusi di atas untuk melantik <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code>.
+            Untuk peranan <code className="font-mono text-slate-200">OPERATOR</code>, penerima boleh mengesahkan akses melalui Microsoft 365 atau Google. Pelantikan <code className="font-mono text-indigo-300">DEPARTMENT_MANAGER</code> berserta jabatan seliaan diuruskan dalam <strong>Tetapan Institusi</strong>, manakala <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> dilantik melalui bahagian di atas.
           </p>
           <button
             type="submit"

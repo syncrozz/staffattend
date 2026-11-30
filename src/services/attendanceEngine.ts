@@ -28,12 +28,34 @@ import {
   ScanResult,
   ScanMethod,
   ScannerDevice,
-  InstitutionMember
+  InstitutionMember,
+  InstitutionRole
 } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
+import {
+  isDepartmentInManagedScope,
+  isEventTargetedToDepartmentManager,
+  isStaffDepartmentEligibleForEvent,
+  normalizeManagedDepartments
+} from '../utils/departmentManager';
 import { soundService } from './soundService';
 
 const functions = getFunctions(app, 'asia-southeast1');
+const FIRESTORE_IN_QUERY_LIMIT = 30;
+
+export interface OperationalSubscriptionScope {
+  role: 'INSTITUTION_ADMIN' | 'DEPARTMENT_MANAGER' | 'OPERATOR';
+  managedDepartments?: string[];
+  actorUid?: string;
+}
+
+function chunkValues<T>(values: T[], chunkSize: number = FIRESTORE_IN_QUERY_LIMIT): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < values.length; i += chunkSize) {
+    chunks.push(values.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
 
 class AttendanceEngine {
   // Parse QR string into StaffID (preserves STAFF|{id}, custom prefix, JSON, or raw ID)
@@ -70,18 +92,79 @@ class AttendanceEngine {
     return null;
   }
 
-  // Tenant-scoped real-time subscriptions (only attached after Auth + Institution Membership)
+  // Role- and tenant-scoped real-time subscriptions (must satisfy Firestore Rules constraints)
   public subscribeStaff(
     institutionId: string,
     onData: (staff: Staff[]) => void,
-    onError?: (err: unknown) => void
+    onError?: (err: unknown) => void,
+    scope: OperationalSubscriptionScope = { role: 'INSTITUTION_ADMIN' }
   ): () => void {
-    if (!institutionId) {
+    if (!institutionId || scope.role === 'OPERATOR') {
       onData([]);
       return () => {};
     }
 
     const path = `institutions/${institutionId}/staff`;
+    const mapStaffDoc = (docSnap: { id: string; data: () => Record<string, any> }): Staff => {
+      const d = docSnap.data();
+      return {
+        id: d.id || docSnap.id,
+        institutionId: d.institutionId || institutionId,
+        name: d.name,
+        department: d.department,
+        position: d.position,
+        email: d.email,
+        phone: d.phone,
+        avatarUrl: d.avatarUrl,
+        status: d.status || 'ACTIVE',
+        updatedByUid: d.updatedByUid,
+        updatedAt: normalizeTimestamp(d.updatedAt)
+      };
+    };
+
+    if (scope.role === 'DEPARTMENT_MANAGER') {
+      const departments = normalizeManagedDepartments(scope.managedDepartments);
+      if (departments.length === 0) {
+        onData([]);
+        return () => {};
+      }
+      const chunks = chunkValues(departments);
+      const chunkResults = new Map<number, Staff[]>();
+      const emitMerged = () => {
+        const merged = new Map<string, Staff>();
+        chunkResults.forEach((items) => {
+          items.forEach((item) => merged.set(item.id, item));
+        });
+        const list = Array.from(merged.values()).sort((a, b) => a.id.localeCompare(b.id));
+        onData(list);
+      };
+
+      const unsubs = chunks.map((deptChunk, idx) =>
+        onSnapshot(
+          query(
+            collection(db, 'institutions', institutionId, 'staff'),
+            where('institutionId', '==', institutionId),
+            where('department', 'in', deptChunk)
+          ),
+          (snapshot) => {
+            const items: Staff[] = [];
+            snapshot.forEach((docSnap) => items.push(mapStaffDoc(docSnap)));
+            chunkResults.set(idx, items);
+            emitMerged();
+          },
+          (error) => {
+            chunkResults.set(idx, []);
+            emitMerged();
+            if (onError) onError(error);
+            handleFirestoreError(error, OperationType.LIST, path);
+          }
+        )
+      );
+      return () => {
+        unsubs.forEach((unsub) => unsub());
+      };
+    }
+
     return onSnapshot(
       query(
         collection(db, 'institutions', institutionId, 'staff'),
@@ -90,20 +173,7 @@ class AttendanceEngine {
       (snapshot) => {
         const list: Staff[] = [];
         snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          list.push({
-            id: d.id || docSnap.id,
-            institutionId: d.institutionId || institutionId,
-            name: d.name,
-            department: d.department,
-            position: d.position,
-            email: d.email,
-            phone: d.phone,
-            avatarUrl: d.avatarUrl,
-            status: d.status || 'ACTIVE',
-            updatedByUid: d.updatedByUid,
-            updatedAt: normalizeTimestamp(d.updatedAt)
-          });
+          list.push(mapStaffDoc(docSnap));
         });
         list.sort((a, b) => a.id.localeCompare(b.id));
         onData(list);
@@ -119,7 +189,8 @@ class AttendanceEngine {
   public subscribeEvents(
     institutionId: string,
     onData: (events: EventItem[]) => void,
-    onError?: (err: unknown) => void
+    onError?: (err: unknown) => void,
+    scope: OperationalSubscriptionScope = { role: 'INSTITUTION_ADMIN' }
   ): () => void {
     if (!institutionId) {
       onData([]);
@@ -127,6 +198,99 @@ class AttendanceEngine {
     }
 
     const path = `institutions/${institutionId}/events`;
+    const mapEventDoc = (docSnap: { id: string; data: () => Record<string, any> }): EventItem => {
+      const d = docSnap.data();
+      return {
+        id: d.id || docSnap.id,
+        institutionId: d.institutionId || institutionId,
+        name: d.name,
+        category: d.category,
+        date: d.date,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        location: d.location,
+        status: d.status,
+        ownerUid: d.ownerUid,
+        targetDepartments: Array.isArray(d.targetDepartments) ? d.targetDepartments : d.targetDepartments === null ? null : undefined,
+        openedAt: d.openedAt ? normalizeTimestamp(d.openedAt) : undefined,
+        openedByUid: d.openedByUid,
+        closedAt: d.closedAt ? normalizeTimestamp(d.closedAt) : undefined,
+        closedByUid: d.closedByUid,
+        audienceSnapshotCount: typeof d.audienceSnapshotCount === 'number' ? d.audienceSnapshotCount : undefined,
+        description: d.description,
+        targetCount: d.targetCount,
+        createdByUid: d.createdByUid,
+        createdAt: normalizeTimestamp(d.createdAt),
+        updatedAt: normalizeTimestamp(d.updatedAt)
+      };
+    };
+
+    if (scope.role === 'OPERATOR') {
+      return onSnapshot(
+        query(
+          collection(db, 'institutions', institutionId, 'events'),
+          where('institutionId', '==', institutionId),
+          where('status', '==', 'OPEN')
+        ),
+        (snapshot) => {
+          const list: EventItem[] = [];
+          snapshot.forEach((docSnap) => list.push(mapEventDoc(docSnap)));
+          list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          onData(list);
+        },
+        (error) => {
+          onData([]);
+          if (onError) onError(error);
+          handleFirestoreError(error, OperationType.LIST, path);
+        }
+      );
+    }
+
+    if (scope.role === 'DEPARTMENT_MANAGER') {
+      const departments = normalizeManagedDepartments(scope.managedDepartments);
+      if (departments.length === 0) {
+        onData([]);
+        return () => {};
+      }
+      const chunks = chunkValues(departments);
+      const chunkResults = new Map<number, EventItem[]>();
+      const emitMerged = () => {
+        const merged = new Map<string, EventItem>();
+        chunkResults.forEach((items) => {
+          items.forEach((item) => merged.set(item.id, item));
+        });
+        const list = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        onData(list);
+      };
+
+      const unsubs = chunks.map((deptChunk, idx) =>
+        onSnapshot(
+          query(
+            collection(db, 'institutions', institutionId, 'events'),
+            where('institutionId', '==', institutionId),
+            where('targetDepartments', 'array-contains-any', deptChunk)
+          ),
+          (snapshot) => {
+            const items: EventItem[] = [];
+            snapshot.forEach((docSnap) => items.push(mapEventDoc(docSnap)));
+            chunkResults.set(idx, items);
+            emitMerged();
+          },
+          (error) => {
+            chunkResults.set(idx, []);
+            emitMerged();
+            if (onError) onError(error);
+            handleFirestoreError(error, OperationType.LIST, path);
+          }
+        )
+      );
+      return () => {
+        unsubs.forEach((unsub) => unsub());
+      };
+    }
+
     return onSnapshot(
       query(
         collection(db, 'institutions', institutionId, 'events'),
@@ -135,30 +299,7 @@ class AttendanceEngine {
       (snapshot) => {
         const list: EventItem[] = [];
         snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          list.push({
-            id: d.id || docSnap.id,
-            institutionId: d.institutionId || institutionId,
-            name: d.name,
-            category: d.category,
-            date: d.date,
-            startTime: d.startTime,
-            endTime: d.endTime,
-            location: d.location,
-            status: d.status,
-            ownerUid: d.ownerUid,
-            targetDepartments: Array.isArray(d.targetDepartments) ? d.targetDepartments : d.targetDepartments === null ? null : undefined,
-            openedAt: d.openedAt ? normalizeTimestamp(d.openedAt) : undefined,
-            openedByUid: d.openedByUid,
-            closedAt: d.closedAt ? normalizeTimestamp(d.closedAt) : undefined,
-            closedByUid: d.closedByUid,
-            audienceSnapshotCount: typeof d.audienceSnapshotCount === 'number' ? d.audienceSnapshotCount : undefined,
-            description: d.description,
-            targetCount: d.targetCount,
-            createdByUid: d.createdByUid,
-            createdAt: normalizeTimestamp(d.createdAt),
-            updatedAt: normalizeTimestamp(d.updatedAt)
-          });
+          list.push(mapEventDoc(docSnap));
         });
         list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         onData(list);
@@ -174,7 +315,8 @@ class AttendanceEngine {
   public subscribeAttendanceRecords(
     institutionId: string,
     onData: (records: AttendanceRecord[]) => void,
-    onError?: (err: unknown) => void
+    onError?: (err: unknown) => void,
+    scope: OperationalSubscriptionScope = { role: 'INSTITUTION_ADMIN' }
   ): () => void {
     if (!institutionId) {
       onData([]);
@@ -182,6 +324,94 @@ class AttendanceEngine {
     }
 
     const path = `institutions/${institutionId}/attendanceRecords`;
+    const mapRecordDoc = (docSnap: { id: string; data: () => Record<string, any> }): AttendanceRecord => {
+      const d = docSnap.data();
+      return {
+        id: d.id || docSnap.id,
+        institutionId: d.institutionId || institutionId,
+        eventId: d.eventId,
+        eventName: d.eventName,
+        staffId: d.staffId,
+        staffName: d.staffName,
+        staffDepartment: d.staffDepartment,
+        timestamp: normalizeTimestamp(d.timestamp),
+        formattedTime: d.formattedTime,
+        method: d.method,
+        scannerDeviceId: d.scannerDeviceId,
+        recordedByUid: d.recordedByUid
+      };
+    };
+
+    if (scope.role === 'OPERATOR') {
+      if (!scope.actorUid) {
+        onData([]);
+        return () => {};
+      }
+      return onSnapshot(
+        query(
+          collection(db, 'institutions', institutionId, 'attendanceRecords'),
+          where('institutionId', '==', institutionId),
+          where('recordedByUid', '==', scope.actorUid)
+        ),
+        (snapshot) => {
+          const list: AttendanceRecord[] = [];
+          snapshot.forEach((docSnap) => list.push(mapRecordDoc(docSnap)));
+          list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+          onData(list);
+        },
+        (error) => {
+          onData([]);
+          if (onError) onError(error);
+          handleFirestoreError(error, OperationType.LIST, path);
+        }
+      );
+    }
+
+    if (scope.role === 'DEPARTMENT_MANAGER') {
+      const departments = normalizeManagedDepartments(scope.managedDepartments);
+      if (departments.length === 0) {
+        onData([]);
+        return () => {};
+      }
+      const chunks = chunkValues(departments);
+      const chunkResults = new Map<number, AttendanceRecord[]>();
+      const emitMerged = () => {
+        const merged = new Map<string, AttendanceRecord>();
+        chunkResults.forEach((items) => {
+          items.forEach((item) => merged.set(item.id, item));
+        });
+        const list = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+        onData(list);
+      };
+
+      const unsubs = chunks.map((deptChunk, idx) =>
+        onSnapshot(
+          query(
+            collection(db, 'institutions', institutionId, 'attendanceRecords'),
+            where('institutionId', '==', institutionId),
+            where('staffDepartment', 'in', deptChunk)
+          ),
+          (snapshot) => {
+            const items: AttendanceRecord[] = [];
+            snapshot.forEach((docSnap) => items.push(mapRecordDoc(docSnap)));
+            chunkResults.set(idx, items);
+            emitMerged();
+          },
+          (error) => {
+            chunkResults.set(idx, []);
+            emitMerged();
+            if (onError) onError(error);
+            handleFirestoreError(error, OperationType.LIST, path);
+          }
+        )
+      );
+      return () => {
+        unsubs.forEach((unsub) => unsub());
+      };
+    }
+
     return onSnapshot(
       query(
         collection(db, 'institutions', institutionId, 'attendanceRecords'),
@@ -190,21 +420,7 @@ class AttendanceEngine {
       (snapshot) => {
         const list: AttendanceRecord[] = [];
         snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          list.push({
-            id: d.id || docSnap.id,
-            institutionId: d.institutionId || institutionId,
-            eventId: d.eventId,
-            eventName: d.eventName,
-            staffId: d.staffId,
-            staffName: d.staffName,
-            staffDepartment: d.staffDepartment,
-            timestamp: normalizeTimestamp(d.timestamp),
-            formattedTime: d.formattedTime,
-            method: d.method,
-            scannerDeviceId: d.scannerDeviceId,
-            recordedByUid: d.recordedByUid
-          });
+          list.push(mapRecordDoc(docSnap));
         });
         list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
         onData(list);
@@ -465,6 +681,8 @@ class AttendanceEngine {
     qrString: string;
     method: ScanMethod;
     recordedByUid: string;
+    actorRole?: InstitutionRole | null;
+    managedDepartments?: string[];
     activeEventId?: string;
     qrPrefix?: string;
     scannerDeviceId?: string;
@@ -474,10 +692,22 @@ class AttendanceEngine {
       qrString,
       method,
       recordedByUid,
+      actorRole = null,
+      managedDepartments = [],
       activeEventId,
       qrPrefix = 'STAFF',
       scannerDeviceId
     } = params;
+
+    if (actorRole === 'VIEWER') {
+      soundService.playError();
+      soundService.triggerVibrate([200, 100, 200]);
+      return {
+        status: 'PERMISSION_DENIED',
+        title: '✕ AKSES DITOLAK',
+        message: 'Peranan VIEWER telah ditamatkan dan tidak dibenarkan merekod kehadiran.'
+      };
+    }
 
     // 1. Parse QR
     const staffId = this.parseQR(qrString, qrPrefix);
@@ -553,6 +783,30 @@ class AttendanceEngine {
         }
 
         const eventData = eventSnap.data() as EventItem;
+
+        if (!isStaffDepartmentEligibleForEvent(staffData.department, eventData)) {
+          return {
+            status: 'PERMISSION_DENIED',
+            title: '✕ LUAR SASARAN JABATAN',
+            message: `Staf ${formatDisplayName(staffData.name)} (${staffData.department}) tidak berada dalam jabatan sasaran bagi sesi "${eventData.name}".`,
+            staff: staffData,
+            event: eventData
+          };
+        }
+
+        if (
+          actorRole === 'DEPARTMENT_MANAGER' &&
+          (!isDepartmentInManagedScope(managedDepartments, staffData.department) ||
+            !isEventTargetedToDepartmentManager(managedDepartments, eventData))
+        ) {
+          return {
+            status: 'PERMISSION_DENIED',
+            title: '✕ LUAR SKOP JABATAN',
+            message: `Pengurus Jabatan tidak dibenarkan mengimbas staf atau sesi di luar jabatan seliaan (${staffData.department}).`,
+            staff: staffData,
+            event: eventData
+          };
+        }
 
         if (recordSnap.exists()) {
           const existingData = recordSnap.data();
@@ -643,7 +897,12 @@ class AttendanceEngine {
   public async clearAttendanceRecords(institutionId: string): Promise<void> {
     const path = `institutions/${institutionId}/attendanceRecords`;
     try {
-      const snap = await getDocs(collection(db, 'institutions', institutionId, 'attendanceRecords'));
+      const snap = await getDocs(
+        query(
+          collection(db, 'institutions', institutionId, 'attendanceRecords'),
+          where('institutionId', '==', institutionId)
+        )
+      );
       const docs = snap.docs;
       for (let i = 0; i < docs.length; i += 400) {
         const batch = writeBatch(db);

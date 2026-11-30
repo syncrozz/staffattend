@@ -71,9 +71,13 @@ test('firestore.rules enforces Default Deny, dual-owner UID binding, immutabilit
   assert.match(rules, /status == 'ACTIVE'/);
 });
 
-test('attendance engine has no implicit OPEN event query or automatic session switch', () => {
+test('attendance engine has no implicit session auto-select and restricts status == OPEN event filter to OPERATOR subscription scope', () => {
   const openStatusFilterCount = [...attendanceEngine.matchAll(/where\('status',\s*'==',\s*'OPEN'\)/g)].length;
-  assert.equal(openStatusFilterCount, 0, 'explicit session selection replaces implicit OPEN queries');
+  assert.equal(openStatusFilterCount, 1, 'status == OPEN query filter is reserved exclusively for OPERATOR subscribeEvents scope');
+  assert.match(
+    attendanceEngine,
+    /if\s*\(\s*scope\.role === 'OPERATOR'\s*\)\s*\{[\s\S]*?where\('status',\s*'==',\s*'OPEN'\)/
+  );
   assert.doesNotMatch(attendanceEngine, /openSnap\.docs\[0\]/);
 });
 
@@ -217,9 +221,10 @@ test('owner-appointed Institution Admin flow enforces Google-only Owner appointm
   assert.match(pendingAccessView, /googleAdminClaimRequired/);
   assert.match(pendingAccessView, /pelantikan rasmi oleh Platform Owner/);
 
-  // Firestore rules restrict INSTITUTION_ADMIN membership writes strictly to isPlatformOwner()
+  // Firestore rules restrict membership creates strictly to isPlatformOwner() and block direct client updates/deletes
   assert.match(rules, /isPlatformOwner\(\)/);
-  assert.match(rules, /role != 'INSTITUTION_ADMIN'/);
+  assert.match(rules, /match \/memberships\/\{institutionId\}[\s\S]*?allow update: if false;\s*allow delete: if false;/);
+  assert.match(rules, /match \/members\/\{memberUid\}[\s\S]*?allow update: if false;\s*allow delete: if false;/);
 });
 
 test('institution slug access entry enforces backend-only request writes and strict tenant isolation', () => {
@@ -228,7 +233,7 @@ test('institution slug access entry enforces backend-only request writes and str
   assert.match(functionsSource, /export const resolveInstitutionBySlug\s*=/);
   assert.match(functionsSource, /export const getInstitutionAccessStatus\s*=/);
   assert.match(functionsSource, /export const submitInstitutionAccessRequest\s*=/);
-  assert.match(rules, /match \/institutionAccessRequests\/\{requestId\}[\s\S]*?allow create, update, delete: if false;/);
+  assert.match(rules, /match \/institutionAccessRequests\/\{requestId\}[\s\S]*allow create, update, delete: if false;/);
   assert.match(rules, /isValidInstitutionAccessRequest/);
   assert.match(institutionContext, /slug:\s*instId/);
   assert.match(app, /InstitutionAccessEntryView/);
@@ -236,4 +241,27 @@ test('institution slug access entry enforces backend-only request writes and str
   assert.match(accessEntryView, /id="slug-entry-google-btn"/);
   assert.match(accessEntryView, /id="request-access-btn"/);
 });
+
+test('Phase 3 Stage 1 security foundation enforces ACTIVE parent institution and backend-controlled member revocation', () => {
+  // Firestore operational authorization helper enforces parent institution status == ACTIVE
+  assert.match(rules, /function isInstitutionActive\(institutionId\)/);
+  assert.match(rules, /function isActiveMember\(institutionId\)[\s\S]*?isInstitutionActive\(institutionId\)/);
+
+  // Member revocation is a trusted Cloud Function and no longer uses client-side Firestore batch writes
+  assert.match(functionsSource, /export const revokeInstitutionMember\s*=/);
+  const revokeStart = institutionContext.indexOf('const revokeInstitutionMember = useCallback(');
+  const updateSettingsStart = institutionContext.indexOf('const updateInstitutionSettings = useCallback(', revokeStart);
+  assert.notEqual(revokeStart, -1);
+  assert.notEqual(updateSettingsStart, -1);
+  const revokeBody = institutionContext.slice(revokeStart, updateSettingsStart);
+  assert.match(revokeBody, /httpsCallable[\s\S]*?'revokeInstitutionMember'/);
+  assert.doesNotMatch(revokeBody, /writeBatch|batch\.update|updateDoc|deleteDoc/);
+
+  // Frontend operational flags strictly require activeInstitution?.status === 'ACTIVE'
+  assert.match(institutionContext, /const isInstitutionActive = activeInstitution\?\.status === 'ACTIVE';/);
+  assert.match(institutionContext, /const isOperator =\s*isInstitutionActive &&/);
+  assert.match(institutionContext, /const isViewer =\s*isInstitutionActive &&/);
+  assert.match(app, /isInstitutionActive=\{activeInstitution\?\.status === 'ACTIVE'\}/);
+});
+
 

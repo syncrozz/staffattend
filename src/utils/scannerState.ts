@@ -1,4 +1,5 @@
 import type { EventItem } from '../types';
+import { isEventTargetedToDepartmentManager } from './departmentManager';
 
 export type ScannerUIState =
   | 'UNAUTHORIZED'
@@ -15,19 +16,30 @@ export interface ScannerViewStateResolution {
 
 export function getEligibleOpenSessions(
   events: EventItem[],
-  institutionId?: string | null
+  institutionId?: string | null,
+  options?: {
+    isDepartmentManager?: boolean;
+    managedDepartments?: string[] | null;
+  }
 ): EventItem[] {
-  return events.filter(
-    (event) =>
-      event.status === 'OPEN' &&
-      (!institutionId || event.institutionId === institutionId)
-  );
+  const isDeptManager = Boolean(options?.isDepartmentManager);
+  const managedDepartments = options?.managedDepartments || [];
+  return events.filter((event) => {
+    if (event.status !== 'OPEN') return false;
+    if (institutionId && event.institutionId !== institutionId) return false;
+    if (isDeptManager && !isEventTargetedToDepartmentManager(managedDepartments, event)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export function resolveScannerViewState(params: {
   canScan: boolean;
   isInstitutionActive?: boolean;
   institutionId?: string | null;
+  isDepartmentManager?: boolean;
+  managedDepartments?: string[] | null;
   events: EventItem[];
   selectedEventId?: string | null;
   activeEvent?: EventItem | null;
@@ -36,6 +48,8 @@ export function resolveScannerViewState(params: {
     canScan,
     isInstitutionActive = true,
     institutionId,
+    isDepartmentManager = false,
+    managedDepartments = null,
     events,
     selectedEventId,
     activeEvent
@@ -61,7 +75,10 @@ export function resolveScannerViewState(params: {
     };
   }
 
-  const eligibleOpenEvents = getEligibleOpenSessions(events, institutionId);
+  const eligibleOpenEvents = getEligibleOpenSessions(events, institutionId, {
+    isDepartmentManager,
+    managedDepartments
+  });
   const cleanSelectedId = typeof selectedEventId === 'string' ? selectedEventId.trim() : '';
 
   const candidate =
@@ -88,6 +105,8 @@ export function resolveScannerViewState(params: {
       ? 'Sesi yang dipilih tidak tergolong dalam institusi aktif ini dan telah dinyahaktifkan.'
       : candidate.status !== 'OPEN'
       ? null
+      : isDepartmentManager
+      ? 'Sesi yang dipilih berada di luar skop jabatan seliaan anda dan telah dinyahaktifkan.'
       : 'Anda tidak mempunyai kebenaran untuk mengimbas bagi sesi ini.';
 
     return {

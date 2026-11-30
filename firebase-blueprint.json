@@ -181,7 +181,7 @@
     },
     "InstitutionAccessRequest": {
       "title": "Institution Access Request",
-      "description": "Server-validated access request keyed by {institutionId}__{userId} submitted via institution slug entry",
+      "description": "Server-validated access request keyed by {institutionId}__{userId} submitted via institution slug entry and reviewed by Institution Admin or Platform Owner",
       "type": "object",
       "properties": {
         "requestId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$" },
@@ -193,9 +193,33 @@
         "userPhotoURL": { "type": "string", "maxLength": 500 },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "REVOKED"] },
         "requestedAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "reviewedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedByEmail": { "type": "string", "minLength": 5, "maxLength": 254 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "assignedRole": { "type": "string", "enum": ["DEPARTMENT_MANAGER", "OPERATOR", "VIEWER"] },
+        "assignedDepartments": { "type": "array", "description": "Department scope list assigned when approved as DEPARTMENT_MANAGER" },
+        "rejectionNote": { "type": "string", "minLength": 1, "maxLength": 500 }
       },
       "required": ["requestId", "institutionId", "institutionSlug", "userId", "userEmail", "userDisplayName", "status", "requestedAt", "updatedAt"]
+    },
+    "InstitutionAccessRequestAuditLog": {
+      "title": "Institution Access Request Audit Log",
+      "description": "Immutable server-written audit trail for access request approvals and rejections",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$" },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "approverUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "approverEmail": { "type": "string", "minLength": 5, "maxLength": 254 },
+        "action": { "type": "string", "enum": ["ACCESS_REQUEST_APPROVED", "ACCESS_REQUEST_REJECTED"] },
+        "assignedRole": { "type": "string", "enum": ["DEPARTMENT_MANAGER", "OPERATOR", "VIEWER"] },
+        "assignedDepartments": { "type": "array", "description": "Assigned departments when approved as DEPARTMENT_MANAGER" },
+        "rejectionNote": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "institutionId", "applicantUid", "approverUid", "action", "createdAt"]
     }
   },
   "firestore": {
@@ -242,6 +266,10 @@
     "/institutionAccessRequests/{requestId}": {
       "schema": "InstitutionAccessRequest",
       "description": "Access requests submitted via institution slug entry, written exclusively by trusted Cloud Functions"
+    },
+    "/institutionAccessRequests/{requestId}/auditLogs/{logId}": {
+      "schema": "InstitutionAccessRequestAuditLog",
+      "description": "Server-only immutable audit logs recording access request approval and rejection actions"
     }
   }
 }

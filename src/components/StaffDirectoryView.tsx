@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Plus,
@@ -20,6 +20,10 @@ import { Staff, ScanResult } from '../types';
 import { exportStaffToCSV } from '../utils/csvHelper';
 import { formatDisplayName } from '../utils/staffUtils';
 import {
+  isDepartmentInManagedScope,
+  normalizeManagedDepartments
+} from '../utils/departmentManager';
+import {
   A4_QR_CARD_LAYOUT,
   exportDepartmentQrCardsPdf,
   paginateQrCardsForA4
@@ -29,6 +33,8 @@ interface StaffDirectoryViewProps {
   staffList: Staff[];
   institutionId: string;
   isInstitutionAdmin: boolean;
+  isDepartmentManager?: boolean;
+  managedDepartments?: string[];
   canScan: boolean;
   qrPrefix?: string;
   onAddStaff: (newStaff: Staff) => Promise<void>;
@@ -66,6 +72,8 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   staffList,
   institutionId,
   isInstitutionAdmin,
+  isDepartmentManager = false,
+  managedDepartments = [],
   canScan,
   qrPrefix = 'STAFF',
   onAddStaff,
@@ -73,6 +81,20 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   onSimulateScan,
   onOpenCSVImport
 }) => {
+  const normalizedManagedDepartments = useMemo(
+    () => normalizeManagedDepartments(managedDepartments),
+    [managedDepartments]
+  );
+
+  // Defense-in-depth: Department Manager views and QR/CSV exports are strictly bounded to managedDepartments
+  const scopedStaffList = useMemo(() => {
+    if (!isDepartmentManager || isInstitutionAdmin) return staffList;
+    if (normalizedManagedDepartments.length === 0) return [];
+    return staffList.filter((s) =>
+      isDepartmentInManagedScope(normalizedManagedDepartments, s.department)
+    );
+  }, [staffList, isDepartmentManager, isInstitutionAdmin, normalizedManagedDepartments]);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
   const [selectedStaffForQR, setSelectedStaffForQR] = useState<Staff | null>(null);
@@ -89,7 +111,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   } | null>(null);
 
   const [formData, setFormData] = useState({
-    id: getNextSuggestedStaffId(staffList),
+    id: getNextSuggestedStaffId(scopedStaffList),
     name: '',
     department: 'Jabatan Sains Komputer',
     position: 'Pensyarah',
@@ -97,12 +119,37 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
     phone: ''
   });
 
-  const sortedDepartmentNames = Array.from(
-    new Set<string>(staffList.map((s) => s.department.trim() || 'Tanpa Jabatan'))
-  ).sort((a, b) => a.localeCompare(b));
+  const sortedDepartmentNames = useMemo(() => {
+    const rawNames = Array.from(
+      new Set<string>(scopedStaffList.map((s) => s.department.trim() || 'Tanpa Jabatan'))
+    );
+    const filtered =
+      isDepartmentManager && !isInstitutionAdmin
+        ? rawNames.filter((dept) => isDepartmentInManagedScope(normalizedManagedDepartments, dept))
+        : rawNames;
+    return filtered.sort((a, b) => a.localeCompare(b));
+  }, [scopedStaffList, isDepartmentManager, isInstitutionAdmin, normalizedManagedDepartments]);
+
   const departments = ['ALL', ...sortedDepartmentNames];
 
+  useEffect(() => {
+    if (departmentFilter !== 'ALL' && !sortedDepartmentNames.includes(departmentFilter)) {
+      setDepartmentFilter('ALL');
+    }
+    if (pdfDepartment !== 'ALL' && !sortedDepartmentNames.includes(pdfDepartment)) {
+      setPdfDepartment('ALL');
+    }
+  }, [departmentFilter, pdfDepartment, sortedDepartmentNames]);
+
   const filteredStaff = staffList.filter((s) => {
+    if (
+      isDepartmentManager &&
+      !isInstitutionAdmin &&
+      (normalizedManagedDepartments.length === 0 ||
+        !isDepartmentInManagedScope(normalizedManagedDepartments, s.department))
+    ) {
+      return false;
+    }
     const matchesDept = departmentFilter === 'ALL' || s.department === departmentFilter;
     const matchesSearch =
       s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -151,7 +198,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   };
 
   const handleExportCSV = () => {
-    const csvContent = exportStaffToCSV(staffList);
+    const csvContent = exportStaffToCSV(scopedStaffList);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -257,7 +304,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   };
 
   const cleanPrefix = (qrPrefix || 'STAFF').toUpperCase();
-  const qrPdfPlan = paginateQrCardsForA4(staffList, {
+  const qrPdfPlan = paginateQrCardsForA4(scopedStaffList, {
     department: pdfDepartment,
     activeOnly: pdfActiveOnly,
     separatePagesByDepartment: pdfSeparateByDepartment
@@ -277,7 +324,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
     setPdfExportFeedback(null);
     try {
       const result = await exportDepartmentQrCardsPdf({
-        staffList,
+        staffList: scopedStaffList,
         institutionId,
         qrPrefix: cleanPrefix,
         department: pdfDepartment,
@@ -344,7 +391,11 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
         ) : (
           <div className="inline-flex items-center space-x-1.5 bg-slate-800 border border-slate-700 text-slate-400 text-xs px-3 py-2 rounded-xl self-start md:self-auto">
             <Lock className="w-3.5 h-3.5 text-amber-400" />
-            <span>Mod Bacaan Sahaja (Perlu Peranan Admin)</span>
+            <span>
+              {isDepartmentManager && normalizedManagedDepartments.length > 0
+                ? `Skop Jabatan: ${normalizedManagedDepartments.join(', ')}`
+                : 'Mod Bacaan Sahaja (Perlu Peranan Admin)'}
+            </span>
           </div>
         )}
       </div>
@@ -364,13 +415,18 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
 
         <div className="grid grid-cols-1 sm:flex items-center gap-2 w-full sm:w-auto">
           <select
+            id="staff-directory-department-filter"
             value={departmentFilter}
             onChange={(e) => setDepartmentFilter(e.target.value)}
             className="bg-slate-800 border border-slate-700 text-white text-xs px-3 py-2 rounded-lg focus:outline-none focus:border-indigo-500 cursor-pointer flex-1 min-w-0 truncate"
           >
             {departments.map((d) => (
               <option key={d} value={d}>
-                {d === 'ALL' ? 'Semua Jabatan' : d}
+                {d === 'ALL'
+                  ? isDepartmentManager && !isInstitutionAdmin
+                    ? 'Semua Jabatan Seliaan'
+                    : 'Semua Jabatan'
+                  : d}
               </option>
             ))}
           </select>
@@ -379,7 +435,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
             <button
               id="print-qr-pdf-by-dept-btn"
               type="button"
-              disabled={staffList.length === 0}
+              disabled={scopedStaffList.length === 0}
               onClick={handleOpenQrPdfModal}
               className="bg-indigo-600/20 hover:bg-indigo-600/30 disabled:opacity-50 text-indigo-200 border border-indigo-500/40 text-xs font-semibold px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
               title="Cetak & eksport kad QR mengikut jabatan dalam format PDF A4 padat"
@@ -389,8 +445,11 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
             </button>
 
             <button
+              id="staff-export-csv-btn"
+              type="button"
+              disabled={scopedStaffList.length === 0}
               onClick={handleExportCSV}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
+              className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 hover:text-white border border-slate-700 text-xs px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
               title="Eksport senarai staf ke CSV"
             >
               <FileOutput className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
@@ -712,9 +771,13 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   }}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
                 >
-                  <option value="ALL">Semua Jabatan ({staffList.length} staf)</option>
+                  <option value="ALL">
+                    {isDepartmentManager && !isInstitutionAdmin
+                      ? `Semua Jabatan Seliaan (${scopedStaffList.length} staf)`
+                      : `Semua Jabatan (${scopedStaffList.length} staf)`}
+                  </option>
                   {sortedDepartmentNames.map((dept) => {
-                    const count = staffList.filter(
+                    const count = scopedStaffList.filter(
                       (s) => (s.department.trim() || 'Tanpa Jabatan') === dept
                     ).length;
                     return (

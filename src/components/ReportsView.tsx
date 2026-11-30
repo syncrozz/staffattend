@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Building2,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
   CircleDashed,
   Download,
@@ -11,6 +13,7 @@ import {
   FileText,
   Filter,
   HelpCircle,
+  Loader2,
   Minus,
   Printer,
   RotateCcw,
@@ -36,12 +39,21 @@ import {
 } from '../utils/eventDate';
 import { computeSingleEventSummary, getLastClosedEvent } from '../utils/eventContext';
 import { formatDisplayName } from '../utils/staffUtils';
+import {
+  isDepartmentInManagedScope,
+  isEventTargetedToDepartmentManager,
+  normalizeManagedDepartments
+} from '../utils/departmentManager';
+import { fetchAuthorizedAttendanceReport } from '../services/reportExportService';
+import { generateAttendanceReportPdf } from '../utils/attendanceReportPdf';
 
 interface ReportsViewProps {
   attendanceRecords: AttendanceRecord[];
   events: EventItem[];
   staffList: Staff[];
   isInstitutionAdmin: boolean;
+  isDepartmentManager?: boolean;
+  managedDepartments?: string[];
   institutionId: string;
   institutionName?: string;
   institutionTimezone?: string;
@@ -115,6 +127,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   events,
   staffList,
   isInstitutionAdmin,
+  isDepartmentManager = false,
+  managedDepartments = [],
   institutionId,
   institutionName,
   institutionTimezone,
@@ -124,6 +138,39 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onClearRecords
 }) => {
   const tz = resolveValidTimezone(institutionTimezone);
+  const normalizedManagedDepartments = useMemo(
+    () => normalizeManagedDepartments(managedDepartments),
+    [managedDepartments]
+  );
+  const isScopedDepartmentManager = isDepartmentManager && !isInstitutionAdmin;
+
+  // Defense-in-depth UI scoping: Department Manager reports and filters never expose unauthorized departments
+  const scopedStaffList = useMemo(() => {
+    if (!isScopedDepartmentManager) return staffList;
+    if (normalizedManagedDepartments.length === 0) return [];
+    return staffList.filter((s) =>
+      isDepartmentInManagedScope(normalizedManagedDepartments, s.department)
+    );
+  }, [staffList, isScopedDepartmentManager, normalizedManagedDepartments]);
+
+  const scopedEvents = useMemo(() => {
+    if (!isScopedDepartmentManager) return events;
+    if (normalizedManagedDepartments.length === 0) return [];
+    return events.filter((ev) =>
+      isEventTargetedToDepartmentManager(normalizedManagedDepartments, ev)
+    );
+  }, [events, isScopedDepartmentManager, normalizedManagedDepartments]);
+
+  const scopedAttendanceRecords = useMemo(() => {
+    if (!isScopedDepartmentManager) return attendanceRecords;
+    if (normalizedManagedDepartments.length === 0) return [];
+    const allowedEventIds = new Set(scopedEvents.map((ev) => ev.id));
+    return attendanceRecords.filter(
+      (rec) =>
+        isDepartmentInManagedScope(normalizedManagedDepartments, rec.staffDepartment) &&
+        allowedEventIds.has(rec.eventId)
+    );
+  }, [attendanceRecords, scopedEvents, isScopedDepartmentManager, normalizedManagedDepartments]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('MATRIX');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('ALL');
@@ -134,6 +181,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [dateContextAnchor, setDateContextAnchor] = useState<Date>(() => new Date());
   const [expandedDepartment, setExpandedDepartment] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<
+    'PDF' | 'MATRIX_CSV' | 'BACKUP_CSV' | 'BACKUP_JSON' | null
+  >(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportSuccess, setExportSuccess] = useState<string | null>(null);
 
   // Progressive disclosure triggers
   const [isFiltersOpen, setIsFiltersOpen] = useState<boolean>(false);
@@ -149,11 +201,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setSelectedEventId('ALL');
     setSearchTerm('');
     setExpandedDepartment(null);
+    setExportError(null);
+    setExportSuccess(null);
     setIsFiltersOpen(false);
     setIsSearchOpen(false);
     setIsBackupMenuOpen(false);
     setDateContextAnchor(new Date());
   }, [institutionId, tz]);
+
+  // Prevent stale unauthorized department selection for Department Managers
+  useEffect(() => {
+    if (
+      isScopedDepartmentManager &&
+      selectedDepartment !== 'ALL' &&
+      !isDepartmentInManagedScope(normalizedManagedDepartments, selectedDepartment)
+    ) {
+      setSelectedDepartment('ALL');
+    }
+  }, [isScopedDepartmentManager, normalizedManagedDepartments, selectedDepartment]);
 
   // Apply contextual event report navigation when invoked from Event Management or Dashboard
   useEffect(() => {
@@ -170,12 +235,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   // Guard against stale event selection if event is deleted or absent
   useEffect(() => {
-    if (selectedEventId === 'ALL' || events.length === 0) return;
-    if (!events.some((ev) => ev.id === selectedEventId)) {
+    if (selectedEventId === 'ALL' || scopedEvents.length === 0) return;
+    if (!scopedEvents.some((ev) => ev.id === selectedEventId)) {
       setSelectedEventId('ALL');
       if (onClearContextualReport) onClearContextualReport();
     }
-  }, [events, selectedEventId, onClearContextualReport]);
+  }, [scopedEvents, selectedEventId, onClearContextualReport]);
 
   // Refresh default End Date context when window regains focus or visibility
   useEffect(() => {
@@ -208,12 +273,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const dateRangeBounds = useMemo(
     () =>
       resolveDateRangeBounds({
-        events,
-        attendanceRecords,
+        events: scopedEvents,
+        attendanceRecords: scopedAttendanceRecords,
         timezone: tz,
         now: dateContextAnchor
       }),
-    [events, attendanceRecords, tz, dateContextAnchor]
+    [scopedEvents, scopedAttendanceRecords, tz, dateContextAnchor]
   );
 
   const effectiveStartDate = customStartDate ?? dateRangeBounds.earliestDate;
@@ -226,37 +291,40 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     (isCustomDateRange ? 1 : 0) +
     (searchTerm.trim() ? 1 : 0);
 
-  const lastClosedEvent = useMemo(() => getLastClosedEvent(events), [events]);
+  const lastClosedEvent = useMemo(() => getLastClosedEvent(scopedEvents), [scopedEvents]);
 
   const lastClosedSummary = useMemo(() => {
     if (!lastClosedEvent) return null;
     return computeSingleEventSummary({
       event: lastClosedEvent,
-      staffList,
-      attendanceRecords
+      staffList: scopedStaffList,
+      attendanceRecords: scopedAttendanceRecords
     });
-  }, [lastClosedEvent, staffList, attendanceRecords]);
+  }, [lastClosedEvent, scopedStaffList, scopedAttendanceRecords]);
 
   const selectedEventObject = useMemo(
-    () => (selectedEventId !== 'ALL' ? events.find((ev) => ev.id === selectedEventId) || null : null),
-    [events, selectedEventId]
+    () =>
+      selectedEventId !== 'ALL'
+        ? scopedEvents.find((ev) => ev.id === selectedEventId) || null
+        : null,
+    [scopedEvents, selectedEventId]
   );
 
   const selectedEventSummary = useMemo(() => {
     if (!selectedEventObject) return null;
     return computeSingleEventSummary({
       event: selectedEventObject,
-      staffList,
-      attendanceRecords
+      staffList: scopedStaffList,
+      attendanceRecords: scopedAttendanceRecords
     });
-  }, [selectedEventObject, staffList, attendanceRecords]);
+  }, [selectedEventObject, scopedStaffList, scopedAttendanceRecords]);
 
   const matrix = useMemo(
     () =>
       buildAttendanceMatrix({
-        staffList,
-        events,
-        attendanceRecords,
+        staffList: scopedStaffList,
+        events: scopedEvents,
+        attendanceRecords: scopedAttendanceRecords,
         timezone: tz,
         filters: {
           department: selectedDepartment,
@@ -268,9 +336,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         }
       }),
     [
-      staffList,
-      events,
-      attendanceRecords,
+      scopedStaffList,
+      scopedEvents,
+      scopedAttendanceRecords,
       tz,
       selectedDepartment,
       selectedEventId,
@@ -281,17 +349,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     ]
   );
 
+  const scopedAvailableDepartments = useMemo(() => {
+    if (!isScopedDepartmentManager) return matrix.availableDepartments;
+    return matrix.availableDepartments.filter((dept) =>
+      isDepartmentInManagedScope(normalizedManagedDepartments, dept)
+    );
+  }, [matrix.availableDepartments, isScopedDepartmentManager, normalizedManagedDepartments]);
+
   const eventNameMap = useMemo(() => {
     const map = new Map<string, string>();
-    events.forEach((ev) => {
+    scopedEvents.forEach((ev) => {
       map.set(ev.id, ev.name);
     });
     return map;
-  }, [events]);
+  }, [scopedEvents]);
 
   const filteredLogRecords = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
-    return attendanceRecords.filter((rec) => {
+    return scopedAttendanceRecords.filter((rec) => {
       if (selectedEventId !== 'ALL' && rec.eventId !== selectedEventId) return false;
       if (selectedDepartment !== 'ALL' && rec.staffDepartment !== selectedDepartment) return false;
 
@@ -314,7 +389,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       return true;
     });
   }, [
-    attendanceRecords,
+    scopedAttendanceRecords,
     eventNameMap,
     selectedEventId,
     selectedDepartment,
@@ -343,44 +418,165 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setViewMode('MATRIX');
   };
 
-  const handleExportAllCSV = () => {
-    const csv = exportAllRecordsCSV({ events, attendanceRecords, timezone: tz });
-    const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
-    const stamp = getCurrentDateInTimezone(tz);
-    setIsBackupMenuOpen(false);
-    triggerFileDownload(csv, `Backup_Semua_Kehadiran_${safeInst}_${stamp}.csv`, 'text/csv;charset=utf-8;');
+  const handleExportPDF = async () => {
+    if (isExporting) return;
+    setExportError(null);
+    setExportSuccess(null);
+    setIsExporting('PDF');
+    try {
+      const pdfMode = viewMode === 'DEPARTMENT' ? 'DEPARTMENT' : 'MATRIX';
+      const reportData = await fetchAuthorizedAttendanceReport({
+        institutionId,
+        reportScope: pdfMode,
+        department: selectedDepartment,
+        eventId: selectedEventId,
+        startDate: isCustomDateRange ? effectiveStartDate : null,
+        endDate: isCustomDateRange ? effectiveEndDate : null
+      });
+
+      const result = generateAttendanceReportPdf({
+        reportData,
+        mode: pdfMode,
+        filters: {
+          department: selectedDepartment,
+          eventId: selectedEventId,
+          startDate: isCustomDateRange ? effectiveStartDate : '',
+          endDate: isCustomDateRange ? effectiveEndDate : '',
+          searchTerm,
+          isCustomDateRange
+        },
+        download: true
+      });
+      setExportSuccess(
+        `Laporan PDF ${result.filename} (${result.totalPages} halaman) berjaya dimuat turun.`
+      );
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal menjana laporan PDF kehadiran.'
+      );
+    } finally {
+      setIsExporting(null);
+    }
   };
 
-  const handleExportJSONBackup = () => {
-    const json = buildInstitutionJSONBackup({
-      institutionId,
-      institutionName,
-      timezone: tz,
-      staffList,
-      events,
-      attendanceRecords
-    });
-    const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
-    const stamp = getCurrentDateInTimezone(tz);
+  const handleExportAllCSV = async () => {
+    if (!isInstitutionAdmin || isExporting) return;
+    setExportError(null);
+    setExportSuccess(null);
     setIsBackupMenuOpen(false);
-    triggerFileDownload(json, `Backup_StaffAttend_${safeInst}_${stamp}.json`, 'application/json;charset=utf-8;');
+    setIsExporting('BACKUP_CSV');
+    try {
+      const reportData = await fetchAuthorizedAttendanceReport({
+        institutionId,
+        reportScope: 'INSTITUTION_BACKUP'
+      });
+      const csv = exportAllRecordsCSV({
+        events: reportData.events,
+        attendanceRecords: reportData.attendanceRecords,
+        timezone: reportData.metadata.timezone
+      });
+      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
+      const stamp = getCurrentDateInTimezone(reportData.metadata.timezone);
+      const filename = `Backup_Semua_Kehadiran_${safeInst}_${stamp}.csv`;
+      triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
+      setExportSuccess(`Sandaran CSV institusi ${filename} berjaya dimuat turun.`);
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal memuat turun sandaran CSV institusi.'
+      );
+    } finally {
+      setIsExporting(null);
+    }
   };
 
-  const handleExportFilteredMatrixCSV = () => {
-    const csv = exportMatrixToCSV({
-      columns: matrix.columns,
-      rows: matrix.rows
-    });
-    const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
-    const deptSuffix =
-      selectedDepartment !== 'ALL'
-        ? `_${selectedDepartment.replace(/[^a-zA-Z0-9_-]/g, '_')}`
-        : '';
-    triggerFileDownload(
-      csv,
-      `Matriks_Kehadiran_${safeInst}${deptSuffix}_${effectiveStartDate}_ke_${effectiveEndDate}.csv`,
-      'text/csv;charset=utf-8;'
-    );
+  const handleExportJSONBackup = async () => {
+    if (!isInstitutionAdmin || isExporting) return;
+    setExportError(null);
+    setExportSuccess(null);
+    setIsBackupMenuOpen(false);
+    setIsExporting('BACKUP_JSON');
+    try {
+      const reportData = await fetchAuthorizedAttendanceReport({
+        institutionId,
+        reportScope: 'INSTITUTION_BACKUP'
+      });
+      const json = buildInstitutionJSONBackup({
+        institutionId: reportData.metadata.institutionId,
+        institutionName: reportData.metadata.institutionName,
+        timezone: reportData.metadata.timezone,
+        staffList: reportData.staff,
+        events: reportData.events,
+        attendanceRecords: reportData.attendanceRecords
+      });
+      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
+      const stamp = getCurrentDateInTimezone(reportData.metadata.timezone);
+      const filename = `Backup_StaffAttend_${safeInst}_${stamp}.json`;
+      triggerFileDownload(json, filename, 'application/json;charset=utf-8;');
+      setExportSuccess(`Sandaran JSON institusi ${filename} berjaya dimuat turun.`);
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal memuat turun sandaran JSON institusi.'
+      );
+    } finally {
+      setIsExporting(null);
+    }
+  };
+
+  const handleExportFilteredMatrixCSV = async () => {
+    if (isExporting) return;
+    setExportError(null);
+    setExportSuccess(null);
+    setIsExporting('MATRIX_CSV');
+    try {
+      const reportData = await fetchAuthorizedAttendanceReport({
+        institutionId,
+        reportScope: 'MATRIX',
+        department: selectedDepartment,
+        eventId: selectedEventId,
+        startDate: isCustomDateRange ? effectiveStartDate : null,
+        endDate: isCustomDateRange ? effectiveEndDate : null
+      });
+      const authorizedMatrix = buildAttendanceMatrix({
+        staffList: reportData.staff,
+        events: reportData.events,
+        attendanceRecords: reportData.attendanceRecords,
+        timezone: reportData.metadata.timezone,
+        filters: {
+          department: selectedDepartment,
+          eventId: selectedEventId,
+          startDate: isCustomDateRange ? effectiveStartDate : '',
+          endDate: isCustomDateRange ? effectiveEndDate : '',
+          searchTerm,
+          isCustomDateRange
+        }
+      });
+      const csv = exportMatrixToCSV({
+        columns: authorizedMatrix.columns,
+        rows: authorizedMatrix.rows
+      });
+      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
+      const deptSuffix =
+        selectedDepartment !== 'ALL'
+          ? `_${selectedDepartment.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+          : '';
+      const filename = `Matriks_Kehadiran_${safeInst}${deptSuffix}_${effectiveStartDate}_ke_${effectiveEndDate}.csv`;
+      triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
+      setExportSuccess(`Fail matriks CSV ${filename} berjaya dimuat turun.`);
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal mengeksport matriks kehadiran ke CSV.'
+      );
+    } finally {
+      setIsExporting(null);
+    }
   };
 
   const handlePrintReport = () => {
@@ -457,58 +653,69 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </h2>
             <p className="text-xs text-slate-400 font-mono tabular-nums">
               {institutionName || institutionId} · {tz}
+              {isScopedDepartmentManager && normalizedManagedDepartments.length > 0
+                ? ` · Skop Jabatan: ${normalizedManagedDepartments.join(', ')}`
+                : ''}
             </p>
           </div>
 
-          {/* Secondary Action: Backup Data Menu */}
-          <div className="relative self-start sm:self-auto" ref={backupMenuRef}>
-            <button
-              id="reports-backup-menu-btn"
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={isBackupMenuOpen}
-              onClick={() => setIsBackupMenuOpen((prev) => !prev)}
-              className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Backup Data</span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            {isBackupMenuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 mt-1.5 w-52 bg-slate-950 border border-slate-700 rounded-xl shadow-xl py-1 z-40 text-xs"
+          {/* Secondary Action: Institution-Wide Backup Data Menu (Admin Only) */}
+          {isInstitutionAdmin && (
+            <div className="relative self-start sm:self-auto" ref={backupMenuRef}>
+              <button
+                id="reports-backup-menu-btn"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={isBackupMenuOpen}
+                disabled={isExporting !== null}
+                onClick={() => setIsBackupMenuOpen((prev) => !prev)}
+                className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <button
-                  id="reports-backup-all-csv-btn"
-                  type="button"
-                  role="menuitem"
-                  onClick={handleExportAllCSV}
-                  disabled={attendanceRecords.length === 0}
-                  title={
-                    attendanceRecords.length === 0
-                      ? 'Tiada rekod kehadiran untuk dieksport'
-                      : 'Muat turun semua transaksi kehadiran dalam format CSV'
-                  }
-                  className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                {isExporting === 'BACKUP_CSV' || isExporting === 'BACKUP_JSON' ? (
+                  <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-indigo-400" />
+                )}
+                <span>Backup Data</span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+
+              {isBackupMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-52 bg-slate-950 border border-slate-700 rounded-xl shadow-xl py-1 z-40 text-xs"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Backup Semua (CSV)</span>
-                </button>
-                <button
-                  id="reports-backup-json-btn"
-                  type="button"
-                  role="menuitem"
-                  onClick={handleExportJSONBackup}
-                  className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                >
-                  <FileJson className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                  <span>Backup JSON</span>
-                </button>
-              </div>
-            )}
-          </div>
+                  <button
+                    id="reports-backup-all-csv-btn"
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportAllCSV}
+                    disabled={attendanceRecords.length === 0 || isExporting !== null}
+                    title={
+                      attendanceRecords.length === 0
+                        ? 'Tiada rekod kehadiran untuk dieksport'
+                        : 'Muat turun semua transaksi kehadiran dalam format CSV'
+                    }
+                    className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>Backup Semua (CSV)</span>
+                  </button>
+                  <button
+                    id="reports-backup-json-btn"
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportJSONBackup}
+                    disabled={isExporting !== null}
+                    className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileJson className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                    <span>Backup JSON</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Navigation Destinations + Progressive Disclosure Triggers */}
@@ -605,10 +812,29 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   <span>Cetak</span>
                 </button>
                 <button
+                  id="reports-export-pdf-btn"
+                  type="button"
+                  onClick={handleExportPDF}
+                  disabled={matrix.rows.length === 0 || isExporting !== null}
+                  title={
+                    matrix.rows.length === 0
+                      ? 'Tiada baris data untuk dijana ke PDF'
+                      : 'Muat turun laporan PDF kendiri yang boleh dikongsi tanpa log masuk'
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {isExporting === 'PDF' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isExporting === 'PDF' ? 'Menjana PDF...' : 'Muat Turun PDF'}</span>
+                </button>
+                <button
                   id="reports-export-matrix-csv-btn"
                   type="button"
                   onClick={handleExportFilteredMatrixCSV}
-                  disabled={matrix.rows.length === 0}
+                  disabled={matrix.rows.length === 0 || isExporting !== null}
                   title={
                     matrix.rows.length === 0
                       ? 'Tiada baris data untuk dieksport mengikut tapisan semasa'
@@ -616,13 +842,59 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   }
                   className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Eksport</span>
+                  {isExporting === 'MATRIX_CSV' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isExporting === 'MATRIX_CSV' ? 'Mengeksport...' : 'Eksport'}</span>
                 </button>
               </>
             )}
           </div>
         </div>
+
+        {exportSuccess && (
+          <div
+            id="reports-export-success-banner"
+            role="status"
+            className="flex items-start justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3.5 py-2.5 text-xs text-emerald-200"
+          >
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>{exportSuccess}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExportSuccess(null)}
+              aria-label="Tutup mesej kejayaan eksport"
+              className="text-emerald-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {exportError && (
+          <div
+            id="reports-export-error-banner"
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{exportError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExportError(null)}
+              aria-label="Tutup mesej ralat eksport"
+              className="text-rose-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Progressive Disclosure: Staff Search Input */}
         {(isSearchOpen || searchTerm.trim() !== '') && (
@@ -666,8 +938,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   onChange={(e) => setSelectedDepartment(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
                 >
-                  <option value="ALL">Semua Jabatan ({matrix.availableDepartments.length})</option>
-                  {matrix.availableDepartments.map((dept) => (
+                  <option value="ALL">
+                    {isScopedDepartmentManager
+                      ? `Semua Jabatan Seliaan (${scopedAvailableDepartments.length})`
+                      : `Semua Jabatan (${scopedAvailableDepartments.length})`}
+                  </option>
+                  {scopedAvailableDepartments.map((dept) => (
                     <option key={dept} value={dept}>
                       {dept}
                     </option>

@@ -106,6 +106,10 @@ export interface InstitutionAdminAppointment {
 
 export type AccessRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED';
 
+export type AccessRequestStatusFilter = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export type ApprovableAccessRole = 'DEPARTMENT_MANAGER' | 'OPERATOR';
+
 export type InstitutionAccessStatus =
   | 'INSTITUTION_NOT_FOUND'
   | 'INSTITUTION_INACTIVE'
@@ -134,6 +138,19 @@ export interface InstitutionAccessRequest {
   status: AccessRequestStatus;
   requestedAt: string | null;
   updatedAt: string | null;
+  reviewedByUid?: string;
+  reviewedByEmail?: string;
+  reviewedAt?: string | null;
+  assignedRole?: ApprovableAccessRole | 'VIEWER';
+  assignedDepartments?: string[];
+  rejectionNote?: string;
+}
+
+export interface AccessRequestCounts {
+  pending: number;
+  approved: number;
+  rejected: number;
+  total: number;
 }
 
 export interface InstitutionAccessCheckResult {
@@ -239,3 +256,31 @@ export type ActiveTab =
   | 'concept'
   | 'institution'
   | 'platform';
+
+export type AttendanceReportScope = 'MATRIX' | 'DEPARTMENT' | 'INSTITUTION_BACKUP';
+
+export interface AuthorizedReportMetadata {
+  institutionId: string;
+  institutionName: string;
+  institutionCode: string;
+  timezone: string;
+  reportScope: AttendanceReportScope;
+  scopeType: 'INSTITUTION' | 'DEPARTMENT';
+  authorizedDepartments: string[] | null;
+  requestedDepartment: string;
+  requestedEventId: string;
+  startDate: string | null;
+  endDate: string | null;
+  generatedAt: string;
+  issuerUid: string;
+  issuerEmail: string;
+  issuerRole: 'INSTITUTION_ADMIN' | 'DEPARTMENT_MANAGER';
+}
+
+export interface AuthorizedAttendanceReportPayload {
+  metadata: AuthorizedReportMetadata;
+  staff: Staff[];
+  events: EventItem[];
+  attendanceRecords: AttendanceRecord[];
+}
+

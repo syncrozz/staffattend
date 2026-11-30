@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  RefreshCw,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -94,6 +95,7 @@ export interface InstitutionAccessEntryCardProps {
   onSignInWithGoogle: () => void;
   onSubmitAccessRequest: () => void;
   onEnterInstitution: (institutionId: string) => void;
+  onRefreshStatus?: () => void;
   onReturnHome: () => void;
   onSignOut: () => void;
 }
@@ -120,12 +122,15 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
   onSignInWithGoogle,
   onSubmitAccessRequest,
   onEnterInstitution,
+  onRefreshStatus,
   onReturnHome,
   onSignOut
 }) => {
   const isInvalidOrMissing =
     !isLoadingInstitution && (!institution || lookupReason === 'INVALID_SLUG' || lookupReason === 'NOT_FOUND');
   const isInactiveInstitution = Boolean(institution && institution.status !== 'ACTIVE');
+  const isLegacyViewerMember =
+    accessStatus === 'ACTIVE_MEMBER' && memberRole === 'VIEWER' && !isPlatformOwner;
   const formattedRequestTime = formatDateTime(accessRequest?.requestedAt);
 
   return (
@@ -351,8 +356,34 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
               </div>
             ) : (
               <>
-                {/* Status 1: Active Member or Platform Owner */}
-                {(accessStatus === 'ACTIVE_MEMBER' || isPlatformOwner) && (
+                {/* Status 1A: Legacy Deprecated VIEWER */}
+                {isLegacyViewerMember && (
+                  <div
+                    id="slug-legacy-viewer-state"
+                    role="alert"
+                    className="p-4 rounded-2xl bg-amber-950/40 border border-amber-500/40 space-y-2.5"
+                  >
+                    <div className="flex items-start space-x-3">
+                      <ShieldAlert className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <div className="flex items-center flex-wrap gap-2">
+                          <h3 className="text-sm font-bold text-white">
+                            Peranan Legasi VIEWER Ditamatkan
+                          </h3>
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/35 text-[10px] font-bold text-amber-200 uppercase">
+                            LEGACY VIEWER
+                          </span>
+                        </div>
+                        <p className="text-xs text-amber-100/90 leading-relaxed">
+                          Keahlian legasi <code className="font-mono text-amber-200">VIEWER</code> bagi <strong>{institution.name}</strong> tidak lagi mempunyai akses operasi. Sila hubungi Pentadbir Institusi anda untuk penetapan peranan aktif (<code className="font-mono text-white">OPERATOR</code> atau <code className="font-mono text-white">DEPARTMENT_MANAGER</code>).
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Status 1B: Active Operational Member or Platform Owner */}
+                {(accessStatus === 'ACTIVE_MEMBER' || isPlatformOwner) && !isLegacyViewerMember && (
                   <div
                     id="slug-active-member-state"
                     className="p-4 rounded-2xl bg-emerald-950/35 border border-emerald-500/35 space-y-3"
@@ -360,12 +391,32 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                     <div className="flex items-start space-x-3">
                       <ShieldCheck className="w-5 h-5 text-emerald-400 flex-shrink-0 mt-0.5" />
                       <div className="space-y-1">
-                        <h3 className="text-sm font-bold text-white">Akses Institusi Aktif</h3>
+                        <div className="flex items-center flex-wrap gap-2">
+                          <h3 className="text-sm font-bold text-white">
+                            {accessRequest?.status === 'APPROVED' && !isPlatformOwner
+                              ? 'Permintaan Akses Diluluskan'
+                              : 'Akses Institusi Aktif'}
+                          </h3>
+                          {accessRequest?.status === 'APPROVED' && !isPlatformOwner && (
+                            <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/35 text-[10px] font-bold text-emerald-200 uppercase">
+                              APPROVED
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-emerald-200/90 leading-relaxed">
-                          {memberRole
+                          {accessRequest?.status === 'APPROVED' && memberRole && !isPlatformOwner
+                            ? `Permintaan akses anda bagi ${institution.name} telah diluluskan dengan peranan ${memberRole}.`
+                            : memberRole
                             ? `Akaun anda mempunyai keahlian aktif (${memberRole}) bagi ${institution.name}.`
                             : `Akaun Platform Owner disahkan untuk mengurus ${institution.name}.`}
                         </p>
+                        {accessRequest?.assignedRole === 'DEPARTMENT_MANAGER' &&
+                          accessRequest.assignedDepartments &&
+                          accessRequest.assignedDepartments.length > 0 && (
+                            <p className="text-[11px] text-emerald-100/85">
+                              Jabatan seliaan: <strong>{accessRequest.assignedDepartments.join(', ')}</strong>
+                            </p>
+                          )}
                       </div>
                     </div>
                     <button
@@ -388,7 +439,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                   >
                     <div className="flex items-start space-x-3">
                       <Clock className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
-                      <div className="space-y-1">
+                      <div className="space-y-1 flex-1">
                         <div className="flex items-center flex-wrap gap-2">
                           <h3 className="text-sm font-bold text-white">
                             {submitJustCreated
@@ -409,6 +460,17 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                         )}
                       </div>
                     </div>
+                    {onRefreshStatus && (
+                      <button
+                        id="slug-refresh-status-btn"
+                        type="button"
+                        onClick={onRefreshStatus}
+                        className="w-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-100 font-semibold text-xs py-2 px-3 rounded-xl flex items-center justify-center space-x-1.5 cursor-pointer transition-colors"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Semak Semula Status Kelulusan</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -431,6 +493,14 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                         <p className="text-xs text-rose-200/90 leading-relaxed">
                           Permintaan akses anda ke <strong>{institution.name}</strong> sebelum ini telah ditolak oleh pentadbir institusi. Sila hubungi pentadbir institusi anda untuk maklumat lanjut.
                         </p>
+                        {accessRequest?.rejectionNote && (
+                          <p
+                            id="slug-rejection-note"
+                            className="text-[11px] text-rose-100 bg-rose-950/60 border border-rose-500/30 rounded-lg px-2.5 py-1.5 mt-1.5"
+                          >
+                            Nota pentadbir: {accessRequest.rejectionNote}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -640,9 +710,17 @@ export const InstitutionAccessEntryView: React.FC<InstitutionAccessEntryViewProp
       if (statusResult.institution) {
         setInstitution(statusResult.institution);
       }
+      const isNewlyApprovedRequest = statusResult.accessRequest?.status === 'APPROVED';
+      const isLegacyViewerRole =
+        statusResult.accessStatus === 'ACTIVE_MEMBER' &&
+        statusResult.memberRole === 'VIEWER' &&
+        !statusResult.isPlatformOwner &&
+        !isPlatformOwner;
       if (
         statusResult.institution &&
         statusResult.institution.status === 'ACTIVE' &&
+        !isNewlyApprovedRequest &&
+        !isLegacyViewerRole &&
         (statusResult.accessStatus === 'ACTIVE_MEMBER' || statusResult.isPlatformOwner || isPlatformOwner)
       ) {
         onEnterInstitution(statusResult.institution.institutionId);
@@ -733,6 +811,9 @@ export const InstitutionAccessEntryView: React.FC<InstitutionAccessEntryViewProp
         void handleSubmitAccessRequest();
       }}
       onEnterInstitution={onEnterInstitution}
+      onRefreshStatus={() => {
+        void refreshAccessStatus();
+      }}
       onReturnHome={onReturnHome}
       onSignOut={() => {
         void signOutUser();

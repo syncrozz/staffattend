@@ -10,10 +10,11 @@ import {
 } from './types';
 import { useAuth } from './contexts/AuthContext';
 import { useInstitution } from './contexts/InstitutionContext';
-import { attendanceEngine } from './services/attendanceEngine';
+import { attendanceEngine, OperationalSubscriptionScope } from './services/attendanceEngine';
 
 import { LoginView } from './components/LoginView';
 import { PendingAccessView } from './components/PendingAccessView';
+import { LegacyViewerNoticeView } from './components/LegacyViewerNoticeView';
 import { InstitutionAccessEntryView } from './components/InstitutionAccessEntryView';
 import { parseInstitutionPath, ParsedInstitutionPath } from './utils/institutionSlug';
 import { resolveInstitutionTimezone } from './utils/eventDate';
@@ -29,6 +30,13 @@ import { InstitutionSettingsView } from './components/InstitutionSettingsView';
 import { PlatformAdminView } from './components/PlatformAdminView';
 import { CSVImportModal } from './components/CSVImportModal';
 import { canActorManageSession } from './utils/departmentManager';
+import {
+  extractRequestedTabFromLocation,
+  getDefaultTabForRole,
+  isTabAuthorized,
+  resolveAuthorizedTab,
+  type RoleNavigationContext
+} from './utils/roleNavigation';
 
 export default function App() {
   const {
@@ -49,13 +57,20 @@ export default function App() {
     isDepartmentManager,
     managedDepartments,
     isOperator,
-    isViewer,
+    isOperatorOnly,
+    isLegacyViewer,
+    isInstitutionSuspended,
+    canViewOperationalData,
     allInstitutions,
     institutionReady,
     selectInstitution
   } = useInstitution();
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    typeof window !== 'undefined'
+      ? extractRequestedTabFromLocation(window.location) || 'dashboard'
+      : 'dashboard'
+  );
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -77,14 +92,51 @@ export default function App() {
 
   const slugGateActive = entryPath.hasSlugAttempt && !slugGateDismissed;
 
+  const navContext: RoleNavigationContext = useMemo(
+    () => ({
+      isPlatformOwner,
+      hasActiveInstitution: Boolean(activeInstitutionId),
+      isInstitutionActive: activeInstitution?.status === 'ACTIVE',
+      isInstitutionAdmin,
+      isDepartmentManager,
+      isOperator,
+      isOperatorOnly,
+      isLegacyViewer,
+      canViewOperationalData
+    }),
+    [
+      isPlatformOwner,
+      activeInstitutionId,
+      activeInstitution?.status,
+      isInstitutionAdmin,
+      isDepartmentManager,
+      isOperator,
+      isOperatorOnly,
+      isLegacyViewer,
+      canViewOperationalData
+    ]
+  );
+
+  const handleTabChange = (requestedTab: ActiveTab) => {
+    setActiveTab(resolveAuthorizedTab(requestedTab, navContext));
+  };
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const handlePopState = () => {
+    const handleLocationChange = () => {
       setEntryPath(parseInstitutionPath(window.location.pathname));
       setSlugGateDismissed(false);
+      const requestedTab = extractRequestedTabFromLocation(window.location);
+      if (requestedTab) {
+        setActiveTab(requestedTab);
+      }
     };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    window.addEventListener('popstate', handleLocationChange);
+    window.addEventListener('hashchange', handleLocationChange);
+    return () => {
+      window.removeEventListener('popstate', handleLocationChange);
+      window.removeEventListener('hashchange', handleLocationChange);
+    };
   }, []);
 
   // Merge institutions available to user for Header Switcher
@@ -107,23 +159,53 @@ export default function App() {
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [memberships, allInstitutions]);
 
-  // Tenant-scoped real-time Firestore subscriptions (only attached when authenticated & active member)
+  const managedDepartmentsKey = managedDepartments.join('\u0000');
+
+  // Role- and tenant-scoped real-time Firestore subscriptions (satisfies Firestore Rules)
   useEffect(() => {
-    if (slugGateActive || !user || !activeInstitutionId || !isViewer) {
+    if (
+      slugGateActive ||
+      !user ||
+      !activeInstitutionId ||
+      activeInstitution?.status !== 'ACTIVE' ||
+      !isOperator ||
+      isLegacyViewer ||
+      !effectiveRole ||
+      effectiveRole === 'VIEWER'
+    ) {
       setStaffList([]);
       setEvents([]);
       setAttendanceRecords([]);
+      setSelectedEventId(null);
+      setRecentlyClosedEventId(null);
+      setReportContext(null);
+      setIsCSVModalOpen(false);
       return;
     }
+
+    const scope: OperationalSubscriptionScope = {
+      role: effectiveRole,
+      managedDepartments,
+      actorUid: user.uid
+    };
 
     setStaffList([]);
     setEvents([]);
     setAttendanceRecords([]);
-    const unsubStaff = attendanceEngine.subscribeStaff(activeInstitutionId, setStaffList);
-    const unsubEvents = attendanceEngine.subscribeEvents(activeInstitutionId, setEvents);
+    const unsubStaff = canViewOperationalData
+      ? attendanceEngine.subscribeStaff(activeInstitutionId, setStaffList, undefined, scope)
+      : () => {};
+    const unsubEvents = attendanceEngine.subscribeEvents(
+      activeInstitutionId,
+      setEvents,
+      undefined,
+      scope
+    );
     const unsubRecords = attendanceEngine.subscribeAttendanceRecords(
       activeInstitutionId,
-      setAttendanceRecords
+      setAttendanceRecords,
+      undefined,
+      scope
     );
 
     return () => {
@@ -131,7 +213,17 @@ export default function App() {
       unsubEvents();
       unsubRecords();
     };
-  }, [slugGateActive, user, activeInstitutionId, isViewer]);
+  }, [
+    slugGateActive,
+    user,
+    activeInstitutionId,
+    activeInstitution?.status,
+    isOperator,
+    isLegacyViewer,
+    canViewOperationalData,
+    effectiveRole,
+    managedDepartmentsKey
+  ]);
 
   useEffect(() => {
     setRecentlyClosedEventId(null);
@@ -183,20 +275,35 @@ export default function App() {
     setPendingOpenEventSelection(null);
   }, [activeInstitutionId, events, pendingOpenEventSelection]);
 
-  // Route guard when role or institution context changes
+  // Route guard when role, institution context, or manual URL tab changes
   useEffect(() => {
-    if (isPlatformOwner && !activeInstitutionId && activeTab !== 'concept') {
-      setActiveTab('platform');
-      return;
+    if (!authReady || !membershipsLoaded || !institutionReady) return;
+    if (isLegacyViewer) return;
+
+    const authorizedTab = resolveAuthorizedTab(activeTab, navContext);
+    if (authorizedTab !== activeTab) {
+      setActiveTab(authorizedTab);
     }
-    if (activeTab === 'scanner' && !isOperator) {
-      setActiveTab('dashboard');
-    } else if (activeTab === 'institution' && !isInstitutionAdmin && !isPlatformOwner) {
-      setActiveTab('dashboard');
-    } else if (activeTab === 'platform' && !isPlatformOwner) {
-      setActiveTab('dashboard');
+
+    // Strip unauthorized manual URL ?tab= or #tab attempts so direct URL entry cannot linger
+    if (typeof window !== 'undefined' && !slugGateActive) {
+      const requestedFromUrl = extractRequestedTabFromLocation(window.location);
+      if (requestedFromUrl && !isTabAuthorized(requestedFromUrl, navContext)) {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('tab');
+        cleanUrl.hash = '';
+        window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}`);
+      }
     }
-  }, [activeTab, activeInstitutionId, isPlatformOwner, isInstitutionAdmin, isOperator]);
+  }, [
+    authReady,
+    membershipsLoaded,
+    institutionReady,
+    activeTab,
+    navContext,
+    isLegacyViewer,
+    slugGateActive
+  ]);
 
   // Auth / Tenant Initialization Gate
   if (!authReady || !membershipsLoaded || !institutionReady) {
@@ -217,7 +324,7 @@ export default function App() {
         hasOtherWorkspace={Boolean(user && (isPlatformOwner || memberships.length > 0))}
         onEnterInstitution={(institutionId) => {
           selectInstitution(institutionId);
-          setActiveTab('dashboard');
+          setActiveTab(getDefaultTabForRole(navContext));
           setSlugGateDismissed(true);
         }}
         onReturnHome={() => {
@@ -239,6 +346,92 @@ export default function App() {
   // Non-Platform-Owners without any active institution membership see Pending Access screen
   if (!isPlatformOwner && !activeInstitutionId) {
     return <PendingAccessView />;
+  }
+
+  // Legacy VIEWER accounts are deprecated and denied operational workspace access
+  if (isLegacyViewer) {
+    const activeSummary = memberships.find((m) => m.institutionId === activeInstitutionId);
+    const otherOperationalInstitutions = memberships.filter(
+      (m) => m.status === 'ACTIVE' && m.role !== 'VIEWER' && m.institutionId !== activeInstitutionId
+    );
+    return (
+      <LegacyViewerNoticeView
+        userEmail={user.email || ''}
+        institutionName={activeSummary?.institutionName || activeInstitution?.name || activeInstitutionId || ''}
+        institutionCode={activeSummary?.institutionCode || activeInstitution?.code}
+        otherOperationalInstitutions={otherOperationalInstitutions}
+        onSelectInstitution={(institutionId) => {
+          selectInstitution(institutionId);
+        }}
+        onSignOut={() => {
+          void signOutUser();
+        }}
+      />
+    );
+  }
+
+  // Suspended institutions immediately block operational workspace access for non-Platform-Owners
+  if (!isPlatformOwner && isInstitutionSuspended && activeInstitutionId) {
+    const otherActiveInstitutions = memberships.filter(
+      (m) => m.status === 'ACTIVE' && m.role !== 'VIEWER' && m.institutionId !== activeInstitutionId
+    );
+    return (
+      <div
+        id="institution-suspended-notice"
+        className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6"
+      >
+        <div className="max-w-lg w-full bg-slate-900 border border-amber-500/40 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h1 className="text-lg font-bold text-white">Institusi Tidak Aktif / Digantung</h1>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Akses operasi bagi institusi{' '}
+                <strong className="text-white">
+                  {activeInstitution?.name || activeInstitutionId}
+                  {activeInstitution?.code ? ` (${activeInstitution.code})` : ''}
+                </strong>{' '}
+                sedang digantung buat sementara waktu. Imbasan kehadiran, direktori staf dan laporan tidak tersedia sehingga institusi diaktifkan semula oleh Platform Owner.
+              </p>
+            </div>
+          </div>
+
+          {otherActiveInstitutions.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-slate-800">
+              <p className="text-xs font-semibold text-slate-300">Tukar ke institusi aktif anda yang lain:</p>
+              <div className="flex flex-wrap gap-2">
+                {otherActiveInstitutions.map((m) => (
+                  <button
+                    key={m.institutionId}
+                    type="button"
+                    onClick={() => selectInstitution(m.institutionId)}
+                    className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {m.institutionName} ({m.institutionCode})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+            <span className="text-[11px] text-slate-400 truncate">{user.email}</span>
+            <button
+              id="suspended-institution-signout-btn"
+              type="button"
+              onClick={() => {
+                void signOutUser();
+              }}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Log Keluar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const activeEvent = events.find((event) => event.id === selectedEventId && event.status === 'OPEN') || null;
@@ -330,11 +523,11 @@ export default function App() {
   };
 
   const handleProcessScan = async (qrString: string, method: ScanMethod, eventId = activeEvent?.id): Promise<ScanResult> => {
-    if (!activeInstitutionId || !isOperator) {
+    if (!activeInstitutionId || !isOperator || isLegacyViewer || !effectiveRole || effectiveRole === 'VIEWER') {
       return {
         status: 'PERMISSION_DENIED',
         title: '✕ AKSES DITOLAK',
-        message: 'Akaun anda tidak mempunyai peranan Operator atau Admin institusi ini.'
+        message: 'Akaun anda tidak mempunyai peranan operasi aktif untuk merekod imbasan kehadiran di institusi ini.'
       };
     }
 
@@ -344,7 +537,9 @@ export default function App() {
       method,
       recordedByUid: user.uid,
       activeEventId: eventId,
-      qrPrefix: activeSettings?.qrPrefix || 'STAFF'
+      qrPrefix: activeSettings?.qrPrefix || 'STAFF',
+      actorRole: effectiveRole,
+      managedDepartments
     });
   };
 
@@ -395,11 +590,11 @@ export default function App() {
         canScan={isOperator && Boolean(activeInstitutionId)}
         onSelectInstitution={(id) => {
           selectInstitution(id);
-          setActiveTab('dashboard');
+          handleTabChange(getDefaultTabForRole(navContext));
         }}
         onToggleSound={(enabled) => setSoundEnabled(enabled)}
         onOpenScanner={() => {
-          if (isOperator) setActiveTab('scanner');
+          if (isOperator) handleTabChange('scanner');
         }}
         onCloseActiveEvent={(eventId) => handleSetEventStatus(eventId, 'CLOSED')}
         onSignOut={() => {
@@ -410,18 +605,19 @@ export default function App() {
       <div className="flex-1 max-w-7xl w-full mx-auto flex flex-col md:flex-row">
         <SidebarNav
           activeTab={activeTab}
-          onTabChange={(tab) => setActiveTab(tab)}
+          onTabChange={handleTabChange}
           activeEventName={activeEvent?.name}
           todayCount={attendanceRecords.length}
           canScan={isOperator}
           canManageInstitution={isInstitutionAdmin || isPlatformOwner}
+          canViewOperationalConsole={canViewOperationalData}
           isPlatformOwner={isPlatformOwner}
           hasActiveInstitution={Boolean(activeInstitutionId)}
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
           {activeTab === 'platform' && isPlatformOwner && (
-            <PlatformAdminView onEnterInstitutionDashboard={() => setActiveTab('dashboard')} />
+            <PlatformAdminView onEnterInstitutionDashboard={() => handleTabChange('dashboard')} />
           )}
 
           {activeTab === 'institution' && (isInstitutionAdmin || isPlatformOwner) && (
@@ -430,7 +626,7 @@ export default function App() {
 
           {activeTab === 'concept' && <ConceptGuideView />}
 
-          {activeInstitutionId && !isViewer && activeTab !== 'platform' && activeTab !== 'institution' && activeTab !== 'concept' && (
+          {isPlatformOwner && activeInstitutionId && !isOperator && !isLegacyViewer && activeTab !== 'platform' && activeTab !== 'institution' && activeTab !== 'concept' && (
             <div className="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-6 text-xs text-amber-200 flex items-start space-x-3">
               <ShieldAlert className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -442,7 +638,7 @@ export default function App() {
             </div>
           )}
 
-          {activeInstitutionId && isViewer && activeTab === 'dashboard' && (
+          {activeInstitutionId && canViewOperationalData && activeTab === 'dashboard' && (
             <DashboardView
               activeEvent={activeEvent}
               events={events}
@@ -471,8 +667,9 @@ export default function App() {
               staffList={staffList}
               isInstitutionAdmin={isInstitutionAdmin}
               isDepartmentManager={isDepartmentManager}
+              managedDepartments={managedDepartments}
               institutionId={activeInstitutionId}
-              isInstitutionActive={!activeInstitution || activeInstitution.status === 'ACTIVE'}
+              isInstitutionActive={activeInstitution?.status === 'ACTIVE'}
               canScan={isOperator}
               allowManualOverride={activeSettings?.allowManualOverride ?? true}
               qrPrefix={activeSettings?.qrPrefix || 'STAFF'}
@@ -481,13 +678,13 @@ export default function App() {
               onSelectEvent={handleSelectEvent}
               onProcessScan={handleProcessScan}
               onGoToEvents={() => setActiveTab('events')}
-              onGoToDashboard={() => setActiveTab('dashboard')}
+              onGoToDashboard={canViewOperationalData ? () => setActiveTab('dashboard') : undefined}
               soundEnabled={soundEnabled}
               onToggleSound={(enabled) => setSoundEnabled(enabled)}
             />
           )}
 
-          {activeInstitutionId && isViewer && activeTab === 'events' && (
+          {activeInstitutionId && canViewOperationalData && activeTab === 'events' && (
             <EventManagementView
               events={events}
               attendanceRecords={attendanceRecords}
@@ -509,11 +706,13 @@ export default function App() {
             />
           )}
 
-          {activeInstitutionId && isViewer && activeTab === 'staff' && (
+          {activeInstitutionId && canViewOperationalData && activeTab === 'staff' && (
             <StaffDirectoryView
               staffList={staffList}
               institutionId={activeInstitutionId}
               isInstitutionAdmin={isInstitutionAdmin}
+              isDepartmentManager={isDepartmentManager}
+              managedDepartments={managedDepartments}
               canScan={isOperator}
               qrPrefix={activeSettings?.qrPrefix || 'STAFF'}
               onAddStaff={handleAddStaff}
@@ -523,18 +722,20 @@ export default function App() {
             />
           )}
 
-          {activeInstitutionId && isViewer && activeTab === 'reports' && (
+          {activeInstitutionId && canViewOperationalData && activeTab === 'reports' && (
             <ReportsView
               attendanceRecords={attendanceRecords}
               events={events}
               staffList={staffList}
               isInstitutionAdmin={isInstitutionAdmin}
+              isDepartmentManager={isDepartmentManager}
+              managedDepartments={managedDepartments}
               institutionId={activeInstitutionId}
               institutionName={activeInstitution?.name}
               institutionTimezone={resolvedInstitutionTimezone}
               contextualReportRequest={reportContext}
               onClearContextualReport={() => setReportContext(null)}
-              onGoToEvents={() => setActiveTab('events')}
+              onGoToEvents={() => handleTabChange('events')}
               onClearRecords={handleClearRecords}
             />
           )}
