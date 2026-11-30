@@ -221,3 +221,19 @@ test('owner-appointed Institution Admin flow enforces Google-only Owner appointm
   assert.match(rules, /isPlatformOwner\(\)/);
   assert.match(rules, /role != 'INSTITUTION_ADMIN'/);
 });
+
+test('institution slug access entry enforces backend-only request writes and strict tenant isolation', () => {
+  const accessEntryView = fs.readFileSync('src/components/InstitutionAccessEntryView.tsx', 'utf8');
+
+  assert.match(functionsSource, /export const resolveInstitutionBySlug\s*=/);
+  assert.match(functionsSource, /export const getInstitutionAccessStatus\s*=/);
+  assert.match(functionsSource, /export const submitInstitutionAccessRequest\s*=/);
+  assert.match(rules, /match \/institutionAccessRequests\/\{requestId\}[\s\S]*?allow create, update, delete: if false;/);
+  assert.match(rules, /isValidInstitutionAccessRequest/);
+  assert.match(institutionContext, /slug:\s*instId/);
+  assert.match(app, /InstitutionAccessEntryView/);
+  assert.match(app, /slugGateActive/);
+  assert.match(accessEntryView, /id="slug-entry-google-btn"/);
+  assert.match(accessEntryView, /id="request-access-btn"/);
+});
+

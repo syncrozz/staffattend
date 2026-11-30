@@ -14,6 +14,8 @@ import { attendanceEngine } from './services/attendanceEngine';
 
 import { LoginView } from './components/LoginView';
 import { PendingAccessView } from './components/PendingAccessView';
+import { InstitutionAccessEntryView } from './components/InstitutionAccessEntryView';
+import { parseInstitutionPath, ParsedInstitutionPath } from './utils/institutionSlug';
 import { resolveInstitutionTimezone } from './utils/eventDate';
 import { Header } from './components/Header';
 import { SidebarNav } from './components/SidebarNav';
@@ -66,6 +68,24 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isCSVModalOpen, setIsCSVModalOpen] = useState<boolean>(false);
+  const [entryPath, setEntryPath] = useState<ParsedInstitutionPath>(() =>
+    typeof window !== 'undefined'
+      ? parseInstitutionPath(window.location.pathname)
+      : { hasSlugAttempt: false, slug: null, invalidSlugInput: null }
+  );
+  const [slugGateDismissed, setSlugGateDismissed] = useState<boolean>(false);
+
+  const slugGateActive = entryPath.hasSlugAttempt && !slugGateDismissed;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      setEntryPath(parseInstitutionPath(window.location.pathname));
+      setSlugGateDismissed(false);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Merge institutions available to user for Header Switcher
   const institutionOptions = useMemo(() => {
@@ -89,7 +109,7 @@ export default function App() {
 
   // Tenant-scoped real-time Firestore subscriptions (only attached when authenticated & active member)
   useEffect(() => {
-    if (!user || !activeInstitutionId || !isViewer) {
+    if (slugGateActive || !user || !activeInstitutionId || !isViewer) {
       setStaffList([]);
       setEvents([]);
       setAttendanceRecords([]);
@@ -111,7 +131,7 @@ export default function App() {
       unsubEvents();
       unsubRecords();
     };
-  }, [user, activeInstitutionId, isViewer]);
+  }, [slugGateActive, user, activeInstitutionId, isViewer]);
 
   useEffect(() => {
     setRecentlyClosedEventId(null);
@@ -185,6 +205,29 @@ export default function App() {
         <Loader2 className="w-8 h-8 text-indigo-400 animate-spin" />
         <p className="text-xs text-slate-400">Menyambung ke StaffAttend Cloud...</p>
       </div>
+    );
+  }
+
+  // Institution Slug Access Entry Route (e.g. staffattend.syncrozz.com/kpmbp)
+  if (slugGateActive) {
+    return (
+      <InstitutionAccessEntryView
+        requestedSlug={entryPath.slug || entryPath.invalidSlugInput || ''}
+        validSlug={entryPath.slug}
+        hasOtherWorkspace={Boolean(user && (isPlatformOwner || memberships.length > 0))}
+        onEnterInstitution={(institutionId) => {
+          selectInstitution(institutionId);
+          setActiveTab('dashboard');
+          setSlugGateDismissed(true);
+        }}
+        onReturnHome={() => {
+          if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+            window.history.pushState({}, '', '/');
+          }
+          setEntryPath({ hasSlugAttempt: false, slug: null, invalidSlugInput: null });
+          setSlugGateDismissed(true);
+        }}
+      />
     );
   }
 

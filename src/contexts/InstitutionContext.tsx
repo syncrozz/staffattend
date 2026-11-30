@@ -114,6 +114,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
           const d = docSnap.data();
           list.push({
             id: d.id,
+            slug: typeof d.slug === 'string' && d.slug ? d.slug : d.id,
             name: d.name,
             code: d.code,
             domain: d.domain,
@@ -195,6 +196,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
           const d = snap.data();
           setActiveInstitution({
             id: d.id,
+            slug: typeof d.slug === 'string' && d.slug ? d.slug : d.id,
             name: d.name,
             code: d.code,
             domain: d.domain,
@@ -349,6 +351,10 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         );
       }
 
+      if (allInstitutions.some((inst) => (inst.slug || inst.id).toLowerCase() === instId)) {
+        throw new Error(`Slug institusi "${instId}" sudah digunakan oleh institusi lain.`);
+      }
+
       const batch = writeBatch(db);
       const settingsRef = doc(db, 'institutions', instId, 'settings', 'general');
       const memberRef = doc(db, 'institutions', instId, 'members', user.uid);
@@ -356,6 +362,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
       batch.set(instRef, {
         id: instId,
+        slug: instId,
         name: input.name.trim().slice(0, 150),
         code: cleanCode.slice(0, 32),
         ...(input.domain ? { domain: input.domain.trim().slice(0, 150) } : {}),
@@ -412,7 +419,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         handleFirestoreError(error, OperationType.WRITE, `institutions/${instId}`);
       }
     },
-    [user, isPlatformOwner, selectInstitution]
+    [user, isPlatformOwner, allInstitutions, selectInstitution]
   );
 
   const toggleInstitutionStatus = useCallback(

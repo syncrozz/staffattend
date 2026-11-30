@@ -50,6 +50,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 150 },
         "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
         "domain": { "type": "string", "maxLength": 150 },
@@ -177,6 +178,24 @@
         "lastSeenAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "institutionId", "label", "status", "registeredByUid", "createdAt"]
+    },
+    "InstitutionAccessRequest": {
+      "title": "Institution Access Request",
+      "description": "Server-validated access request keyed by {institutionId}__{userId} submitted via institution slug entry",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$" },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institutionSlug": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "minLength": 5, "maxLength": 254 },
+        "userDisplayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userPhotoURL": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "REVOKED"] },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "institutionId", "institutionSlug", "userId", "userEmail", "userDisplayName", "status", "requestedAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -219,6 +238,10 @@
     "/institutions/{institutionId}/scannerDevices/{deviceId}": {
       "schema": "ScannerDevice",
       "description": "Authorized scanner devices registered by institution admins"
+    },
+    "/institutionAccessRequests/{requestId}": {
+      "schema": "InstitutionAccessRequest",
+      "description": "Access requests submitted via institution slug entry, written exclusively by trusted Cloud Functions"
     }
   }
 }

@@ -31,6 +31,15 @@ import {
   isDepartmentSelectionAllowedForManager,
   normalizeManagedDepartments
 } from './departmentManager.js';
+import {
+  accessRequestDocumentId,
+  evaluateInstitutionAccessState,
+  extractVerifiedRequesterIdentity,
+  pickPublicInstitutionSummary,
+  resolveInstitutionRecordBySlug,
+  serializeAccessRequest,
+  validateSubmitAccessRequestPayload
+} from './accessRequests.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -1356,4 +1365,198 @@ export const cancelInstitutionInvitation = onCall({ region: REGION }, async (req
     });
   });
   return { status: 'REVOKED' };
+});
+
+export const resolveInstitutionBySlug = onCall({ region: REGION }, async (request) => {
+  const rawSlug = request.data?.slug;
+  const resolved = await resolveInstitutionRecordBySlug(db, rawSlug, HttpsError);
+  if (!resolved.found) {
+    return {
+      found: false,
+      reason: resolved.reason,
+      institution: null
+    };
+  }
+  return {
+    found: true,
+    reason: null,
+    institution: resolved.institution
+  };
+});
+
+export const getInstitutionAccessStatus = onCall({ region: REGION }, async (request) => {
+  const { uid, email: tokenEmail, signInProvider } = requireSignedIn(request);
+  const rawSlug = request.data?.slug;
+
+  const [userRecord, resolved] = await Promise.all([
+    auth.getUser(uid),
+    resolveInstitutionRecordBySlug(db, rawSlug, HttpsError)
+  ]);
+
+  assertVerifiedFirebaseUserRecord(userRecord, signInProvider, HttpsError, 'permission-denied');
+
+  if (!resolved.found || !resolved.institution) {
+    return {
+      found: false,
+      reason: resolved.reason,
+      institution: null,
+      accessStatus: 'INSTITUTION_NOT_FOUND',
+      memberRole: null,
+      canRequestAccess: false,
+      isPlatformOwner: false,
+      accessRequest: null
+    };
+  }
+
+  const institutionId = resolved.institution.institutionId;
+  const requestId = accessRequestDocumentId(institutionId, uid);
+
+  const [memberSnap, userMembershipSnap, accessRequestSnap, ownerSnap] = await Promise.all([
+    db.doc(`institutions/${institutionId}/members/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${institutionId}`).get(),
+    db.doc(`institutionAccessRequests/${requestId}`).get(),
+    db.doc(`platformOwners/${uid}`).get()
+  ]);
+
+  const isPlatformOwner = isVerifiedPlatformOwnerRecord({
+    uid,
+    tokenEmail,
+    signInProvider,
+    userRecord,
+    ownerSnapshotExists: ownerSnap.exists,
+    ownerSnapshotData: ownerSnap.exists ? ownerSnap.data() : null
+  });
+
+  const evaluation = evaluateInstitutionAccessState({
+    uid,
+    institutionData: resolved.rawData,
+    memberData: memberSnap.exists ? memberSnap.data() : null,
+    userMembershipData: userMembershipSnap.exists ? userMembershipSnap.data() : null,
+    accessRequestData: accessRequestSnap.exists ? accessRequestSnap.data() : null,
+    requestId
+  });
+
+  return {
+    found: true,
+    reason: null,
+    institution: resolved.institution,
+    accessStatus: evaluation.accessStatus,
+    memberRole: evaluation.memberRole,
+    canRequestAccess: evaluation.canRequestAccess,
+    isPlatformOwner,
+    accessRequest: evaluation.accessRequest
+  };
+});
+
+export const submitInstitutionAccessRequest = onCall({ region: REGION }, async (request) => {
+  const { uid, email: tokenEmail, signInProvider } = requireSignedIn(request);
+  const { normalizedSlug } = validateSubmitAccessRequestPayload({
+    rawData: request.data,
+    callerUid: uid,
+    HttpsErrorCtor: HttpsError
+  });
+
+  const [userRecord, resolved] = await Promise.all([
+    auth.getUser(uid),
+    resolveInstitutionRecordBySlug(db, normalizedSlug, HttpsError)
+  ]);
+
+  const verifiedEmail = resolveVerifiedClaimEmail(tokenEmail, signInProvider, userRecord, HttpsError);
+
+  if (!resolved.found || !resolved.institution || !resolved.ref) {
+    throw new HttpsError('not-found', 'Institusi bagi pautan slug ini tidak ditemui.');
+  }
+
+  if (
+    typeof request.data?.institutionId === 'string' &&
+    request.data.institutionId.trim() &&
+    request.data.institutionId.trim() !== resolved.institution.institutionId
+  ) {
+    throw new HttpsError('permission-denied', 'ID institusi tidak sepadan dengan slug yang disahkan.');
+  }
+
+  const institutionId = resolved.institution.institutionId;
+  const requestId = accessRequestDocumentId(institutionId, uid);
+  const requestRef = db.doc(`institutionAccessRequests/${requestId}`);
+  const memberRef = db.doc(`institutions/${institutionId}/members/${uid}`);
+  const userMembershipRef = db.doc(`users/${uid}/memberships/${institutionId}`);
+
+  const requesterIdentity = extractVerifiedRequesterIdentity({
+    uid,
+    verifiedEmail,
+    userRecord,
+    tokenName: request.auth?.token?.name
+  });
+
+  let createdInstitutionSummary = resolved.institution;
+  let storedRequest = null;
+
+  await db.runTransaction(async (transaction) => {
+    const [instSnap, memberSnap, userMembershipSnap, existingRequestSnap] = await Promise.all([
+      transaction.get(resolved.ref),
+      transaction.get(memberRef),
+      transaction.get(userMembershipRef),
+      transaction.get(requestRef)
+    ]);
+
+    const evaluation = evaluateInstitutionAccessState({
+      uid,
+      institutionData: instSnap.exists ? instSnap.data() : null,
+      memberData: memberSnap.exists ? memberSnap.data() : null,
+      userMembershipData: userMembershipSnap.exists ? userMembershipSnap.data() : null,
+      accessRequestData: existingRequestSnap.exists ? existingRequestSnap.data() : null,
+      requestId
+    });
+
+    if (evaluation.accessStatus === 'INSTITUTION_NOT_FOUND') {
+      throw new HttpsError('not-found', 'Institusi tidak ditemui.');
+    }
+    if (evaluation.accessStatus === 'INSTITUTION_INACTIVE') {
+      throw new HttpsError('failed-precondition', 'Institusi ini tidak aktif atau sedang digantung.');
+    }
+    if (evaluation.accessStatus === 'ACTIVE_MEMBER') {
+      throw new HttpsError('already-exists', 'Anda sudah menjadi ahli aktif dalam institusi ini.');
+    }
+    if (evaluation.accessStatus === 'REVOKED') {
+      throw new HttpsError('permission-denied', 'Akses anda bagi institusi ini telah dibatalkan oleh pentadbir.');
+    }
+    if (evaluation.accessStatus === 'PENDING') {
+      throw new HttpsError('already-exists', 'Permintaan akses anda sudah dihantar dan sedang menunggu kelulusan.');
+    }
+    if (evaluation.accessStatus === 'REJECTED') {
+      throw new HttpsError('failed-precondition', 'Permintaan akses anda sebelum ini telah ditolak oleh pentadbir institusi.');
+    }
+
+    createdInstitutionSummary = pickPublicInstitutionSummary(instSnap.id, instSnap.data());
+    const now = FieldValue.serverTimestamp();
+    const recordPayload = {
+      requestId,
+      institutionId,
+      institutionSlug: createdInstitutionSummary.slug,
+      userId: requesterIdentity.userId,
+      userEmail: requesterIdentity.userEmail,
+      userDisplayName: requesterIdentity.userDisplayName,
+      ...(requesterIdentity.userPhotoURL ? { userPhotoURL: requesterIdentity.userPhotoURL } : {}),
+      status: 'PENDING',
+      requestedAt: now,
+      updatedAt: now
+    };
+
+    transaction.create(requestRef, recordPayload);
+    storedRequest = serializeAccessRequest(
+      {
+        ...recordPayload,
+        requestedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      },
+      requestId
+    );
+  });
+
+  return {
+    created: true,
+    institution: createdInstitutionSummary,
+    accessStatus: 'PENDING',
+    accessRequest: storedRequest
+  };
 });

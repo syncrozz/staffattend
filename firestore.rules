@@ -14,6 +14,14 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 64 && slug.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isValidAccessRequestId(requestId) {
+      return requestId is string && requestId.size() >= 3 && requestId.size() <= 260 && requestId.matches('^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -139,8 +147,9 @@ service cloud.firestore {
 
     function isValidInstitution(data, institutionId) {
       return data.keys().hasAll(['id', 'name', 'code', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'code', 'domain', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'slug', 'name', 'code', 'domain', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.id) && data.id == institutionId
+        && (!('slug' in data) || isValidSlug(data.slug))
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 150
         && data.code is string && data.code.size() >= 2 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
         && (!('domain' in data) || (data.domain is string && data.domain.size() <= 150))
@@ -251,6 +260,22 @@ service cloud.firestore {
         && (!('lastSeenAt' in data) || data.lastSeenAt is timestamp);
     }
 
+    function isValidInstitutionAccessRequest(data, requestId) {
+      return data.keys().hasAll(['requestId', 'institutionId', 'institutionSlug', 'userId', 'userEmail', 'userDisplayName', 'status', 'requestedAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'institutionId', 'institutionSlug', 'userId', 'userEmail', 'userDisplayName', 'userPhotoURL', 'status', 'requestedAt', 'updatedAt'])
+        && isValidAccessRequestId(data.requestId) && data.requestId == requestId
+        && isValidId(data.institutionId)
+        && isValidSlug(data.institutionSlug)
+        && isValidId(data.userId)
+        && data.requestId == (data.institutionId + '__' + data.userId)
+        && data.userEmail is string && data.userEmail.size() >= 5 && data.userEmail.size() <= 254
+        && data.userDisplayName is string && data.userDisplayName.size() >= 1 && data.userDisplayName.size() <= 120
+        && (!('userPhotoURL' in data) || (data.userPhotoURL is string && data.userPhotoURL.size() <= 500))
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED', 'REVOKED']
+        && data.requestedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // DUAL PLATFORM OWNER COLLECTION (STRICT UID BINDING, NO IMPERSONATION)
     // =========================================================================
@@ -286,6 +311,21 @@ service cloud.firestore {
     // Pending role grants are managed exclusively by trusted callable functions.
     match /institutionInvitations/{invitationId} {
       allow read, write: if false;
+    }
+
+    // Institution access requests are created and mutated exclusively by trusted callable functions.
+    // Authenticated users may only read their own access request records; never self-create or self-approve.
+    match /institutionAccessRequests/{requestId} {
+      allow get: if isValidAccessRequestId(requestId)
+        && isVerifiedApprovedUser()
+        && isValidInstitutionAccessRequest(existing(), requestId)
+        && (
+          existing().userId == request.auth.uid ||
+          isPlatformOwner() ||
+          isInstitutionAdmin(existing().institutionId)
+        );
+      allow list: if isVerifiedApprovedUser() && existing().userId == request.auth.uid;
+      allow create, update, delete: if false;
     }
 
     // =========================================================================
@@ -370,7 +410,7 @@ service cloud.firestore {
         && (isPlatformOwner() || isInstitutionAdmin(institutionId))
         && isValidInstitution(incoming(), institutionId)
         && (
-          (isPlatformOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'domain', 'status', 'updatedAt'])) ||
+          (isPlatformOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'domain', 'status', 'updatedAt'])) ||
           (isInstitutionAdmin(institutionId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'domain', 'updatedAt']))
         )
         && incoming().id == existing().id

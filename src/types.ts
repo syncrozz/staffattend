@@ -37,6 +37,7 @@ export interface UserMembershipSummary {
 
 export interface Institution {
   id: string;
+  slug?: string;
   name: string;
   code: string;
   domain?: string;
@@ -101,6 +102,49 @@ export interface InstitutionAdminAppointment {
   revokedAt?: string | null;
   createdAt: string | null;
   updatedAt?: string | null;
+}
+
+export type AccessRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED';
+
+export type InstitutionAccessStatus =
+  | 'INSTITUTION_NOT_FOUND'
+  | 'INSTITUTION_INACTIVE'
+  | 'ACTIVE_MEMBER'
+  | 'PENDING'
+  | 'REJECTED'
+  | 'REVOKED'
+  | 'NONE';
+
+export interface PublicInstitutionSummary {
+  institutionId: string;
+  slug: string;
+  name: string;
+  code: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+}
+
+export interface InstitutionAccessRequest {
+  requestId: string;
+  institutionId: string;
+  institutionSlug: string;
+  userId: string;
+  userEmail: string;
+  userDisplayName: string;
+  userPhotoURL?: string;
+  status: AccessRequestStatus;
+  requestedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface InstitutionAccessCheckResult {
+  found: boolean;
+  reason: 'INVALID_SLUG' | 'NOT_FOUND' | null;
+  institution: PublicInstitutionSummary | null;
+  accessStatus: InstitutionAccessStatus;
+  memberRole: InstitutionRole | null;
+  canRequestAccess: boolean;
+  isPlatformOwner: boolean;
+  accessRequest: InstitutionAccessRequest | null;
 }
 
 export interface ScannerDevice {

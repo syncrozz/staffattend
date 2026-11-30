@@ -934,4 +934,98 @@ test('13. DEPARTMENT_MANAGER can scan via camera and rename own department event
   );
 });
 
+test('14. institutionAccessRequests block direct client writes/approvals and pending users have zero tenant data access', async () => {
+  const requesterUid = 'uid_requester_014';
+  const requesterEmail = 'pemohon@gmail.com';
+  const otherUserUid = 'uid_other_user_015';
+  const otherUserEmail = 'oranglain@gmail.com';
+  const reqId = `kpmbp__${requesterUid}`;
 
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp'), {
+      id: 'kpmbp',
+      slug: 'kpmbp',
+      name: 'KPMBP',
+      code: 'KPMBP',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'kpmbp', 'staff', 'ST300'), {
+      id: 'ST300',
+      institutionId: 'kpmbp',
+      name: 'Staf Sulit',
+      department: 'IT',
+      position: 'Pegawai',
+      email: 'sulit@mara.gov.my',
+      status: 'ACTIVE',
+      updatedByUid: OWNER_1_UID,
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutionAccessRequests', reqId), {
+      requestId: reqId,
+      institutionId: 'kpmbp',
+      institutionSlug: 'kpmbp',
+      userId: requesterUid,
+      userEmail: requesterEmail,
+      userDisplayName: 'Pemohon Sah',
+      status: 'PENDING',
+      requestedAt: new Date(),
+      updatedAt: new Date()
+    });
+  });
+
+  const requesterDb = testEnv
+    .authenticatedContext(requesterUid, googleAuth(requesterUid, requesterEmail))
+    .firestore();
+  const otherDb = testEnv
+    .authenticatedContext(otherUserUid, googleAuth(otherUserUid, otherUserEmail))
+    .firestore();
+
+  // Requester can read own request record but cannot read other users' or blanket list all
+  await assertSucceeds(getDoc(doc(requesterDb, 'institutionAccessRequests', reqId)));
+  await assertSucceeds(
+    getDocs(query(collection(requesterDb, 'institutionAccessRequests'), where('userId', '==', requesterUid)))
+  );
+  await assertFails(getDoc(doc(otherDb, 'institutionAccessRequests', reqId)));
+  await assertFails(getDocs(collection(requesterDb, 'institutionAccessRequests')));
+
+  // Direct client create, self-approval update, or delete are strictly blocked (must go through Cloud Functions)
+  await assertFails(
+    setDoc(doc(otherDb, 'institutionAccessRequests', `kpmbp__${otherUserUid}`), {
+      requestId: `kpmbp__${otherUserUid}`,
+      institutionId: 'kpmbp',
+      institutionSlug: 'kpmbp',
+      userId: otherUserUid,
+      userEmail: otherUserEmail,
+      userDisplayName: 'Spoofed',
+      status: 'PENDING',
+      requestedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertFails(
+    updateDoc(doc(requesterDb, 'institutionAccessRequests', reqId), {
+      status: 'APPROVED',
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertFails(deleteDoc(doc(requesterDb, 'institutionAccessRequests', reqId)));
+
+  // Pending request does NOT grant read access to institution doc, staff, events, or attendance records
+  await assertFails(getDoc(doc(requesterDb, 'institutions', 'kpmbp')));
+  await assertFails(getDoc(doc(requesterDb, 'institutions', 'kpmbp', 'staff', 'ST300')));
+  await assertFails(
+    getDocs(query(collection(requesterDb, 'institutions', 'kpmbp', 'events'), where('institutionId', '==', 'kpmbp')))
+  );
+  await assertFails(
+    getDocs(
+      query(
+        collection(requesterDb, 'institutions', 'kpmbp', 'attendanceRecords'),
+        where('institutionId', '==', 'kpmbp')
+      )
+    )
+  );
+});
