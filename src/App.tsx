@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { ShieldAlert, Loader2 } from 'lucide-react';
 import {
   ActiveTab,
+  EventCategory,
   EventItem,
   Staff,
   AttendanceRecord,
@@ -495,7 +496,7 @@ export default function App() {
   };
 
   const handleCreateEvent = async (
-    newEventData: { name: string; targetDepartments: string[] | null }
+    newEventData: { name: string; category: EventCategory; targetDepartments: string[] | null }
   ): Promise<void> => {
     if (!activeInstitutionId || (!isInstitutionAdmin && (!isDepartmentManager || managedDepartments.length === 0))) {
       return;

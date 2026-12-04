@@ -15,7 +15,8 @@ import {
   Check,
   X
 } from 'lucide-react';
-import { EventItem, EventStatus, AttendanceRecord, Staff } from '../types';
+import { EventItem, EventStatus, EventCategory, AttendanceRecord, Staff } from '../types';
+import { EVENT_CATEGORIES, getEventCategoryLabel } from '../utils/eventCategory';
 import { formatDisplayName } from '../utils/staffUtils';
 import { selectAudienceStaff } from '../utils/sessionAudience';
 import { formatShortDisplayDate, resolveEventDate } from '../utils/eventDate';
@@ -38,7 +39,11 @@ interface EventManagementViewProps {
   canScan: boolean;
   onSetEventStatus: (eventId: string, newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED') => Promise<void>;
   onActivateEvent: (eventId: string) => Promise<void>;
-  onCreateEvent: (newEvent: { name: string; targetDepartments: string[] | null }) => Promise<void>;
+  onCreateEvent: (newEvent: {
+    name: string;
+    category: EventCategory;
+    targetDepartments: string[] | null;
+  }) => Promise<void>;
   onRenameEvent: (eventId: string, name: string) => Promise<void>;
   onDeleteEvent: (eventId: string) => Promise<void>;
   onOpenEventReport: (eventId: string) => void;
@@ -87,6 +92,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   // New Event Form State
   const [formData, setFormData] = useState({
     name: '',
+    category: null as EventCategory | null,
     targetDepartments: null as string[] | null
   });
 
@@ -117,6 +123,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     setCreateError(null);
     setFormData({
       name: '',
+      category: null,
       targetDepartments: isInstitutionAdmin ? null : normalizedManagedDepartments
     });
     setIsCreateModalOpen(true);
@@ -125,6 +132,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const handleSubmitNewEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreateSessions || !formData.name.trim() || isSubmitting) return;
+    if (!formData.category) {
+      setCreateError('Sila pilih jenis aktiviti.');
+      return;
+    }
     if (
       !isInstitutionAdmin &&
       !isDepartmentSelectionAllowedForManager(normalizedManagedDepartments, formData.targetDepartments)
@@ -137,12 +148,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     try {
       await onCreateEvent({
         name: formData.name.trim(),
+        category: formData.category,
         targetDepartments: formData.targetDepartments
       });
 
       setIsCreateModalOpen(false);
       setFormData({
         name: '',
+        category: null,
         targetDepartments: isInstitutionAdmin ? null : normalizedManagedDepartments
       });
       setCreateError(null);
@@ -483,6 +496,12 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     </div>
                   )}
 
+                  <div>
+                    <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                      {getEventCategoryLabel(event)}
+                    </span>
+                  </div>
+
                   {/* Attendance Count */}
                   <div className="pt-1 space-y-1.5">
                     <div className="flex justify-between items-center text-xs">
@@ -663,6 +682,35 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
               </div>
 
               <div>
+                <span id="create-event-category-label" className="block text-slate-400 mb-1 font-semibold">
+                  Jenis Aktiviti *
+                </span>
+                <div role="group" aria-labelledby="create-event-category-label" className="flex flex-wrap gap-2">
+                  {EVENT_CATEGORIES.map((category) => {
+                    const selected = formData.category === category;
+                    return (
+                      <button
+                        key={category}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setFormData((current) => ({ ...current, category }))}
+                        className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-indigo-400 bg-indigo-600/30 text-indigo-200'
+                            : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {category}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Digunakan untuk mengasingkan laporan kehadiran mengikut jenis aktiviti.
+                </p>
+              </div>
+
+              <div>
                 <div className="flex items-center justify-between gap-3">
                   <label className="block text-slate-400 font-semibold">Sasaran Bahagian</label>
                   <span className="text-[11px] text-indigo-300">{targetStaffCount} staf aktif</span>
@@ -741,6 +789,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   disabled={
                     isSubmitting ||
                     !formData.name.trim() ||
+                    !formData.category ||
                     targetStaffCount === 0 ||
                     (!isInstitutionAdmin && (!formData.targetDepartments || formData.targetDepartments.length === 0))
                   }

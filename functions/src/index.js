@@ -22,7 +22,11 @@ import {
   resolveVerifiedClaimEmail
 } from './authGuard.js';
 import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
-import { buildSessionDraftDocument, resolveInstitutionTimezone } from './eventDate.js';
+import {
+  buildSessionDraftDocument,
+  normalizeEventCategory,
+  resolveInstitutionTimezone
+} from './eventDate.js';
 import {
   evaluateInstitutionAdminAccess,
   isAcceptedAdminAppointmentValid,
@@ -335,6 +339,11 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
   if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 200) {
     throw new HttpsError('invalid-argument', 'Nama sesi diperlukan (maksimum 200 aksara).');
   }
+  const rawCategory = request.data?.category;
+  const category = normalizeEventCategory(rawCategory);
+  if (rawCategory !== undefined && rawCategory !== null && rawCategory !== '' && !category) {
+    throw new HttpsError('invalid-argument', 'Jenis aktiviti tidak sah.');
+  }
   const targetDepartments = normalizeDepartments(request.data?.targetDepartments);
   const actor = await requireSessionActor(uid, institutionId, signInProvider);
   if (
@@ -362,6 +371,7 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
     eventId: eventRef.id,
     institutionId,
     name,
+    category,
     targetDepartments,
     actorUid: uid,
     timezone,

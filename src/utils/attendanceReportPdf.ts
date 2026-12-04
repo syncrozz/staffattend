@@ -16,6 +16,8 @@ export interface AttendanceReportPdfOptions {
   reportData: AuthorizedAttendanceReportPayload;
   mode: AttendanceReportPdfMode;
   filters?: Partial<MatrixFilterOptions>;
+  /** Optional activity-type label shown in the filter summary (e.g. "Kursus"). */
+  categoryLabel?: string;
   download?: boolean;
   compress?: boolean;
 }
@@ -888,7 +890,7 @@ function stampPageFooters(doc: jsPDF, reportData: AuthorizedAttendanceReportPayl
 export function generateAttendanceReportPdf(
   options: AttendanceReportPdfOptions
 ): AttendanceReportPdfResult {
-  const { reportData, mode, filters = {}, download = true, compress = true } = options;
+  const { reportData, mode, filters = {}, categoryLabel, download = true, compress = true } = options;
   const { metadata, staff, events, attendanceRecords } = reportData;
   const timezone = resolveValidTimezone(metadata.timezone);
 
@@ -928,7 +930,8 @@ export function generateAttendanceReportPdf(
       ? `${effectiveFilters.startDate ? formatShortDisplayDate(effectiveFilters.startDate) : 'Awal'} - ${effectiveFilters.endDate ? formatShortDisplayDate(effectiveFilters.endDate) : 'Kini'}`
       : 'Semua Tarikh';
 
-  const filterSummary = `Jabatan: ${deptFilterLabel} | Sesi: ${eventFilterLabel} | Julat: ${dateFilterLabel}`;
+  const categorySummary = categoryLabel ? ` | Jenis: ${categoryLabel}` : '';
+  const filterSummary = `Jabatan: ${deptFilterLabel}${categorySummary} | Sesi: ${eventFilterLabel} | Julat: ${dateFilterLabel}`;
 
   const doc = new jsPDF({
     orientation: 'landscape',

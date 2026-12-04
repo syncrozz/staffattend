@@ -73,10 +73,26 @@ export function formatDateInTimezone(dateInput, timezone = DEFAULT_INSTITUTION_T
   return `${year}-${month}-${day}`;
 }
 
+export const EVENT_CATEGORIES = Object.freeze([
+  'Mesyuarat',
+  'Program',
+  'Kursus',
+  'Taklimat',
+  'Aktiviti',
+  'Lain-lain'
+]);
+
+export function normalizeEventCategory(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return EVENT_CATEGORIES.includes(trimmed) ? trimmed : null;
+}
+
 export function buildSessionDraftDocument({
   eventId,
   institutionId,
   name,
+  category,
   targetDepartments,
   actorUid,
   timezone,
@@ -84,11 +100,13 @@ export function buildSessionDraftDocument({
 }) {
   const resolvedTimezone = resolveValidTimezone(timezone);
   const eventDate = formatDateInTimezone(createdAt, resolvedTimezone);
+  const normalizedCategory = normalizeEventCategory(category);
 
   return {
     id: eventId,
     institutionId,
     name: name.trim(),
+    ...(normalizedCategory ? { category: normalizedCategory } : {}),
     date: eventDate,
     targetDepartments,
     status: 'DRAFT',

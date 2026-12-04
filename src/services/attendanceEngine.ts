@@ -575,7 +575,7 @@ class AttendanceEngine {
   // Session lifecycle: DRAFT creation and authoritative activation are separate operations.
   public async createEvent(
     institutionId: string,
-    newEventData: Pick<EventItem, 'name' | 'targetDepartments'>
+    newEventData: Pick<EventItem, 'name' | 'targetDepartments' | 'category'>
   ): Promise<string> {
     try {
       const createSession = httpsCallable<typeof newEventData & { institutionId: string }, { eventId: string }>(functions, 'createSessionDraft');

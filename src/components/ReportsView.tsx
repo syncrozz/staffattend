@@ -46,6 +46,18 @@ import {
 } from '../utils/departmentManager';
 import { fetchAuthorizedAttendanceReport } from '../services/reportExportService';
 import { generateAttendanceReportPdf } from '../utils/attendanceReportPdf';
+import {
+  EVENT_CATEGORIES,
+  UNCATEGORIZED_FILTER,
+  UNCATEGORIZED_LABEL,
+  eventMatchesCategoryFilter,
+  filterByEventCategory,
+  getCategoryFilterLabel,
+  getEventCategoryLabel,
+  summarizeMatrixByCategory,
+  toFilenameSegment,
+  type EventCategoryFilter
+} from '../utils/eventCategory';
 
 interface ReportsViewProps {
   attendanceRecords: AttendanceRecord[];
@@ -175,6 +187,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('MATRIX');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('ALL');
   const [selectedEventId, setSelectedEventId] = useState<string>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<EventCategoryFilter>('ALL');
   const [customStartDate, setCustomStartDate] = useState<string | null>(null);
   const [customEndDate, setCustomEndDate] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -199,6 +212,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setCustomEndDate(null);
     setSelectedDepartment('ALL');
     setSelectedEventId('ALL');
+    setSelectedCategory('ALL');
     setSearchTerm('');
     setExpandedDepartment(null);
     setExportError(null);
@@ -224,6 +238,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   useEffect(() => {
     if (!contextualReportRequest?.eventId) return;
     setSelectedEventId(contextualReportRequest.eventId);
+    setSelectedCategory('ALL');
     setSelectedDepartment('ALL');
     setCustomStartDate(null);
     setCustomEndDate(null);
@@ -287,11 +302,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const activeFilterCount =
     (selectedDepartment !== 'ALL' ? 1 : 0) +
+    (selectedCategory !== 'ALL' ? 1 : 0) +
     (selectedEventId !== 'ALL' ? 1 : 0) +
     (isCustomDateRange ? 1 : 0) +
     (searchTerm.trim() ? 1 : 0);
 
-  const lastClosedEvent = useMemo(() => getLastClosedEvent(scopedEvents), [scopedEvents]);
+  const lastClosedEvent = useMemo(
+    () =>
+      getLastClosedEvent(
+        scopedEvents.filter((ev) => eventMatchesCategoryFilter(ev, selectedCategory))
+      ),
+    [scopedEvents, selectedCategory]
+  );
 
   const lastClosedSummary = useMemo(() => {
     if (!lastClosedEvent) return null;
@@ -319,42 +341,82 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     });
   }, [selectedEventObject, scopedStaffList, scopedAttendanceRecords]);
 
-  const matrix = useMemo(
+  const matrixFilters = useMemo(
+    () => ({
+      department: selectedDepartment,
+      eventId: selectedEventId,
+      startDate: effectiveStartDate,
+      endDate: effectiveEndDate,
+      searchTerm,
+      isCustomDateRange
+    }),
+    [selectedDepartment, selectedEventId, effectiveStartDate, effectiveEndDate, searchTerm, isCustomDateRange]
+  );
+
+  // Activity-type (category) scoping applied on top of role scoping
+  const categoryScoped = useMemo(
+    () =>
+      filterByEventCategory({
+        events: scopedEvents,
+        attendanceRecords: scopedAttendanceRecords,
+        category: selectedCategory
+      }),
+    [scopedEvents, scopedAttendanceRecords, selectedCategory]
+  );
+
+  // Drop a selected session that no longer belongs to the chosen activity type
+  useEffect(() => {
+    if (selectedEventId === 'ALL' || selectedCategory === 'ALL') return;
+    const ev = scopedEvents.find((item) => item.id === selectedEventId);
+    if (ev && !eventMatchesCategoryFilter(ev, selectedCategory)) {
+      setSelectedEventId('ALL');
+      if (onClearContextualReport) onClearContextualReport();
+    }
+  }, [selectedCategory, selectedEventId, scopedEvents, onClearContextualReport]);
+
+  // All-category matrix: source for the per-activity-type breakdown and department list
+  const allCategoryMatrix = useMemo(
     () =>
       buildAttendanceMatrix({
         staffList: scopedStaffList,
         events: scopedEvents,
         attendanceRecords: scopedAttendanceRecords,
         timezone: tz,
-        filters: {
-          department: selectedDepartment,
-          eventId: selectedEventId,
-          startDate: effectiveStartDate,
-          endDate: effectiveEndDate,
-          searchTerm,
-          isCustomDateRange
-        }
+        filters: matrixFilters
       }),
-    [
-      scopedStaffList,
-      scopedEvents,
-      scopedAttendanceRecords,
-      tz,
-      selectedDepartment,
-      selectedEventId,
-      effectiveStartDate,
-      effectiveEndDate,
-      searchTerm,
-      isCustomDateRange
-    ]
+    [scopedStaffList, scopedEvents, scopedAttendanceRecords, tz, matrixFilters]
+  );
+
+  const matrix = useMemo(
+    () =>
+      selectedCategory === 'ALL'
+        ? allCategoryMatrix
+        : buildAttendanceMatrix({
+            staffList: scopedStaffList,
+            events: categoryScoped.events,
+            attendanceRecords: categoryScoped.attendanceRecords,
+            timezone: tz,
+            filters: matrixFilters
+          }),
+    [selectedCategory, allCategoryMatrix, scopedStaffList, categoryScoped, tz, matrixFilters]
+  );
+
+  const categoryBreakdown = useMemo(
+    () => summarizeMatrixByCategory(allCategoryMatrix),
+    [allCategoryMatrix]
+  );
+
+  const hasUncategorizedEvents = useMemo(
+    () => scopedEvents.some((ev) => eventMatchesCategoryFilter(ev, UNCATEGORIZED_FILTER)),
+    [scopedEvents]
   );
 
   const scopedAvailableDepartments = useMemo(() => {
-    if (!isScopedDepartmentManager) return matrix.availableDepartments;
-    return matrix.availableDepartments.filter((dept) =>
+    if (!isScopedDepartmentManager) return allCategoryMatrix.availableDepartments;
+    return allCategoryMatrix.availableDepartments.filter((dept) =>
       isDepartmentInManagedScope(normalizedManagedDepartments, dept)
     );
-  }, [matrix.availableDepartments, isScopedDepartmentManager, normalizedManagedDepartments]);
+  }, [allCategoryMatrix.availableDepartments, isScopedDepartmentManager, normalizedManagedDepartments]);
 
   const eventNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -366,7 +428,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const filteredLogRecords = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
-    return scopedAttendanceRecords.filter((rec) => {
+    return categoryScoped.attendanceRecords.filter((rec) => {
       if (selectedEventId !== 'ALL' && rec.eventId !== selectedEventId) return false;
       if (selectedDepartment !== 'ALL' && rec.staffDepartment !== selectedDepartment) return false;
 
@@ -389,7 +451,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       return true;
     });
   }, [
-    scopedAttendanceRecords,
+    categoryScoped,
     eventNameMap,
     selectedEventId,
     selectedDepartment,
@@ -404,6 +466,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setCustomEndDate(null);
     setSelectedDepartment('ALL');
     setSelectedEventId('ALL');
+    setSelectedCategory('ALL');
     setSearchTerm('');
     setDateContextAnchor(new Date());
     if (onClearContextualReport) onClearContextualReport();
@@ -416,6 +479,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setCustomEndDate(null);
     setSearchTerm('');
     setViewMode('MATRIX');
+  };
+
+  const applyCategoryToReportData = <T extends { events: EventItem[]; attendanceRecords: AttendanceRecord[] }>(
+    reportData: T
+  ): T => {
+    if (selectedCategory === 'ALL') return reportData;
+    const scoped = filterByEventCategory({
+      events: reportData.events,
+      attendanceRecords: reportData.attendanceRecords,
+      category: selectedCategory
+    });
+    return { ...reportData, events: scoped.events, attendanceRecords: scoped.attendanceRecords };
   };
 
   const handleExportPDF = async () => {
@@ -435,8 +510,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       });
 
       const result = generateAttendanceReportPdf({
-        reportData,
+        reportData: applyCategoryToReportData(reportData),
         mode: pdfMode,
+        categoryLabel:
+          selectedCategory === 'ALL' ? undefined : getCategoryFilterLabel(selectedCategory),
         filters: {
           department: selectedDepartment,
           eventId: selectedEventId,
@@ -542,10 +619,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         startDate: isCustomDateRange ? effectiveStartDate : null,
         endDate: isCustomDateRange ? effectiveEndDate : null
       });
+      const scopedReport = applyCategoryToReportData(reportData);
       const authorizedMatrix = buildAttendanceMatrix({
         staffList: reportData.staff,
-        events: reportData.events,
-        attendanceRecords: reportData.attendanceRecords,
+        events: scopedReport.events,
+        attendanceRecords: scopedReport.attendanceRecords,
         timezone: reportData.metadata.timezone,
         filters: {
           department: selectedDepartment,
@@ -565,7 +643,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         selectedDepartment !== 'ALL'
           ? `_${selectedDepartment.replace(/[^a-zA-Z0-9_-]/g, '_')}`
           : '';
-      const filename = `Matriks_Kehadiran_${safeInst}${deptSuffix}_${effectiveStartDate}_ke_${effectiveEndDate}.csv`;
+      const filename = `Matriks_Kehadiran_${safeInst}${deptSuffix}${toFilenameSegment(selectedCategory)}_${effectiveStartDate}_ke_${effectiveEndDate}.csv`;
       triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
       setExportSuccess(`Fail matriks CSV ${filename} berjaya dimuat turun.`);
     } catch (error) {
@@ -926,7 +1004,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {/* Progressive Disclosure: Filter Controls Panel */}
         {isFiltersOpen && (
           <div id="reports-filter-panel" className="pt-3 border-t border-slate-800 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {/* Department */}
               <div className="space-y-1">
                 <label htmlFor="reports-filter-department" className="block text-[11px] font-medium text-slate-400">
@@ -948,6 +1026,29 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       {dept}
                     </option>
                   ))}
+                </select>
+              </div>
+
+              {/* Activity Type (Category) */}
+              <div className="space-y-1">
+                <label htmlFor="reports-filter-category" className="block text-[11px] font-medium text-slate-400">
+                  Jenis Aktiviti
+                </label>
+                <select
+                  id="reports-filter-category"
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value as EventCategoryFilter)}
+                  className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
+                >
+                  <option value="ALL">Semua Jenis Aktiviti</option>
+                  {EVENT_CATEGORIES.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                  {(hasUncategorizedEvents || selectedCategory === UNCATEGORIZED_FILTER) && (
+                    <option value={UNCATEGORIZED_FILTER}>{UNCATEGORIZED_LABEL}</option>
+                  )}
                 </select>
               </div>
 
@@ -1035,6 +1136,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
                     <span className="text-indigo-300 font-semibold">Laporan Acara Terpilih</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{getEventCategoryLabel(selectedEventObject)}</span>
                     <span aria-hidden="true">·</span>
                     <span>{formatShortDisplayDate(resolveEventDate(selectedEventObject, tz).date)}</span>
                     <span aria-hidden="true">·</span>
@@ -1145,6 +1248,47 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
+      {/* Per-Activity-Type Breakdown */}
+      {viewMode !== 'LOG_TRANSACTIONS' && selectedEventId === 'ALL' && categoryBreakdown.length > 0 && (
+        <div
+          id="reports-category-breakdown"
+          className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 no-print"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white">Kehadiran Mengikut Jenis Aktiviti</h3>
+            <span className="text-[11px] text-slate-500">
+              Klik kad untuk menapis laporan. Mengikut tapisan jabatan & tarikh semasa.
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {categoryBreakdown.map((item) => {
+              const isActive = selectedCategory === item.filter;
+              return (
+                <button
+                  key={item.filter}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setSelectedCategory(isActive ? 'ALL' : item.filter)}
+                  className={`text-left rounded-xl border px-3 py-2.5 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'border-indigo-400 bg-indigo-600/20'
+                      : 'border-slate-800 bg-slate-950 hover:border-slate-600'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold text-slate-300 truncate">{item.label}</div>
+                  <div className="text-lg font-bold text-indigo-300 font-mono tabular-nums mt-0.5">
+                    {item.attendancePercentage !== null ? `${item.attendancePercentage}%` : '—'}
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-mono tabular-nums">
+                    {item.totalSessions} sesi · {item.totalPresent}/{item.totalEligible} hadir
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Printable Report Area */}
       <div id="printable-attendance-report" className="space-y-4">
         {/* Print-only Header */}
@@ -1165,6 +1309,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </p>
               <p>
                 <strong>Jabatan:</strong> {selectedDepartment === 'ALL' ? 'Semua Jabatan' : selectedDepartment} ·{' '}
+                <strong>Jenis:</strong> {getCategoryFilterLabel(selectedCategory)} ·{' '}
                 <strong>Acara:</strong> {selectedEventLabel}
               </p>
             </div>
