@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -778,16 +778,21 @@ export const AccessRequestsPanel: React.FC<AccessRequestsPanelProps> = ({
     [staffList]
   );
 
+  const fetchSeqRef = useRef<number>(0);
+
   const fetchRequests = useCallback(
     async (filterToLoad: AccessRequestStatusFilter) => {
       if (!institutionId) return;
+      const reqSeq = ++fetchSeqRef.current;
       setIsLoading(true);
       setLoadError(null);
       try {
         const result = await listInstitutionAccessRequests(institutionId, filterToLoad);
+        if (fetchSeqRef.current !== reqSeq) return;
         setRequests(result.requests);
         setCounts(result.counts);
       } catch (error) {
+        if (fetchSeqRef.current !== reqSeq) return;
         setLoadError(
           extractCallableErrorMessage(
             error,
@@ -795,7 +800,9 @@ export const AccessRequestsPanel: React.FC<AccessRequestsPanelProps> = ({
           )
         );
       } finally {
-        setIsLoading(false);
+        if (fetchSeqRef.current === reqSeq) {
+          setIsLoading(false);
+        }
       }
     },
     [institutionId]

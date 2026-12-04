@@ -1136,8 +1136,23 @@ test('15. Phase 2 access request review rules enforce admin tenant scoping, audi
   await assertSucceeds(getDoc(doc(ownerDb, 'institutionAccessRequests', reqId)));
   await assertSucceeds(getDoc(doc(applicantDb, 'institutionAccessRequests', reqId)));
 
-  // Inst B Admin CANNOT read Inst A's access request
+  // Tenant-scoped list queries succeed for Inst A Admin, Platform Owner, and Applicant (own docs)
+  await assertSucceeds(
+    getDocs(query(collection(adminADb, 'institutionAccessRequests'), where('institutionId', '==', 'inst_a')))
+  );
+  await assertSucceeds(
+    getDocs(query(collection(ownerDb, 'institutionAccessRequests'), where('institutionId', '==', 'inst_a')))
+  );
+  await assertSucceeds(
+    getDocs(query(collection(applicantDb, 'institutionAccessRequests'), where('userId', '==', applicantUid)))
+  );
+
+  // Inst B Admin CANNOT read or list Inst A's access requests
   await assertFails(getDoc(doc(adminBDb, 'institutionAccessRequests', reqId)));
+  await assertFails(
+    getDocs(query(collection(adminBDb, 'institutionAccessRequests'), where('institutionId', '==', 'inst_a')))
+  );
+  await assertFails(getDocs(collection(adminADb, 'institutionAccessRequests')));
 
   // Neither Admin A nor Platform Owner nor Applicant may mutate access request directly from client SDK
   await assertFails(

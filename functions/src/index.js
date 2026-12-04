@@ -1589,7 +1589,7 @@ export const submitInstitutionAccessRequest = onCall({ region: REGION }, async (
   };
 });
 
-export const listInstitutionAccessRequests = onCall({ region: REGION }, async (request) => {
+export const listInstitutionAccessRequests = onCall({ region: REGION, invoker: 'public' }, async (request) => {
   const actorAuth = requireSignedIn(request);
   const { institutionId, statusFilter } = validateListAccessRequestsPayload(request.data, HttpsError);
 
@@ -1720,7 +1720,7 @@ export const rejectInstitutionAccessRequest = onCall({ region: REGION }, async (
   });
 });
 
-export const revokeInstitutionMember = onCall({ region: REGION }, async (request) => {
+export const revokeInstitutionMember = onCall({ region: REGION, invoker: 'public' }, async (request) => {
   const actorAuth = requireSignedIn(request);
   const { institutionId, targetUid } = validateRevokeInstitutionMemberPayload(
     request.data,
@@ -1745,7 +1745,7 @@ export const revokeInstitutionMember = onCall({ region: REGION }, async (request
   });
 });
 
-export const getAuthorizedAttendanceReport = onCall({ region: REGION }, async (request) => {
+export const getAuthorizedAttendanceReport = onCall({ region: REGION, invoker: 'public' }, async (request) => {
   const actorAuth = requireSignedIn(request);
   const { institutionId, reportScope, department, eventId, startDate, endDate } =
     validateAttendanceReportRequest(request.data, HttpsError);

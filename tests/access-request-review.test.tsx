@@ -8,6 +8,11 @@ import {
   AccessRequestReviewModal
 } from '../src/components/AccessRequestsPanel.tsx';
 import { InstitutionAccessEntryCard } from '../src/components/InstitutionAccessEntryView.tsx';
+import {
+  buildScopedAccessRequestListResult,
+  extractCallableErrorMessage,
+  isCallableTransportFailure
+} from '../src/services/accessRequestService.ts';
 import { InstitutionAccessRequest } from '../src/types.ts';
 
 const PENDING_REQ: InstitutionAccessRequest = {
@@ -292,4 +297,59 @@ test('Phase 2 static security & architecture invariants remain enforced across f
   // UI wires AccessRequestsPanel inside InstitutionSettingsView and never uses direct Firestore writes
   assert.match(settingsSource, /<AccessRequestsPanel/);
   assert.doesNotMatch(panelSource, /setDoc|updateDoc|deleteDoc|writeBatch/);
+});
+
+test('Client fallback only activates on transport/invoker errors, never on permission-denied/unauthenticated, and isolates by institutionId', () => {
+  // Transport/403-masked callable errors trigger read-only Firestore fallback
+  assert.equal(isCallableTransportFailure({ code: 'functions/internal', message: 'internal' }), true);
+  assert.equal(isCallableTransportFailure({ code: 'functions/unavailable', message: 'unavailable' }), true);
+  assert.equal(isCallableTransportFailure(new Error('Failed to fetch')), true);
+
+  // Auth/permission/validation errors NEVER trigger fallback
+  assert.equal(isCallableTransportFailure({ code: 'functions/permission-denied', message: 'Denied' }), false);
+  assert.equal(isCallableTransportFailure({ code: 'functions/unauthenticated', message: 'Sign in' }), false);
+  assert.equal(isCallableTransportFailure({ code: 'functions/invalid-argument', message: 'Bad arg' }), false);
+  assert.equal(isCallableTransportFailure({ code: 'functions/failed-precondition', message: 'Precond' }), false);
+
+  // Invalid institutionId is rejected before processing
+  assert.throws(() => buildScopedAccessRequestListResult('../inst_b', [], 'ALL', null));
+  assert.throws(() => buildScopedAccessRequestListResult('', [], 'ALL', null));
+
+  // Cross-institution documents are defensively stripped even if present in raw list
+  const scoped = buildScopedAccessRequestListResult(
+    'kpmbp',
+    [
+      { id: 'kpmbp__u1', data: { ...PENDING_REQ } },
+      { id: 'kpmbp__u2', data: { ...APPROVED_REQ } },
+      { id: 'kpmbp__u3', data: { ...REJECTED_REQ } },
+      {
+        id: 'other_inst__u9',
+        data: { ...PENDING_REQ, requestId: 'other_inst__u9', institutionId: 'other_inst', userId: 'u9' }
+      }
+    ],
+    'ALL',
+    { name: 'KPMBP', code: 'KPMBP', slug: 'kpmbp', status: 'ACTIVE' }
+  );
+  assert.deepEqual(scoped.counts, { pending: 1, approved: 1, rejected: 1, total: 3 });
+  assert.equal(scoped.requests.every((r) => r.institutionId === 'kpmbp'), true);
+
+  // Empty collection yields zeroed counts
+  const empty = buildScopedAccessRequestListResult('kpmbp', [], 'PENDING', {
+    name: 'KPMBP',
+    code: 'KPMBP',
+    slug: 'kpmbp',
+    status: 'ACTIVE'
+  });
+  assert.deepEqual(empty.counts, { pending: 0, approved: 0, rejected: 0, total: 0 });
+  assert.deepEqual(empty.requests, []);
+
+  // extractCallableErrorMessage replaces raw 'internal' with clean fallback copy
+  assert.equal(
+    extractCallableErrorMessage({ code: 'functions/internal', message: 'internal' }, 'Fallback msg'),
+    'Fallback msg'
+  );
+  assert.equal(
+    extractCallableErrorMessage({ code: 'functions/permission-denied', message: 'Akses ditolak.' }, 'Fallback msg'),
+    'Akses ditolak.'
+  );
 });

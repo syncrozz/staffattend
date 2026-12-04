@@ -30,6 +30,7 @@ import {
 } from '../types';
 import { resolveInstitutionTimezone } from '../utils/eventDate';
 import { normalizeManagedDepartments } from '../utils/departmentManager';
+import { extractCallableErrorMessage } from '../services/accessRequestService';
 
 const functions = getFunctions(app, 'asia-southeast1');
 
@@ -571,7 +572,9 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         >(functions, 'revokeInstitutionMember');
         await revoke({ institutionId, uid });
       } catch (error) {
-        throw error instanceof Error ? error : new Error('Gagal menarik balik akses ahli institusi.');
+        throw new Error(
+          extractCallableErrorMessage(error, 'Gagal menarik balik akses ahli institusi.')
+        );
       }
     },
     [user]

@@ -314,8 +314,12 @@ test('Stage 3 wiring enforces backend authorization on all exports with no publi
   assert.match(reportServiceSource, /getFunctions\(app,\s*'asia-southeast1'\)/);
   assert.match(reportServiceSource, /'getAuthorizedAttendanceReport'/);
 
-  // Backend exports authenticated onCall (never anonymous onRequest or public report URLs)
-  assert.match(functionsIndexSource, /export const getAuthorizedAttendanceReport = onCall\(\{ region: REGION \}/);
+  // Backend exports authenticated onCall (never anonymous onRequest or public report URLs).
+  // Gen2 onCall with invoker: 'public' allows browser CORS preflight to reach Firebase Auth verification.
+  assert.match(
+    functionsIndexSource,
+    /export const getAuthorizedAttendanceReport = onCall\(\{\s*region:\s*REGION(?:,\s*invoker:\s*'public')?\s*\},\s*async\s*\(request\)\s*=>\s*\{\s*const actorAuth = requireSignedIn\(request\);/
+  );
   assert.doesNotMatch(functionsIndexSource, /onRequest\(/);
   assert.doesNotMatch(reportsViewSource, /publicReport|shareToken|anonymousReport/i);
 });

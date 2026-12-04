@@ -405,7 +405,12 @@ service cloud.firestore {
           isPlatformOwner() ||
           isInstitutionAdmin(existing().institutionId)
         );
-      allow list: if isVerifiedApprovedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedApprovedUser()
+        && (
+          existing().userId == request.auth.uid ||
+          (isPlatformOwner() && isValidId(existing().institutionId)) ||
+          isInstitutionAdmin(existing().institutionId)
+        );
       allow create, update, delete: if false;
 
       match /auditLogs/{logId} {
