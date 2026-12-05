@@ -15,45 +15,62 @@ const sampleEvent: EventItem = {
   updatedAt: '2026-11-28T08:00:00.000Z'
 };
 
-test('Admin active event badge renders interactive quick-close button', () => {
+test('Active event badge opens scanner', () => {
   const html = renderToStaticMarkup(
     React.createElement(ActiveEventStatusBadge, {
       activeEvent: sampleEvent,
-      canQuickClose: true,
-      onRequestClose: () => {}
+      canOpenScanner: true,
+      onOpenScanner: () => {},
     })
   );
 
-  assert.match(html, /id="header-active-event-close-btn"/);
+  assert.match(html, /id="header-active-event-open-scanner-btn"/);
   assert.match(html, /Mesyuarat Pengurusan KPMBP/);
-  assert.match(html, /Close Session/);
+  assert.match(html, /Open Scanner/);
 });
 
-test('Non-admin active event badge stays read-only without close trigger', () => {
+test('Active event badge stays read-only when scanner is unavailable', () => {
   const html = renderToStaticMarkup(
     React.createElement(ActiveEventStatusBadge, {
       activeEvent: sampleEvent,
-      canQuickClose: false,
-      onRequestClose: () => {}
+      canOpenScanner: false,
+      onOpenScanner: () => {},
     })
   );
 
-  assert.doesNotMatch(html, /id="header-active-event-close-btn"/);
-  assert.doesNotMatch(html, /Close Session/);
+  assert.doesNotMatch(html, /id="header-active-event-open-scanner-btn"/);
   assert.match(html, /Mesyuarat Pengurusan KPMBP/);
 });
 
-test('No active event renders TIADA EVENT AKTIF without quick-close button', () => {
+test('No active event badge allows authorized event managers to open Events', () => {
   const html = renderToStaticMarkup(
     React.createElement(ActiveEventStatusBadge, {
       activeEvent: null,
-      canQuickClose: false,
-      onRequestClose: () => {}
+      canOpenScanner: false,
+      canManageEvents: true,
+      onOpenScanner: () => {},
+      onOpenEvents: () => {}
     })
   );
 
-  assert.match(html, /NO ACTIVE EVENT/);
-  assert.doesNotMatch(html, /id="header-active-event-close-btn"/);
+  assert.match(html, /id="header-no-active-event-manage-btn"/);
+  assert.match(html, /NO ACTIVE EVENT/i);
+  assert.match(html, /Open Event Management/);
+});
+
+test('No active event badge stays read-only for unauthorized event managers', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ActiveEventStatusBadge, {
+      activeEvent: null,
+      canOpenScanner: false,
+      canManageEvents: false,
+      onOpenScanner: () => {},
+      onOpenEvents: () => {}
+    })
+  );
+
+  assert.doesNotMatch(html, /<button/);
+  assert.match(html, /No Active Event/);
 });
 
 test('CloseActiveSessionModal renders confirmation dialog with Ya, Tutup Sesi and error notice when open', () => {

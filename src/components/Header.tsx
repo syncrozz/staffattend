@@ -403,8 +403,8 @@ interface CloseActiveSessionModalProps {
   activeEvent: EventItem | null;
   isClosing: boolean;
   errorMessage: string | null;
-  closingRemark: string;
-  onClosingRemarkChange: (remark: string) => void;
+  closingRemark?: string;
+  onClosingRemarkChange?: (remark: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -414,7 +414,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
   activeEvent,
   isClosing,
   errorMessage,
-  closingRemark,
+  closingRemark = '',
   onClosingRemarkChange,
   onCancel,
   onConfirm
@@ -468,7 +468,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
             disabled={isClosing}
             maxLength={500}
             rows={3}
-            onChange={(event) => onClosingRemarkChange(event.target.value)}
+            onChange={(event) => onClosingRemarkChange?.(event.target.value)}
             placeholder="Contoh: Sesi telah selesai; semua kehadiran telah disahkan."
             className="w-full resize-none bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500 disabled:opacity-50"
           />
