@@ -360,6 +360,11 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         throw new Error('Only a verified Platform Owner can create institutions.');
       }
 
+      const trimmedName = input.name.trim();
+      if (trimmedName.length < 2) {
+        throw new Error('Institution name must be at least 2 characters.');
+      }
+
       const cleanCode = input.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
       const instId = cleanCode.toLowerCase();
       if (!instId || instId.length < 2) {
@@ -367,7 +372,16 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
 
       const instRef = doc(db, 'institutions', instId);
-      const instSnap = await getDoc(instRef);
+      const settingsRef = doc(db, 'institutions', instId, 'settings', 'general');
+      const memberRef = doc(db, 'institutions', instId, 'members', user.uid);
+      const userMembershipRef = doc(db, 'users', user.uid, 'memberships', instId);
+
+      const [instSnap, memberSnap, userMembershipSnap] = await Promise.all([
+        getDoc(instRef),
+        getDoc(memberRef).catch(() => null),
+        getDoc(userMembershipRef).catch(() => null)
+      ]);
+
       if (instSnap.exists()) {
         const existingStatus = instSnap.data().status || 'UNKNOWN';
         throw new Error(
@@ -380,14 +394,11 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
 
       const batch = writeBatch(db);
-      const settingsRef = doc(db, 'institutions', instId, 'settings', 'general');
-      const memberRef = doc(db, 'institutions', instId, 'members', user.uid);
-      const userMembershipRef = doc(db, 'users', user.uid, 'memberships', instId);
 
       batch.set(instRef, {
         id: instId,
         slug: instId,
-        name: input.name.trim().slice(0, 150),
+        name: trimmedName.slice(0, 150),
         code: cleanCode.slice(0, 32),
         ...(input.domain ? { domain: input.domain.trim().slice(0, 150) } : {}),
         status: 'ACTIVE',
@@ -403,37 +414,58 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         allowManualOverride: true,
         requireAuthorizedDevice: false,
         timezone: resolveInstitutionTimezone({
-          institution: { domain: input.domain, code: cleanCode, name: input.name }
+          institution: { domain: input.domain, code: cleanCode, name: trimmedName }
         }),
         updatedByUid: user.uid,
         updatedAt: serverTimestamp()
       });
 
-      // Creator Platform Owner becomes initial INSTITUTION_ADMIN so they can manage tenant data safely
+      // Creator Platform Owner becomes initial INSTITUTION_ADMIN so they can manage tenant data safely.
+      // Note: Firestore rules deny client-side updates on `members` and `users/{uid}/memberships` (`allow update: if false`).
+      // If an institution document was previously deleted manually from the console leaving orphaned
+      // ACTIVE INSTITUTION_ADMIN docs behind, skip overwriting them so the batch create succeeds cleanly.
       const email = (user.email || '').toLowerCase();
       const displayName = (user.displayName || email.split('@')[0] || 'Admin').slice(0, 120);
 
-      batch.set(memberRef, {
-        uid: user.uid,
-        institutionId: instId,
-        email,
-        displayName,
-        role: 'INSTITUTION_ADMIN',
-        status: 'ACTIVE',
-        assignedByUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+      if (memberSnap?.exists()) {
+        const existingMember = memberSnap.data();
+        if (existingMember.role !== 'INSTITUTION_ADMIN' || existingMember.status !== 'ACTIVE') {
+          throw new Error(
+            `An orphaned member record already exists at institutions/${instId}/members/${user.uid}. Remove it in Firestore or choose a different institution code.`
+          );
+        }
+      } else {
+        batch.set(memberRef, {
+          uid: user.uid,
+          institutionId: instId,
+          email,
+          displayName,
+          role: 'INSTITUTION_ADMIN',
+          status: 'ACTIVE',
+          assignedByUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
 
-      batch.set(userMembershipRef, {
-        uid: user.uid,
-        institutionId: instId,
-        institutionName: input.name.trim().slice(0, 150),
-        institutionCode: cleanCode.slice(0, 32),
-        role: 'INSTITUTION_ADMIN',
-        status: 'ACTIVE',
-        updatedAt: serverTimestamp()
-      });
+      if (userMembershipSnap?.exists()) {
+        const existingMembership = userMembershipSnap.data();
+        if (existingMembership.role !== 'INSTITUTION_ADMIN' || existingMembership.status !== 'ACTIVE') {
+          throw new Error(
+            `An orphaned membership record already exists at users/${user.uid}/memberships/${instId}. Remove it in Firestore or choose a different institution code.`
+          );
+        }
+      } else {
+        batch.set(userMembershipRef, {
+          uid: user.uid,
+          institutionId: instId,
+          institutionName: trimmedName.slice(0, 150),
+          institutionCode: cleanCode.slice(0, 32),
+          role: 'INSTITUTION_ADMIN',
+          status: 'ACTIVE',
+          updatedAt: serverTimestamp()
+        });
+      }
 
       try {
         await batch.commit();
