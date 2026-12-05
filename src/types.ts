@@ -204,6 +204,7 @@ export interface EventItem {
   openedByUid?: string;
   closedAt?: string;
   closedByUid?: string;
+  closingRemark?: string;
   audienceSnapshotCount?: number;
   description?: string;
   targetCount?: number;

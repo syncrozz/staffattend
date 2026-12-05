@@ -601,14 +601,15 @@ class AttendanceEngine {
   public async setEventStatus(
     institutionId: string,
     eventId: string,
-    newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED'
+    newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED',
+    closingRemark?: string
   ): Promise<void> {
     try {
       const setStatus = httpsCallable<
-        { institutionId: string; eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED' },
+        { institutionId: string; eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED'; closingRemark?: string },
         { eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED' }
       >(functions, 'setSessionStatus');
-      await setStatus({ institutionId, eventId, status: newStatus });
+      await setStatus({ institutionId, eventId, status: newStatus, ...(closingRemark ? { closingRemark } : {}) });
     } catch (error) {
       throw error instanceof Error ? error : new Error('Failed to update session status.');
     }

@@ -475,7 +475,7 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
 
 export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   const { uid, signInProvider } = requireSignedIn(request);
-  const { institutionId, eventId, status } = request.data || {};
+  const { institutionId, eventId, status, closingRemark } = request.data || {};
   if (typeof eventId !== 'string' || !validId.test(eventId) || !['OPEN', 'CLOSED', 'ARCHIVED'].includes(status)) {
     throw new HttpsError('invalid-argument', 'Perubahan status sesi tidak sah.');
   }
@@ -495,11 +495,22 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
         : 'Hanya sesi CLOSED boleh dibuka semula.';
       throw new HttpsError('failed-precondition', message);
     }
+    const normalizedClosingRemark = typeof closingRemark === 'string'
+      ? closingRemark.trim().slice(0, 500)
+      : '';
     transaction.update(eventRef, {
       status,
       updatedAt: FieldValue.serverTimestamp(),
-      ...(status === 'CLOSED' ? { closedAt: FieldValue.serverTimestamp(), closedByUid: uid } : {}),
-      ...(status === 'OPEN' ? { closedAt: FieldValue.delete(), closedByUid: FieldValue.delete() } : {})
+      ...(status === 'CLOSED' ? {
+        closedAt: FieldValue.serverTimestamp(),
+        closedByUid: uid,
+        ...(normalizedClosingRemark ? { closingRemark: normalizedClosingRemark } : { closingRemark: FieldValue.delete() })
+      } : {}),
+      ...(status === 'OPEN' ? {
+        closedAt: FieldValue.delete(),
+        closedByUid: FieldValue.delete(),
+        closingRemark: FieldValue.delete()
+      } : {})
     });
     const auditAction = status === 'CLOSED'
       ? 'SESSION_CLOSED'

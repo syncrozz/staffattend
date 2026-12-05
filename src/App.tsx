@@ -494,10 +494,11 @@ export default function App() {
 
   const handleSetEventStatus = async (
     eventId: string,
-    newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED'
+    newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED',
+    closingRemark: string | undefined = undefined
   ): Promise<void> => {
     if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
-    await attendanceEngine.setEventStatus(activeInstitutionId, eventId, newStatus);
+    await attendanceEngine.setEventStatus(activeInstitutionId, eventId, newStatus, closingRemark);
     if (newStatus === 'CLOSED') {
       if (selectedEventId === eventId) handleSelectEvent(null);
       setRecentlyClosedEventId(eventId);
@@ -636,7 +637,7 @@ export default function App() {
         onOpenScanner={() => {
           if (isOperator) handleTabChange('scanner');
         }}
-        onCloseActiveEvent={(eventId) => handleSetEventStatus(eventId, 'CLOSED')}
+        onCloseActiveEvent={(eventId, closingRemark) => handleSetEventStatus(eventId, 'CLOSED', closingRemark)}
         onSignOut={() => {
           void signOutUser();
         }}
