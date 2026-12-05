@@ -120,3 +120,85 @@ export function toActivityFilenameSegment(activityName: string | null | undefine
     .slice(0, 40);
   return cleaned ? `_${cleaned}` : '';
 }
+
+export interface ActivityCardGroup {
+  key: string;
+  primaryEvent: EventItem;
+  sessions: EventItem[];
+  totalSessionCount: number;
+  hasOpenSession: boolean;
+}
+
+const STATUS_PRIORITY: Record<EventItem['status'], number> = {
+  OPEN: 0,
+  DRAFT: 1,
+  CLOSED: 2,
+  ARCHIVED: 3
+};
+
+/**
+ * Collapses multiple sessions of the same recurring activity into a single card
+ * for Event Management, always surfacing the active (OPEN) or most recent session
+ * while retaining the full session history for inspection.
+ */
+export function groupEventsIntoActivityCards(params: {
+  events: EventItem[];
+  allEvents?: EventItem[];
+  timezone?: string | null;
+}): ActivityCardGroup[] {
+  const { events, allEvents = events, timezone } = params;
+
+  const sortNewestFirst = (a: EventItem, b: EventItem): number => {
+    const dateA = resolveEventDate(a, timezone).date ?? '0000-00-00';
+    const dateB = resolveEventDate(b, timezone).date ?? '0000-00-00';
+    if (dateA !== dateB) return dateB.localeCompare(dateA);
+    const timeA = a.openedAt || a.createdAt || '';
+    const timeB = b.openedAt || b.createdAt || '';
+    return timeB.localeCompare(timeA);
+  };
+
+  const allByKey = new Map<string, EventItem[]>();
+  for (const ev of allEvents) {
+    const key = normalizeActivityKey(ev.name) || ev.id;
+    const list = allByKey.get(key);
+    if (list) list.push(ev);
+    else allByKey.set(key, [ev]);
+  }
+  for (const list of allByKey.values()) {
+    list.sort(sortNewestFirst);
+  }
+
+  const filteredByKey = new Map<string, EventItem[]>();
+  for (const ev of events) {
+    const key = normalizeActivityKey(ev.name) || ev.id;
+    const list = filteredByKey.get(key);
+    if (list) list.push(ev);
+    else filteredByKey.set(key, [ev]);
+  }
+
+  const cards: ActivityCardGroup[] = [];
+  for (const [key, list] of filteredByKey.entries()) {
+    const sorted = [...list].sort((a, b) => {
+      const prioDiff = STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
+      if (prioDiff !== 0) return prioDiff;
+      return sortNewestFirst(a, b);
+    });
+    const fullHistory = allByKey.get(key) ?? sorted;
+    cards.push({
+      key,
+      primaryEvent: sorted[0],
+      sessions: fullHistory,
+      totalSessionCount: fullHistory.length,
+      hasOpenSession: fullHistory.some((ev) => ev.status === 'OPEN')
+    });
+  }
+
+  cards.sort((a, b) => {
+    const prioDiff = STATUS_PRIORITY[a.primaryEvent.status] - STATUS_PRIORITY[b.primaryEvent.status];
+    if (prioDiff !== 0) return prioDiff;
+    return sortNewestFirst(a.primaryEvent, b.primaryEvent);
+  });
+
+  return cards;
+}
+

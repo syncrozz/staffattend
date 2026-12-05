@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { EventItem, EventStatus, EventCategory, AttendanceRecord, Staff } from '../types';
 import { EVENT_CATEGORIES, getEventCategoryLabel } from '../utils/eventCategory';
+import { groupEventsIntoActivityCards, normalizeActivityKey } from '../utils/activityGroups';
 import { formatDisplayName } from '../utils/staffUtils';
 import { selectAudienceStaff } from '../utils/sessionAudience';
 import { formatShortDisplayDate, resolveEventDate } from '../utils/eventDate';
@@ -119,6 +120,23 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       (e.location || '').toLowerCase().includes(searchTerm.toLowerCase());
     return matchesStatus && matchesSearch;
   });
+
+  const activityCards = groupEventsIntoActivityCards({
+    events: filteredEvents,
+    allEvents: events,
+    timezone: institutionTimezone
+  });
+
+  const selectedActivitySessions = selectedEventForDetail
+    ? groupEventsIntoActivityCards({
+        events: events.filter(
+          (ev) =>
+            normalizeActivityKey(ev.name) === normalizeActivityKey(selectedEventForDetail.name)
+        ),
+        allEvents: events,
+        timezone: institutionTimezone
+      })[0]?.sessions ?? [selectedEventForDetail]
+    : [];
 
   const handleOpenCreateModal = () => {
     if (!canCreateSessions) return;
@@ -388,14 +406,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
         </div>
       </div>
 
-      {/* Events List Grid */}
-      {filteredEvents.length === 0 ? (
+      {/* Events List Grid (1 card per recurring activity) */}
+      {activityCards.length === 0 ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-xs text-slate-400">
           Tiada acara ditemui untuk tapisan semasa.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredEvents.map((event) => {
+          {activityCards.map(({ key: activityKey, primaryEvent: event, totalSessionCount, hasOpenSession }) => {
             const eventAttendees = attendanceRecords.filter((r) => r.eventId === event.id);
             const attendeeCount = eventAttendees.length;
             const resolvedDate = resolveEventDate(event, institutionTimezone).date;
@@ -411,7 +429,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
             return (
               <div
-                key={event.id}
+                key={activityKey}
                 className={`bg-slate-900 border rounded-2xl p-5 flex flex-col justify-between gap-4 relative ${
                   event.status === 'OPEN'
                     ? 'border-emerald-500/50'
@@ -512,10 +530,20 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     </div>
                   )}
 
-                  <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
                       {getEventCategoryLabel(event)}
                     </span>
+                    {totalSessionCount > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEventForDetail(event)}
+                        title="Lihat sejarah semua sesi bagi aktiviti ini"
+                        className="inline-flex items-center rounded-md border border-indigo-500/30 bg-indigo-950/50 hover:bg-indigo-900/50 px-2 py-0.5 text-[10px] font-mono font-semibold text-indigo-300 transition-colors cursor-pointer tabular-nums"
+                      >
+                        {totalSessionCount} sesi
+                      </button>
+                    )}
                   </div>
 
                   {/* Attendance Count */}
@@ -579,7 +607,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         <FileText className="w-3.5 h-3.5" />
                         <span>Lihat Laporan</span>
                       </button>
-                      {canEditEvent && onStartNewSessionForActivity && (
+                      {canEditEvent && onStartNewSessionForActivity && !hasOpenSession && (
                         <button
                           type="button"
                           disabled={isSubmitting}
@@ -864,6 +892,39 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {selectedActivitySessions.length > 1 && (
+              <div className="space-y-1.5 pb-2 border-b border-slate-800">
+                <div className="text-[11px] font-semibold text-slate-400">
+                  Sejarah Sesi ({selectedActivitySessions.length} sesi):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedActivitySessions.map((session) => {
+                    const isCurrent = session.id === selectedEventForDetail.id;
+                    const sessionDate = formatShortDisplayDate(
+                      resolveEventDate(session, institutionTimezone).date
+                    );
+                    const sessionCount = attendanceRecords.filter(
+                      (r) => r.eventId === session.id
+                    ).length;
+                    return (
+                      <button
+                        key={session.id}
+                        type="button"
+                        onClick={() => setSelectedEventForDetail(session)}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${
+                          isCurrent
+                            ? 'border-indigo-400 bg-indigo-600/30 text-indigo-100 font-semibold'
+                            : 'border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {sessionDate} · {session.status} ({sessionCount})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2 max-h-[350px] overflow-y-auto">
               <h4 className="text-xs font-bold text-indigo-400">Senarai Peserta Hadir:</h4>

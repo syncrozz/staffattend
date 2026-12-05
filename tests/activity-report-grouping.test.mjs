@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {
   filterByActivityKey,
   groupEventsByActivity,
+  groupEventsIntoActivityCards,
   normalizeActivityKey,
   toActivityFilenameSegment
 } from '../src/utils/activityGroups.ts';
@@ -153,6 +154,22 @@ test('hideIneligibleStaff hides non-target department staff in department-scoped
   assert.equal(matrix.summary.totalStaff, 2);
 });
 
+test('groupEventsIntoActivityCards collapses recurring sessions into 1 card per activity preferring OPEN/latest', () => {
+  const cards = groupEventsIntoActivityCards({ events, timezone: TZ });
+  // E1 (CLOSED) and E3 (OPEN) share "Perhimpunan Mingguan" -> single card showing E3 (OPEN)
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].key, 'perhimpunan mingguan');
+  assert.equal(cards[0].primaryEvent.id, 'E3');
+  assert.equal(cards[0].totalSessionCount, 2);
+  assert.equal(cards[0].hasOpenSession, true);
+  assert.deepEqual(cards[0].sessions.map((s) => s.id), ['E3', 'E1']);
+
+  assert.equal(cards[1].key, 'mesyuarat jabatan pengajian am');
+  assert.equal(cards[1].primaryEvent.id, 'E2');
+  assert.equal(cards[1].totalSessionCount, 1);
+  assert.equal(cards[1].hasOpenSession, false);
+});
+
 test('UI wires activity report selector and Buka Sesi Baharu action', () => {
   const reports = fs.readFileSync('src/components/ReportsView.tsx', 'utf8');
   const eventMgmt = fs.readFileSync('src/components/EventManagementView.tsx', 'utf8');
@@ -160,5 +177,7 @@ test('UI wires activity report selector and Buka Sesi Baharu action', () => {
   assert.match(reports, /id="reports-start-new-session-btn"/);
   assert.match(reports, /hideIneligibleStaff/);
   assert.match(eventMgmt, /onStartNewSessionForActivity/);
+  assert.match(eventMgmt, /groupEventsIntoActivityCards/);
+  assert.match(eventMgmt, /Sejarah Sesi/);
   assert.match(eventMgmt, /Sesi Baharu/);
 });
