@@ -48,18 +48,6 @@ import {
 import { fetchAuthorizedAttendanceReport } from '../services/reportExportService';
 import { generateAttendanceReportPdf } from '../utils/attendanceReportPdf';
 import {
-  EVENT_CATEGORIES,
-  UNCATEGORIZED_FILTER,
-  UNCATEGORIZED_LABEL,
-  eventMatchesCategoryFilter,
-  filterByEventCategory,
-  getCategoryFilterLabel,
-  getEventCategoryLabel,
-  summarizeMatrixByCategory,
-  toFilenameSegment,
-  type EventCategoryFilter
-} from '../utils/eventCategory';
-import {
   filterByActivityKey,
   groupEventsByActivity,
   normalizeActivityKey,
@@ -207,7 +195,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('MATRIX');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('ALL');
   const [selectedEventId, setSelectedEventId] = useState<string>('ALL');
-  const [selectedCategory, setSelectedCategory] = useState<EventCategoryFilter>('ALL');
   const [selectedActivityKey, setSelectedActivityKey] = useState<string>('AUTO');
   const [isStartingNewSession, setIsStartingNewSession] = useState<boolean>(false);
   const [customStartDate, setCustomStartDate] = useState<string | null>(null);
@@ -234,7 +221,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setCustomEndDate(null);
     setSelectedDepartment('ALL');
     setSelectedEventId('ALL');
-    setSelectedCategory('ALL');
     setSelectedActivityKey('AUTO');
     setSearchTerm('');
     setExpandedDepartment(null);
@@ -261,7 +247,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   useEffect(() => {
     if (!contextualReportRequest?.eventId) return;
     setSelectedEventId(contextualReportRequest.eventId);
-    setSelectedCategory('ALL');
     setSelectedDepartment('ALL');
     setCustomStartDate(null);
     setCustomEndDate(null);
@@ -325,14 +310,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const activeFilterCount =
     (selectedDepartment !== 'ALL' ? 1 : 0) +
-    (selectedCategory !== 'ALL' ? 1 : 0) +
     (selectedEventId !== 'ALL' ? 1 : 0) +
     (isCustomDateRange ? 1 : 0) +
     (searchTerm.trim() ? 1 : 0);
 
   const activeFilterLabels = [
     selectedDepartment !== 'ALL' ? `Department: ${selectedDepartment}` : null,
-    selectedCategory !== 'ALL' ? `Activity: ${getCategoryFilterLabel(selectedCategory)}` : null,
     selectedEventId !== 'ALL'
       ? `Event: ${scopedEvents.find((event) => event.id === selectedEventId)?.name || 'Selected event'}`
       : null,
@@ -343,11 +326,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   ].filter((label): label is string => Boolean(label));
 
   const lastClosedEvent = useMemo(
-    () =>
-      getLastClosedEvent(
-        scopedEvents.filter((ev) => eventMatchesCategoryFilter(ev, selectedCategory))
-      ),
-    [scopedEvents, selectedCategory]
+    () => getLastClosedEvent(scopedEvents),
+    [scopedEvents]
   );
 
   const lastClosedSummary = useMemo(() => {
@@ -389,26 +369,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [selectedDepartment, selectedEventId, effectiveStartDate, effectiveEndDate, searchTerm, isCustomDateRange]
   );
 
-  // Activity-type (category) scoping applied on top of role scoping
-  const categoryScoped = useMemo(
-    () =>
-      filterByEventCategory({
-        events: scopedEvents,
-        attendanceRecords: scopedAttendanceRecords,
-        category: selectedCategory
-      }),
-    [scopedEvents, scopedAttendanceRecords, selectedCategory]
-  );
-
   // Recurring activity groups (e.g. "Perhimpunan Mingguan", "Mesyuarat Jabatan Pengajian Am")
   const activityGroups = useMemo(
     () =>
       groupEventsByActivity({
-        events: categoryScoped.events,
-        attendanceRecords: categoryScoped.attendanceRecords,
+        events: scopedEvents,
+        attendanceRecords: scopedAttendanceRecords,
         timezone: tz
       }),
-    [categoryScoped, tz]
+    [scopedEvents, scopedAttendanceRecords, tz]
   );
 
   const effectiveActivityKey = useMemo(() => {
@@ -435,25 +404,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const activityScoped = useMemo(
     () =>
       filterByActivityKey({
-        events: categoryScoped.events,
-        attendanceRecords: categoryScoped.attendanceRecords,
+        events: scopedEvents,
+        attendanceRecords: scopedAttendanceRecords,
         activityKey: effectiveActivityKey
       }),
-    [categoryScoped, effectiveActivityKey]
+    [scopedEvents, scopedAttendanceRecords, effectiveActivityKey]
   );
 
-  // Drop a selected session that no longer belongs to the chosen activity type
-  useEffect(() => {
-    if (selectedEventId === 'ALL' || selectedCategory === 'ALL') return;
-    const ev = scopedEvents.find((item) => item.id === selectedEventId);
-    if (ev && !eventMatchesCategoryFilter(ev, selectedCategory)) {
-      setSelectedEventId('ALL');
-      if (onClearContextualReport) onClearContextualReport();
-    }
-  }, [selectedCategory, selectedEventId, scopedEvents, onClearContextualReport]);
-
-  // All-category matrix: source for the per-activity-type breakdown and department list
-  const allCategoryMatrix = useMemo(
+  // Full matrix across all events: source for the department list and unfiltered view
+  const allEventsMatrix = useMemo(
     () =>
       buildAttendanceMatrix({
         staffList: scopedStaffList,
@@ -467,8 +426,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const matrix = useMemo(
     () =>
-      selectedCategory === 'ALL' && effectiveActivityKey === 'ALL'
-        ? allCategoryMatrix
+      effectiveActivityKey === 'ALL'
+        ? allEventsMatrix
         : buildAttendanceMatrix({
             staffList: scopedStaffList,
             events: activityScoped.events,
@@ -480,9 +439,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             }
           }),
     [
-      selectedCategory,
       effectiveActivityKey,
-      allCategoryMatrix,
+      allEventsMatrix,
       scopedStaffList,
       activityScoped,
       tz,
@@ -490,22 +448,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     ]
   );
 
-  const categoryBreakdown = useMemo(
-    () => summarizeMatrixByCategory(allCategoryMatrix),
-    [allCategoryMatrix]
-  );
-
-  const hasUncategorizedEvents = useMemo(
-    () => scopedEvents.some((ev) => eventMatchesCategoryFilter(ev, UNCATEGORIZED_FILTER)),
-    [scopedEvents]
-  );
-
   const scopedAvailableDepartments = useMemo(() => {
-    if (!isScopedDepartmentManager) return allCategoryMatrix.availableDepartments;
-    return allCategoryMatrix.availableDepartments.filter((dept) =>
+    if (!isScopedDepartmentManager) return allEventsMatrix.availableDepartments;
+    return allEventsMatrix.availableDepartments.filter((dept) =>
       isDepartmentInManagedScope(normalizedManagedDepartments, dept)
     );
-  }, [allCategoryMatrix.availableDepartments, isScopedDepartmentManager, normalizedManagedDepartments]);
+  }, [allEventsMatrix.availableDepartments, isScopedDepartmentManager, normalizedManagedDepartments]);
 
   const eventNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -555,7 +503,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setCustomEndDate(null);
     setSelectedDepartment('ALL');
     setSelectedEventId('ALL');
-    setSelectedCategory('ALL');
     setSelectedActivityKey('AUTO');
     setSearchTerm('');
     setDateContextAnchor(new Date());
@@ -571,23 +518,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setViewMode('MATRIX');
   };
 
-  const applyCategoryToReportData = <T extends { events: EventItem[]; attendanceRecords: AttendanceRecord[] }>(
+  const applyActivityToReportData = <T extends { events: EventItem[]; attendanceRecords: AttendanceRecord[] }>(
     reportData: T
   ): T => {
-    const byCategory =
-      selectedCategory === 'ALL'
-        ? { events: reportData.events, attendanceRecords: reportData.attendanceRecords }
-        : filterByEventCategory({
-            events: reportData.events,
-            attendanceRecords: reportData.attendanceRecords,
-            category: selectedCategory
-          });
     const byActivity =
       effectiveActivityKey === 'ALL'
-        ? byCategory
+        ? { events: reportData.events, attendanceRecords: reportData.attendanceRecords }
         : filterByActivityKey({
-            events: byCategory.events,
-            attendanceRecords: byCategory.attendanceRecords,
+            events: reportData.events,
+            attendanceRecords: reportData.attendanceRecords,
             activityKey: effectiveActivityKey
           });
     return {
@@ -637,10 +576,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       });
 
       const result = generateAttendanceReportPdf({
-        reportData: applyCategoryToReportData(reportData),
+        reportData: applyActivityToReportData(reportData),
         mode: pdfMode,
-        categoryLabel:
-          selectedCategory === 'ALL' ? undefined : getCategoryFilterLabel(selectedCategory),
         activityLabel: activeActivityGroup?.name,
         filters: {
           department: selectedDepartment,
@@ -748,7 +685,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         startDate: isCustomDateRange ? effectiveStartDate : null,
         endDate: isCustomDateRange ? effectiveEndDate : null
       });
-      const scopedReport = applyCategoryToReportData(reportData);
+      const scopedReport = applyActivityToReportData(reportData);
       const authorizedMatrix = buildAttendanceMatrix({
         staffList: reportData.staff,
         events: scopedReport.events,
@@ -773,7 +710,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         selectedDepartment !== 'ALL'
           ? `_${selectedDepartment.replace(/[^a-zA-Z0-9_-]/g, '_')}`
           : '';
-      const filename = `Attendance_Matrix_${safeInst}${deptSuffix}${toFilenameSegment(selectedCategory)}${toActivityFilenameSegment(activeActivityGroup?.name)}_${effectiveStartDate}_to_${effectiveEndDate}.csv`;
+      const filename = `Attendance_Matrix_${safeInst}${deptSuffix}${toActivityFilenameSegment(activeActivityGroup?.name)}_${effectiveStartDate}_to_${effectiveEndDate}.csv`;
       triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
       setExportSuccess(`Matrix CSV file ${filename} downloaded successfully.`);
     } catch (error) {
@@ -1180,7 +1117,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {/* Progressive Disclosure: Filter Controls Panel */}
         {isFiltersOpen && (
           <div id="reports-filter-panel" className="pt-3 border-t border-slate-800 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Department */}
               <div className="space-y-1">
                 <label htmlFor="reports-filter-department" className="block text-[11px] font-medium text-slate-400">
@@ -1202,29 +1139,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       {dept}
                     </option>
                   ))}
-                </select>
-              </div>
-
-              {/* Activity Type (Category) */}
-              <div className="space-y-1">
-                <label htmlFor="reports-filter-category" className="block text-[11px] font-medium text-slate-400">
-                  Activity Type
-                </label>
-                <select
-                  id="reports-filter-category"
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value as EventCategoryFilter)}
-                  className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
-                >
-                  <option value="ALL">All Activity Types</option>
-                  {EVENT_CATEGORIES.map((category) => (
-                    <option key={category} value={category}>
-                      {getCategoryFilterLabel(category)}
-                    </option>
-                  ))}
-                  {(hasUncategorizedEvents || selectedCategory === UNCATEGORIZED_FILTER) && (
-                    <option value={UNCATEGORIZED_FILTER}>{UNCATEGORIZED_LABEL}</option>
-                  )}
                 </select>
               </div>
 
@@ -1312,8 +1226,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
                     <span className="text-indigo-300 font-semibold">Selected Event Report</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{getEventCategoryLabel(selectedEventObject)}</span>
                     <span aria-hidden="true">·</span>
                     <span>{formatShortDisplayDate(resolveEventDate(selectedEventObject, tz).date)}</span>
                     <span aria-hidden="true">·</span>
@@ -1421,47 +1333,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </button>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Per-Activity-Type Breakdown */}
-      {viewMode !== 'LOG_TRANSACTIONS' && selectedEventId === 'ALL' && categoryBreakdown.length > 0 && (
-        <div
-          id="reports-category-breakdown"
-          className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 no-print"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white">Attendance by Activity Type</h3>
-            <span className="text-[11px] text-slate-500">
-              Click a card to filter the report. Reflects current department and date filters.
-            </span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-            {categoryBreakdown.map((item) => {
-              const isActive = selectedCategory === item.filter;
-              return (
-                <button
-                  key={item.filter}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => setSelectedCategory(isActive ? 'ALL' : item.filter)}
-                  className={`text-left rounded-xl border px-3 py-2.5 transition-colors cursor-pointer ${
-                    isActive
-                      ? 'border-indigo-400 bg-indigo-600/20'
-                      : 'border-slate-800 bg-slate-950 hover:border-slate-600'
-                  }`}
-                >
-                  <div className="text-[11px] font-semibold text-slate-300 truncate">{item.label}</div>
-                  <div className="text-lg font-bold text-indigo-300 font-mono tabular-nums mt-0.5">
-                    {item.attendancePercentage !== null ? `${item.attendancePercentage}%` : '—'}
-                  </div>
-                  <div className="text-[10px] text-slate-500 font-mono tabular-nums">
-                    {item.totalSessions} {item.totalSessions === 1 ? 'session' : 'sessions'} · {item.totalPresent}/{item.totalEligible} present
-                  </div>
-                </button>
-              );
-            })}
-          </div>
         </div>
       )}
 
@@ -1578,7 +1449,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </p>
               <p>
                 <strong>Department:</strong> {selectedDepartment === 'ALL' ? 'All Departments' : selectedDepartment} ·{' '}
-                <strong>Type:</strong> {getCategoryFilterLabel(selectedCategory)} ·{' '}
                 {activeActivityGroup && (
                   <>
                     <strong>Activity:</strong> {activeActivityGroup.name} ·{' '}

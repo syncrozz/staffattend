@@ -102,13 +102,30 @@ test('summarizeMatrixByCategory computes attendance % per activity type', () => 
   assert.equal(byKey[UNCATEGORIZED_FILTER].label, 'Uncategorized');
 });
 
-test('backend draft builder stores only valid categories', () => {
+test('backend draft builder supports title-only creation and stores only valid legacy categories', () => {
   assert.equal(normalizeEventCategory('Kursus'), 'Kursus');
   assert.equal(normalizeEventCategory(' Taklimat '), 'Taklimat');
   assert.equal(normalizeEventCategory('Hack'), null);
   assert.equal(normalizeEventCategory(undefined), null);
 
   const createdAt = new Date('2026-11-28T20:00:00.000Z');
+  const titleOnly = buildSessionDraftDocument({
+    eventId: 'E-TITLE', institutionId: 'inst', name: 'Mesyuarat Pengurusan KPMBP 2026',
+    targetDepartments: null, actorUid: 'u', timezone: TZ, createdAt
+  });
+  assert.equal(titleOnly.id, 'E-TITLE');
+  assert.equal(titleOnly.name, 'Mesyuarat Pengurusan KPMBP 2026');
+  assert.equal(titleOnly.status, 'DRAFT');
+  assert.equal(titleOnly.targetDepartments, null);
+  assert.equal('category' in titleOnly, false);
+
+  const withDepartments = buildSessionDraftDocument({
+    eventId: 'E-DEPT', institutionId: 'inst', name: 'Mesyuarat Jabatan IT',
+    targetDepartments: ['IT'], actorUid: 'u', timezone: TZ, createdAt
+  });
+  assert.deepEqual(withDepartments.targetDepartments, ['IT']);
+  assert.equal('category' in withDepartments, false);
+
   const withCategory = buildSessionDraftDocument({
     eventId: 'E', institutionId: 'inst', name: 'Kursus', category: 'Kursus',
     targetDepartments: null, actorUid: 'u', timezone: TZ, createdAt
@@ -122,14 +139,29 @@ test('backend draft builder stores only valid categories', () => {
   assert.equal('category' in invalid, false);
 });
 
-test('reports UI and session form wire up the activity type filter', () => {
+test('Add New Event and Reports UI remove Activity Type controls while preserving legacy data compatibility', () => {
   const reports = fs.readFileSync('src/components/ReportsView.tsx', 'utf8');
   const eventMgmt = fs.readFileSync('src/components/EventManagementView.tsx', 'utf8');
+  const scanner = fs.readFileSync('src/components/ScannerView.tsx', 'utf8');
   const fnIndex = fs.readFileSync('functions/src/index.js', 'utf8');
-  assert.match(reports, /id="reports-filter-category"/);
-  assert.match(reports, /id="reports-category-breakdown"/);
-  assert.match(reports, /applyCategoryToReportData/);
-  assert.match(eventMgmt, /Activity Type \*/);
-  assert.match(eventMgmt, /category: formData\.category/);
+
+  // Backend legacy compatibility preserved
   assert.match(fnIndex, /normalizeEventCategory\(rawCategory\)/);
+
+  // Reports UI: Activity Type filter & breakdown removed; activity grouping retained
+  assert.doesNotMatch(reports, /id="reports-filter-category"/);
+  assert.doesNotMatch(reports, /id="reports-category-breakdown"/);
+  assert.doesNotMatch(reports, /All Activity Types/);
+  assert.match(reports, /id="reports-activity-selector"/);
+
+  // Add New Event form simplified: no Activity Type selection, validation, or category labels
+  assert.doesNotMatch(eventMgmt, /Activity Type/);
+  assert.doesNotMatch(eventMgmt, /create-event-category-label/);
+  assert.doesNotMatch(eventMgmt, /EVENT_CATEGORIES/);
+  assert.doesNotMatch(eventMgmt, /getEventCategoryLabel/);
+  assert.match(eventMgmt, /Event Name \*/);
+  assert.match(eventMgmt, /Create Event/);
+  assert.match(eventMgmt, /Target Departments/);
+  assert.match(eventMgmt, /handleSubmitRename/);
+  assert.doesNotMatch(scanner, /getEventCategoryLabel/);
 });

@@ -29,7 +29,6 @@ import {
   noteCameraFrameMiss
 } from '../utils/scannerPace';
 import { resolveScannerViewState } from '../utils/scannerState';
-import { getEventCategoryLabel } from '../utils/eventCategory';
 
 interface ScannerViewProps {
   activeEvent: EventItem | null;
@@ -528,9 +527,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               <div className="min-w-0">
                 <span className="text-emerald-400 font-bold uppercase tracking-wider">ACTIVE EVENT CONTEXT: </span>
                 <span className="text-white font-semibold break-words">{authorizedActiveEvent.name}</span>
-                {authorizedActiveEvent.category && (
-                  <span className="text-slate-400 ml-2 font-mono">({getEventCategoryLabel(authorizedActiveEvent)})</span>
-                )}
               </div>
             </div>
             <span className="bg-emerald-500/20 text-emerald-300 font-mono px-2 py-0.5 rounded text-[11px] font-bold shrink-0">

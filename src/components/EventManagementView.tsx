@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Plus,
   Lock,
@@ -6,7 +6,6 @@ import {
   Calendar,
   Search,
   RotateCcw,
-  Eye,
   Trash2,
   FileText,
   History,
@@ -14,10 +13,11 @@ import {
   CheckCircle2,
   Pencil,
   Check,
-  X
+  X,
+  Play,
+  QrCode
 } from 'lucide-react';
-import { EventItem, EventStatus, EventCategory, AttendanceRecord, Staff } from '../types';
-import { EVENT_CATEGORIES, EVENT_CATEGORY_LABELS, getEventCategoryLabel } from '../utils/eventCategory';
+import { EventItem, EventStatus, AttendanceRecord, Staff } from '../types';
 import { groupEventsIntoActivityCards, normalizeActivityKey } from '../utils/activityGroups';
 import { formatDisplayName } from '../utils/staffUtils';
 import { selectAudienceStaff } from '../utils/sessionAudience';
@@ -44,12 +44,12 @@ interface EventManagementViewProps {
   onStartNewSessionForActivity?: (sourceEvent: EventItem) => Promise<void>;
   onCreateEvent: (newEvent: {
     name: string;
-    category: EventCategory;
     targetDepartments: string[] | null;
   }) => Promise<void>;
   onRenameEvent: (eventId: string, name: string) => Promise<void>;
   onDeleteEvent: (eventId: string) => Promise<void>;
   onOpenEventReport: (eventId: string) => void;
+  onOpenScanner?: (eventId: string) => void;
   onDismissRecentlyClosed?: () => void;
 }
 
@@ -63,6 +63,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   isDepartmentManager = false,
   managedDepartments = [],
   currentUserUid,
+  canScan,
   onSetEventStatus,
   onActivateEvent,
   onStartNewSessionForActivity,
@@ -70,6 +71,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   onRenameEvent,
   onDeleteEvent,
   onOpenEventReport,
+  onOpenScanner,
   onDismissRecentlyClosed
 }) => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | EventStatus>('ALL');
@@ -81,6 +83,26 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+
+  useEffect(() => {
+    if (!openActionMenuId) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-event-card-menu="true"]')) return;
+      setOpenActionMenuId(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenActionMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openActionMenuId]);
 
   const normalizedManagedDepartments = normalizeManagedDepartments(managedDepartments);
   const canCreateSessions =
@@ -96,7 +118,6 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   // New Event Form State
   const [formData, setFormData] = useState({
     name: '',
-    category: null as EventCategory | null,
     targetDepartments: null as string[] | null
   });
 
@@ -146,7 +167,6 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     setCreateError(null);
     setFormData({
       name: '',
-      category: null,
       targetDepartments: isInstitutionAdmin ? null : normalizedManagedDepartments
     });
     setIsCreateModalOpen(true);
@@ -155,10 +175,6 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const handleSubmitNewEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreateSessions || !formData.name.trim() || isSubmitting) return;
-    if (!formData.category) {
-      setCreateError('Please select an activity type.');
-      return;
-    }
     if (
       !isInstitutionAdmin &&
       !isDepartmentSelectionAllowedForManager(normalizedManagedDepartments, formData.targetDepartments)
@@ -171,19 +187,17 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     try {
       await onCreateEvent({
         name: formData.name.trim(),
-        category: formData.category,
         targetDepartments: formData.targetDepartments
       });
 
       setIsCreateModalOpen(false);
       setFormData({
         name: '',
-        category: null,
         targetDepartments: isInstitutionAdmin ? null : normalizedManagedDepartments
       });
       setCreateError(null);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : 'Failed to create session. Please try again.');
+      setCreateError(error instanceof Error ? error.message : 'Failed to create event. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -411,8 +425,27 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
       {/* Events List Grid */}
       {activityCards.length === 0 ? (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-xs text-slate-400">
-          No activities found for the current filter.
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-white">
+            {events.length === 0 ? 'No events created yet' : 'No activities found for the current filter.'}
+          </p>
+          <p className="text-xs text-slate-400">
+            {events.length === 0
+              ? 'Create your first event to start managing attendance sessions and reports.'
+              : 'Try adjusting the status filter or search query.'}
+          </p>
+          {events.length === 0 && canCreateSessions && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create First Event</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -439,11 +472,15 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
             const progressPct = targetTotal
               ? Math.min(100, Math.round((attendeeCount / targetTotal) * 100))
               : null;
+            const audienceLabel =
+              event.targetDepartments && event.targetDepartments.length > 0
+                ? event.targetDepartments.join(', ')
+                : 'All departments';
 
             return (
               <div
                 key={activityKey}
-                className={`bg-slate-900 border rounded-2xl p-5 flex flex-col justify-between gap-4 relative ${
+                className={`bg-slate-900 border rounded-2xl p-5 flex flex-col justify-between gap-4 relative transition-colors ${
                   event.status === 'OPEN'
                     ? 'border-emerald-500/50'
                     : event.status === 'ARCHIVED'
@@ -452,7 +489,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 }`}
               >
                 <div className="space-y-3.5">
-                  {/* A. Activity Identity */}
+                  {/* A. Header: Event Title + Top-Right Three-Dot Menu + Session Count Badge */}
                   <div className="space-y-2">
                     {canEditEvent && editingEventId === event.id ? (
                       <form
@@ -501,25 +538,101 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         <h3 className="font-bold text-white text-base leading-snug line-clamp-2 flex-1">
                           {event.name}
                         </h3>
-                        {canEditEvent && (
+
+                        {/* Top-Right Three-Dot Dropdown Menu */}
+                        <div className="relative shrink-0" data-event-card-menu="true">
                           <button
                             type="button"
-                            disabled={isSubmitting}
-                            onClick={() => handleStartRename(event)}
-                            title="Rename event"
-                            aria-label={`Rename ${event.name}`}
-                            className="p-1.5 -mt-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                            onClick={() => setOpenActionMenuId(isMenuOpen ? null : event.id)}
+                            aria-label={`More actions for ${event.name}`}
+                            aria-haspopup="menu"
+                            aria-expanded={isMenuOpen}
+                            className="p-1.5 -mt-0.5 -mr-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <MoreHorizontal className="w-4 h-4" />
                           </button>
-                        )}
+
+                          {isMenuOpen && (
+                            <div
+                              role="menu"
+                              aria-label={`Actions for ${event.name}`}
+                              className="absolute right-0 top-full mt-1.5 w-48 bg-slate-950 border border-slate-700/90 rounded-xl shadow-2xl py-1.5 z-30 text-xs"
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenActionMenuId(null);
+                                  onOpenEventReport(event.id);
+                                }}
+                                className="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>View Report</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenActionMenuId(null);
+                                  setSelectedDetailEventId(event.id);
+                                }}
+                                className="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors cursor-pointer"
+                              >
+                                <History className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>View Session History</span>
+                              </button>
+
+                              {canEditEvent && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isSubmitting}
+                                  title="Rename event"
+                                  onClick={() => handleStartRename(event)}
+                                  className="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  <span>Rename Event</span>
+                                </button>
+                              )}
+
+                              {canEditEvent && event.status === 'CLOSED' && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isSubmitting}
+                                  onClick={() => void handleToggleEventStatus(event, 'ARCHIVED')}
+                                  className="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-800 disabled:opacity-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                                >
+                                  <Archive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  <span>Archive Event</span>
+                                </button>
+                              )}
+
+                              {canEditEvent && (
+                                <>
+                                  <div className="my-1 border-t border-slate-800" role="separator" />
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={isSubmitting}
+                                    onClick={() => void handleDeleteEvent(event, attendeeCount)}
+                                    className="w-full text-left px-3 py-2 text-rose-400 hover:bg-rose-950/60 hover:text-rose-300 disabled:opacity-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Delete Event</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
-                        {getEventCategoryLabel(event)}
-                      </span>
                       <span className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 text-[10px] font-mono font-semibold text-slate-300 tabular-nums">
                         {totalSessionCount} {totalSessionCount === 1 ? 'session' : 'sessions'}
                       </span>
@@ -532,8 +645,8 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     </div>
                   </div>
 
-                  {/* B. Current Session Status & C. Attendance Summary */}
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2.5">
+                  {/* B. Current Session Status & Attendance Summary */}
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-1.5 text-slate-300 min-w-0">
                         <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold shrink-0">
@@ -547,7 +660,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       </div>
 
                       <span
-                        className={`text-[10px] font-bold tracking-wide whitespace-nowrap shrink-0 px-1.5 py-0.5 rounded-md ${
+                        className={`text-[10px] font-bold tracking-wide whitespace-nowrap shrink-0 px-2 py-0.5 rounded-md ${
                           event.status === 'OPEN'
                             ? 'text-emerald-300 bg-emerald-950/60 border border-emerald-500/30'
                             : event.status === 'DRAFT'
@@ -557,13 +670,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                             : 'text-slate-500 bg-slate-900 border border-slate-800'
                         }`}
                       >
-                        {event.status === 'OPEN'
-                          ? 'OPEN'
-                          : event.status === 'DRAFT'
-                          ? 'DRAFT'
-                          : event.status === 'CLOSED'
-                          ? 'CLOSED'
-                          : 'ARCHIVED'}
+                        {event.status}
                       </span>
                     </div>
 
@@ -579,7 +686,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       {targetTotal !== null && progressPct !== null && (
                         <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full ${
+                            className={`h-full rounded-full transition-all ${
                               event.status === 'OPEN' ? 'bg-emerald-500' : 'bg-indigo-500'
                             }`}
                             style={{ width: `${progressPct}%` }}
@@ -589,9 +696,9 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     </div>
                   </div>
 
-                  {/* D. Session History */}
-                  <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
-                    <span className="text-slate-400 font-mono tabular-nums truncate">
+                  {/* C. Session Information */}
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 px-0.5">
+                    <span className="font-mono tabular-nums truncate">
                       {previousSessionCount > 0
                         ? `${previousSessionCount} previous ${previousSessionCount === 1 ? 'session' : 'sessions'}`
                         : 'First session'}
@@ -599,148 +706,80 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         ? ` · ${matchingFilterCount} ${statusFilter}`
                         : ''}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDetailEventId(event.id)}
-                      className="text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      <span>View Session History</span>
-                    </button>
+                    <span className="text-slate-500 truncate max-w-[55%] text-right" title={audienceLabel}>
+                      {audienceLabel}
+                    </span>
                   </div>
                 </div>
 
-                {/* E. Primary & Secondary Action Hierarchy */}
-                <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {event.status === 'DRAFT' && canEditEvent ? (
-                      <button
-                        type="button"
-                        disabled={isSubmitting}
-                        title="Activate Event"
-                        onClick={async () => {
-                          setIsSubmitting(true);
-                          try {
-                            await onActivateEvent(event.id);
-                          } catch (error) {
-                            setCreateError(error instanceof Error ? error.message : 'Failed to open session.');
-                          } finally {
-                            setIsSubmitting(false);
-                          }
-                        }}
-                        className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        Activate Session
-                      </button>
-                    ) : event.status === 'OPEN' && canEditEvent ? (
-                      <button
-                        type="button"
-                        disabled={isSubmitting}
-                        title="Close Event"
-                        onClick={() => void handleToggleEventStatus(event, 'CLOSED')}
-                        className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        Close Session
-                      </button>
-                    ) : event.status === 'CLOSED' ? (
-                      <>
+                {/* D. Primary Action — One Card = One Contextual Full-Width Action */}
+                <div className="pt-3 border-t border-slate-800">
+                  {event.status === 'DRAFT' && canEditEvent ? (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      title="Activate Session"
+                      onClick={async () => {
+                        setIsSubmitting(true);
+                        try {
+                          await onActivateEvent(event.id);
+                        } catch (error) {
+                          setCreateError(error instanceof Error ? error.message : 'Failed to open session.');
+                        } finally {
+                          setIsSubmitting(false);
+                        }
+                      }}
+                      className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>Activate Session</span>
+                    </button>
+                  ) : event.status === 'OPEN' && (canEditEvent || (canScan && onOpenScanner)) ? (
+                    <div className="flex items-center gap-2">
+                      {canEditEvent && (
                         <button
                           type="button"
-                          onClick={() => onOpenEventReport(event.id)}
-                          className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                          disabled={isSubmitting}
+                          title="Close Session"
+                          onClick={() => void handleToggleEventStatus(event, 'CLOSED')}
+                          className="flex-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs px-3 py-2.5 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>View Report</span>
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Close Session</span>
                         </button>
-                        {canEditEvent && onStartNewSessionForActivity && !hasOpenSession && (
-                          <button
-                            type="button"
-                            disabled={isSubmitting}
-                            onClick={() => void handleStartNewSession(event)}
-                            title="Create and open a new session for this activity (adds a new date column in reports)"
-                            className="bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-emerald-300 font-semibold text-xs px-3 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>New Session</span>
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDetailEventId(event.id)}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>View Details</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Overflow Menu */}
-                  {canEditEvent && (
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setOpenActionMenuId(isMenuOpen ? null : event.id)}
-                        aria-label={`More actions for ${event.name}`}
-                        aria-expanded={isMenuOpen}
-                        className="p-2 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-
-                      {isMenuOpen && (
-                        <div className="absolute right-0 bottom-full mb-1.5 w-44 bg-slate-950 border border-slate-700 rounded-xl shadow-xl py-1 z-30 text-xs">
-                          {event.status === 'CLOSED' && (
-                            <>
-                              {!hasOpenSession && (
-                                <button
-                                  type="button"
-                                  disabled={isSubmitting}
-                                  onClick={() => void handleToggleEventStatus(event, 'OPEN')}
-                                  className="w-full text-left px-3 py-2 text-emerald-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                                >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>Reopen</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={isSubmitting}
-                                onClick={() => void handleToggleEventStatus(event, 'ARCHIVED')}
-                                className="w-full text-left px-3 py-2 text-slate-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                              >
-                                <Archive className="w-3.5 h-3.5" />
-                                <span>Archive</span>
-                              </button>
-                            </>
-                          )}
-                          {event.status === 'ARCHIVED' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenActionMenuId(null);
-                                onOpenEventReport(event.id);
-                              }}
-                              className="w-full text-left px-3 py-2 text-indigo-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                              <span>View Report</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={isSubmitting}
-                            onClick={() => void handleDeleteEvent(event, attendeeCount)}
-                            className="w-full text-left px-3 py-2 text-rose-300 hover:bg-rose-950/60 flex items-center gap-2 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Delete Event</span>
-                          </button>
-                        </div>
+                      )}
+                      {canScan && onOpenScanner && (
+                        <button
+                          type="button"
+                          title={`Open QR Scanner for "${event.name}"`}
+                          onClick={() => onOpenScanner(event.id)}
+                          className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-3 py-2.5 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
+                        >
+                          <QrCode className="w-3.5 h-3.5 shrink-0" />
+                          <span>Open Scanner</span>
+                        </button>
                       )}
                     </div>
+                  ) : event.status === 'CLOSED' && canEditEvent && onStartNewSessionForActivity && !hasOpenSession ? (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => void handleStartNewSession(event)}
+                      title="Create and open a new session for this activity (adds a new date column in reports)"
+                      className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Session</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenEventReport(event.id)}
+                      className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>View Report</span>
+                    </button>
                   )}
                 </div>
               </div>
@@ -753,7 +792,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       {isCreateModalOpen && canCreateSessions && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-white">
-            <h3 className="text-lg font-bold">Add New Event / Program</h3>
+            <h3 className="text-lg font-bold">Add New Event</h3>
 
             <form onSubmit={handleSubmitNewEvent} className="space-y-3 text-xs">
               {createError && (
@@ -762,44 +801,16 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 </p>
               )}
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Event / Program Name *</label>
+                <label htmlFor="create-event-name-input" className="block text-slate-400 mb-1 font-semibold">Event Name *</label>
                 <input
+                  id="create-event-name-input"
                   type="text"
                   required
-                  placeholder="e.g. Annual General Meeting 2026"
+                  placeholder="e.g. Mesyuarat Pengurusan KPMBP 2026"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 />
-              </div>
-
-              <div>
-                <span id="create-event-category-label" className="block text-slate-400 mb-1 font-semibold">
-                  Activity Type *
-                </span>
-                <div role="group" aria-labelledby="create-event-category-label" className="flex flex-wrap gap-2">
-                  {EVENT_CATEGORIES.map((category) => {
-                    const selected = formData.category === category;
-                    return (
-                      <button
-                        key={category}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => setFormData((current) => ({ ...current, category }))}
-                        className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-                          selected
-                            ? 'border-indigo-400 bg-indigo-600/30 text-indigo-200'
-                            : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {EVENT_CATEGORY_LABELS[category]}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Used to group and filter attendance reports by activity type.
-                </p>
               </div>
 
               <div>
@@ -881,13 +892,12 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   disabled={
                     isSubmitting ||
                     !formData.name.trim() ||
-                    !formData.category ||
                     targetStaffCount === 0 ||
                     (!isInstitutionAdmin && (!formData.targetDepartments || formData.targetDepartments.length === 0))
                   }
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl shadow-md cursor-pointer"
                 >
-                  Create Session
+                  Create Event
                 </button>
               </div>
             </form>

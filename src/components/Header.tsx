@@ -24,10 +24,12 @@ interface HeaderProps {
   activeInstitutionId: string | null;
   institutions: InstitutionOption[];
   canScan: boolean;
+  canManageEvents?: boolean;
   onSelectInstitution: (id: string) => void;
   onToggleSound: (enabled: boolean) => void;
   onOpenScanner: () => void;
-  onCloseActiveEvent?: (eventId: string, closingRemark: string) => Promise<void>;
+  onOpenEvents?: () => void;
+  onCloseActiveEvent?: (eventId: string, closingRemark?: string) => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -42,9 +44,11 @@ export const Header: React.FC<HeaderProps> = ({
   activeInstitutionId,
   institutions,
   canScan,
+  canManageEvents = false,
   onSelectInstitution,
   onToggleSound,
   onOpenScanner,
+  onOpenEvents,
   onCloseActiveEvent,
   onSignOut
 }) => {
@@ -114,15 +118,11 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleConfirmCloseSession = async () => {
     const remark = closeSessionRemark.trim();
-    if (!remark) {
-      setCloseSessionError('Closing remark is required.');
-      return;
-    }
     if (!activeEvent || !canQuickCloseActiveEvent || !onCloseActiveEvent || isClosingSession) return;
     setIsClosingSession(true);
     setCloseSessionError(null);
     try {
-      await onCloseActiveEvent(activeEvent.id, remark);
+      await onCloseActiveEvent(activeEvent.id, remark || undefined);
       setCloseSessionRemark('');
       setIsCloseSessionModalOpen(false);
     } catch (error) {
@@ -243,7 +243,9 @@ export const Header: React.FC<HeaderProps> = ({
             <ActiveEventStatusBadge
               activeEvent={activeEvent}
               canOpenScanner={canScan}
+              canManageEvents={canManageEvents}
               onOpenScanner={onOpenScanner}
+              onOpenEvents={onOpenEvents}
             />
           </div>
 
@@ -316,15 +318,35 @@ export const Header: React.FC<HeaderProps> = ({
 interface ActiveEventStatusBadgeProps {
   activeEvent: EventItem | null;
   canOpenScanner: boolean;
+  canManageEvents?: boolean;
   onOpenScanner: () => void;
+  onOpenEvents?: () => void;
 }
 
 export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
   activeEvent,
   canOpenScanner,
-  onOpenScanner
+  canManageEvents = false,
+  onOpenScanner,
+  onOpenEvents
 }) => {
   if (!activeEvent) {
+    if (canManageEvents && onOpenEvents) {
+      return (
+        <button
+          id="header-no-active-event-manage-btn"
+          type="button"
+          onClick={onOpenEvents}
+          title="Go to Event Management to open a new session or activity"
+          aria-label="No Active Event. Open Event Management to start a new session or activity"
+          className="w-full flex items-center bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/30 hover:border-amber-400/60 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-amber-300 transition-colors cursor-pointer text-left min-w-0"
+        >
+          <Radio className="w-3 h-3 mr-1 text-amber-400 animate-pulse flex-shrink-0" />
+          <span className="truncate">No Active Event</span>
+        </button>
+      );
+    }
+
     return (
       <div className="flex items-center bg-amber-950/60 border border-amber-500/30 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-amber-300 min-w-0">
         <Radio className="w-3 h-3 mr-1 text-amber-400 animate-pulse flex-shrink-0" />
@@ -438,7 +460,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
 
         <div className="space-y-1.5">
           <label htmlFor="header-close-session-remark" className="block text-xs font-semibold text-slate-200">
-            Closing Remark <span className="text-rose-400">*</span>
+            Closing Remark <span className="text-slate-400 font-normal">(Optional)</span>
           </label>
           <textarea
             id="header-close-session-remark"
@@ -475,7 +497,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
           <button
             id="header-close-session-confirm-btn"
             type="button"
-            disabled={isClosing || !closingRemark.trim()}
+            disabled={isClosing}
             onClick={onConfirm}
             className="bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
           >

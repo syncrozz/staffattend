@@ -519,7 +519,7 @@ export default function App() {
   };
 
   const handleCreateEvent = async (
-    newEventData: { name: string; category: EventCategory; targetDepartments: string[] | null }
+    newEventData: { name: string; category?: EventCategory; targetDepartments: string[] | null }
   ): Promise<void> => {
     if (!activeInstitutionId || (!isInstitutionAdmin && (!isDepartmentManager || managedDepartments.length === 0))) {
       return;
@@ -631,6 +631,7 @@ export default function App() {
         activeInstitutionId={activeInstitutionId}
         institutions={institutionOptions}
         canScan={isOperator && Boolean(activeInstitutionId)}
+        canManageEvents={isTabAuthorized('events', navContext)}
         onSelectInstitution={(id) => {
           selectInstitution(id);
           handleTabChange(getDefaultTabForRole(navContext));
@@ -642,6 +643,9 @@ export default function App() {
         onToggleSound={(enabled) => setSoundEnabled(enabled)}
         onOpenScanner={() => {
           if (isOperator) handleTabChange('scanner');
+        }}
+        onOpenEvents={() => {
+          if (isTabAuthorized('events', navContext)) handleTabChange('events');
         }}
         onCloseActiveEvent={(eventId, closingRemark) => handleSetEventStatus(eventId, 'CLOSED', closingRemark)}
         onSignOut={() => {
@@ -750,6 +754,11 @@ export default function App() {
               onDeleteEvent={handleDeleteEvent}
               onRenameEvent={handleRenameEvent}
               onOpenEventReport={handleOpenEventReport}
+              onOpenScanner={(eventId) => {
+                if (!isOperator) return;
+                handleSelectEvent(eventId);
+                handleTabChange('scanner');
+              }}
               onDismissRecentlyClosed={() => setRecentlyClosedEventId(null)}
             />
           )}
