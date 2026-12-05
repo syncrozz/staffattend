@@ -9,6 +9,7 @@ interface CSVImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   institutionId: string;
+  institutionSlug?: string;
   currentStaffList: Staff[];
   onSyncComplete: (staffToUpsert: Staff[], summary: { addedCount: number; updatedCount: number }) => Promise<void>;
 }
@@ -17,6 +18,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   isOpen,
   onClose,
   institutionId,
+  institutionSlug,
   currentStaffList,
   onSyncComplete
 }) => {
@@ -64,11 +66,15 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   // Download Sample Template
   const handleDownloadSample = () => {
     const sampleText = getSampleStaffCSV();
+    const institutionCode = (institutionSlug || institutionId)
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '_');
     const blob = new Blob([sampleText], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', 'staff_attendance_template.csv');
+    link.setAttribute('download', `STAFFATTEND_${institutionCode}_staff_attendance_template.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

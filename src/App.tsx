@@ -773,6 +773,7 @@ export default function App() {
           isOpen={isCSVModalOpen}
           onClose={() => setIsCSVModalOpen(false)}
           institutionId={activeInstitutionId}
+          institutionSlug={activeInstitution?.slug}
           currentStaffList={staffList}
           onSyncComplete={handleSyncCSVComplete}
         />
