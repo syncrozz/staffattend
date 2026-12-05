@@ -790,6 +790,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   return (
     <div id="reports-view-container" className="space-y-5">
       <style>{`
+        @keyframes reports-filter-status-flash {
+          0%, 4%, 100% { opacity: 1; filter: brightness(1); }
+          2% { opacity: 0.68; filter: brightness(1.18); }
+        }
+        #reports-active-filter-status {
+          animation: reports-filter-status-flash 5s ease-in-out infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          #reports-active-filter-status {
+            animation: none;
+          }
+        }
         @page {
           size: landscape;
           margin: 12mm;
