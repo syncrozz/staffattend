@@ -210,8 +210,26 @@ test('DEPARTMENT_MANAGER invitations work with Google and Microsoft 365 accounts
 test('InstitutionSettingsView exposes DEPARTMENT_MANAGER option with department scope selector and excludes INSTITUTION_ADMIN', () => {
   assert.match(institutionSettingsSource, /<option value="DEPARTMENT_MANAGER">/);
   assert.match(institutionSettingsSource, /id="institution-member-departments-box"/);
+  assert.match(institutionSettingsSource, /institution-member-edit-btn-\$\{m\.uid\}/);
+  assert.match(institutionSettingsSource, /managedDepartments: normalizeManagedDepartments\(member\.managedDepartments\)/);
+  assert.match(institutionSettingsSource, /assignInstitutionMember\(\{/);
+  assert.match(institutionSettingsSource, /\? 'Save Member Access'/);
   assert.match(institutionSettingsSource, /Managed Departments \*/);
   assert.doesNotMatch(institutionSettingsSource, /<option value="INSTITUTION_ADMIN">/);
+});
+
+test('Institution Admin member assignment protects self and clears stale manager scope when role changes', () => {
+  assert.match(
+    functionsSource,
+    /normalizeAuthEmail\(actorAuth\.email\)\s*===\s*email[\s\S]*permission-denied[\s\S]*createOrActivateAppointment/
+  );
+  const assignmentStart = functionsSource.indexOf('async function createOrActivateAppointment(');
+  const assignmentEnd = functionsSource.indexOf('export const createInstitutionInvitation', assignmentStart);
+  const assignmentSource = functionsSource.slice(assignmentStart, assignmentEnd);
+  assert.ok(assignmentStart >= 0 && assignmentEnd > assignmentStart);
+  assert.match(assignmentSource, /transaction\.set\(memberRef,[\s\S]*role === 'DEPARTMENT_MANAGER'[\s\S]*managedDepartments: normalizedDepartments/);
+  assert.match(assignmentSource, /transaction\.set\(membershipRef,[\s\S]*role === 'DEPARTMENT_MANAGER'[\s\S]*managedDepartments: normalizedDepartments/);
+  assert.match(assignmentSource, /role === 'DEPARTMENT_MANAGER' && normalizedDepartments\?\.length[\s\S]*managedDepartments: FieldValue\.delete\(\)/);
 });
 
 test('EventManagementView allows DEPARTMENT_MANAGER to create department-scoped sessions without "Semua Bahagian"', () => {

@@ -874,6 +874,14 @@ test('13. DEPARTMENT_MANAGER can scan via camera and rename own department event
     .authenticatedContext(deptMgrUid, microsoftAuth(deptMgrUid, 'ketua.akademik@mara.gov.my'))
     .firestore();
 
+  // Department Managers cannot directly change their own role or managed departments.
+  await assertFails(
+    updateDoc(doc(deptMgrDb, 'institutions', 'kpmbp', 'members', deptMgrUid), {
+      managedDepartments: ['Kewangan'],
+      updatedAt: serverTimestamp()
+    })
+  );
+
   // Can rename own event within managedDepartments
   await assertSucceeds(
     updateDoc(doc(deptMgrDb, 'institutions', 'kpmbp', 'events', 'EVT-OWN-DEPT'), {

@@ -1446,6 +1446,12 @@ export const createInstitutionInvitation = onCall({ region: REGION }, async (req
     institutionId,
     actorAuth
   );
+  if (normalizeAuthEmail(actorAuth.email) === email) {
+    throw new HttpsError(
+      'permission-denied',
+      'Anda tidak dibenarkan mengubah peranan atau jabatan seliaan akaun sendiri.'
+    );
+  }
 
   return createOrActivateAppointment({
     actorUid,

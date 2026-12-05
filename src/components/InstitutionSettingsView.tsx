@@ -42,6 +42,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
     role: 'OPERATOR' as InstitutionRole,
     managedDepartments: [] as string[]
   });
+  const [editingMemberUid, setEditingMemberUid] = useState<string | null>(null);
   const [customDepartmentInput, setCustomDepartmentInput] = useState('');
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -201,8 +202,11 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
           : {})
       });
       setMemberForm({ email: '', displayName: '', role: 'OPERATOR', managedDepartments: [] });
+      setEditingMemberUid(null);
       setCustomDepartmentInput('');
-      if (result.status === 'ACTIVE') {
+      if (editingMemberUid) {
+        setNotice(`Access updated for ${result.email} with role ${result.role}.`);
+      } else if (result.status === 'ACTIVE') {
         setNotice(`${result.email} is now an active member with role ${result.role}.`);
       } else {
         setNotice(`Invitation for ${result.email} saved. Ask the recipient to sign in with Microsoft 365 or Google to activate access.`);
@@ -213,6 +217,32 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
     } finally {
       setMemberBusy(false);
     }
+  };
+
+  const handleEditMember = (member: InstitutionMember) => {
+    if (
+      member.uid === user?.uid ||
+      (member.role !== 'OPERATOR' && member.role !== 'DEPARTMENT_MANAGER')
+    ) {
+      return;
+    }
+    setMemberError(null);
+    setNotice(null);
+    setMemberForm({
+      email: member.email,
+      displayName: member.displayName,
+      role: member.role,
+      managedDepartments: normalizeManagedDepartments(member.managedDepartments)
+    });
+    setCustomDepartmentInput('');
+    setEditingMemberUid(member.uid);
+  };
+
+  const handleCancelMemberEdit = () => {
+    setMemberForm({ email: '', displayName: '', role: 'OPERATOR', managedDepartments: [] });
+    setCustomDepartmentInput('');
+    setEditingMemberUid(null);
+    setMemberError(null);
   };
 
   const handleCancelInvitation = async (invitationId: string) => {
@@ -418,6 +448,9 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <form onSubmit={handleAddMember} className="space-y-2.5 p-3.5 bg-slate-800/50 rounded-xl border border-slate-700/60 self-start">
+            <h4 className="font-bold text-white">
+              {editingMemberUid ? 'Edit Member Access' : 'Invite / Assign a Member'}
+            </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="sr-only" htmlFor="institution-member-email">Account Email (Microsoft 365 / Google) *</label>
               <input
@@ -426,6 +459,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                 required
                 placeholder="name@institution.edu"
                 value={memberForm.email}
+                readOnly={Boolean(editingMemberUid)}
                 onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white"
               />
@@ -531,8 +565,24 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
               className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2 rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>{memberBusy ? 'Processing...' : 'Invite / Assign Role'}</span>
+              <span>
+                {memberBusy
+                  ? 'Processing...'
+                  : editingMemberUid
+                  ? 'Save Member Access'
+                  : 'Invite / Assign Role'}
+              </span>
             </button>
+            {editingMemberUid && (
+              <button
+                type="button"
+                disabled={memberBusy}
+                onClick={handleCancelMemberEdit}
+                className="w-full rounded-lg border border-slate-600 px-3 py-2 text-slate-300 hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                Cancel Editing
+              </button>
+            )}
           </form>
 
           <div className="space-y-3">
@@ -592,17 +642,32 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                         </div>
                       )}
                     </div>
-                    {m.uid !== user?.uid && (m.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
-                      <button
-                        type="button"
-                        disabled={revokingMemberUid === m.uid}
-                        onClick={() => void handleRevokeMember(m)}
-                        className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-400 rounded-lg cursor-pointer"
-                        title="Revoke access"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {m.uid !== user?.uid &&
+                        (m.role === 'OPERATOR' || m.role === 'DEPARTMENT_MANAGER') && (
+                          <button
+                            id={`institution-member-edit-btn-${m.uid}`}
+                            type="button"
+                            disabled={memberBusy}
+                            onClick={() => handleEditMember(m)}
+                            className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2 py-1 text-[10px] font-semibold text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-50 cursor-pointer"
+                            title={`Edit role and department access for ${m.email}`}
+                          >
+                            Edit Access
+                          </button>
+                        )}
+                      {m.uid !== user?.uid && (m.role !== 'INSTITUTION_ADMIN' || isPlatformOwner) && (
+                        <button
+                          type="button"
+                          disabled={revokingMemberUid === m.uid}
+                          onClick={() => void handleRevokeMember(m)}
+                          className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-400 rounded-lg cursor-pointer"
+                          title="Revoke access"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
