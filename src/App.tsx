@@ -752,6 +752,7 @@ export default function App() {
               onClearContextualReport={() => setReportContext(null)}
               onGoToEvents={() => handleTabChange('events')}
               onStartNewSessionForActivity={handleStartNewSessionForActivity}
+              onDeleteEvent={handleDeleteEvent}
               onClearRecords={handleClearRecords}
             />
           )}

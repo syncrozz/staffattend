@@ -80,6 +80,7 @@ interface ReportsViewProps {
   onClearContextualReport?: () => void;
   onGoToEvents: () => void;
   onStartNewSessionForActivity?: (sourceEvent: EventItem) => Promise<void>;
+  onDeleteEvent: (eventId: string) => Promise<void>;
   onClearRecords: () => Promise<void>;
 }
 
@@ -156,6 +157,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onClearContextualReport,
   onGoToEvents,
   onStartNewSessionForActivity,
+  onDeleteEvent,
   onClearRecords
 }) => {
   const tz = resolveValidTimezone(institutionTimezone);
@@ -1680,8 +1682,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             <div className="text-[11px] font-semibold text-white line-clamp-2 leading-snug mt-0.5">
                               {col.event.name}
                             </div>
-                            <div className="text-[10px] text-slate-500 mt-0.5 font-mono">
-                              {col.event.status}
+                            <div className="flex items-center justify-center gap-1.5 mt-1">
+                              <span className="text-[10px] text-slate-500 font-mono">{col.event.status}</span>
+                              <button
+                                type="button"
+                                title={`Delete session: ${col.event.name}`}
+                                aria-label={`Delete session: ${col.event.name}`}
+                                onClick={() => {
+                                  const attendeeCount = attendanceRecords.filter((record) => record.eventId === col.event.id).length;
+                                  const warning = attendeeCount > 0
+                                    ? ` ${attendeeCount} attendance ${attendeeCount === 1 ? 'record' : 'records'} will also be deleted.`
+                                    : '';
+                                  if (!window.confirm(`Permanently delete session "${col.event.name}"?${warning} This action cannot be undone.`)) return;
+                                  void onDeleteEvent(col.event.id).catch((error) => {
+                                    setExportError(error instanceof Error ? error.message : 'Failed to delete session.');
+                                  });
+                                }}
+                                className="inline-flex items-center justify-center w-5 h-5 rounded-md border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
                             </div>
                           </th>
                         ))}
