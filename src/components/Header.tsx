@@ -10,6 +10,7 @@ interface InstitutionOption {
   id: string;
   name: string;
   code: string;
+  slug?: string;
 }
 
 interface HeaderProps {
@@ -52,6 +53,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
   const [isIdentityModalOpen, setIsIdentityModalOpen] = useState<boolean>(false);
   const [isCloseSessionModalOpen, setIsCloseSessionModalOpen] = useState<boolean>(false);
+  const [copiedSlug, setCopiedSlug] = useState(false);
   const [isClosingSession, setIsClosingSession] = useState<boolean>(false);
   const [closeSessionError, setCloseSessionError] = useState<string | null>(null);
   const hasMicrosoftLinked = linkedProviders.includes('microsoft.com');
@@ -224,11 +226,31 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 {institutions.map((inst) => (
                   <option key={inst.id} value={inst.id} title={inst.name}>
-                    {inst.code || inst.id.toUpperCase()}
+                    /{(inst.slug || inst.code || inst.id).toLowerCase()}
                   </option>
                 ))}
               </select>
             </div>
+          )}
+          {activeInstitutionId && (
+            <button
+              type="button"
+              title="Copy institution link"
+              aria-label="Copy institution link"
+              onClick={() => {
+                const activeInstitution = institutions.find((inst) => inst.id === activeInstitutionId);
+                const slug = (activeInstitution?.slug || activeInstitution?.code || activeInstitutionId).toLowerCase();
+                const url = `${window.location.origin}/${slug}`;
+                void navigator.clipboard.writeText(url).then(() => {
+                  setCopiedSlug(true);
+                  window.setTimeout(() => setCopiedSlug(false), 1500);
+                });
+              }}
+              className="px-2 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer flex items-center gap-1 shrink-0 text-[11px]"
+            >
+              <Link2 className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="hidden sm:inline">{copiedSlug ? 'Copied' : 'Copy link'}</span>
+            </button>
           )}
 
           {/* Event Status Badge */}

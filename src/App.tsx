@@ -142,19 +142,21 @@ export default function App() {
 
   // Merge institutions available to user for Header Switcher
   const institutionOptions = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; code: string }>();
+    const map = new Map<string, { id: string; name: string; code: string; slug: string }>();
     memberships.forEach((m) => {
       map.set(m.institutionId, {
         id: m.institutionId,
         name: m.institutionName,
-        code: m.institutionCode
+        code: m.institutionCode,
+        slug: m.institutionId
       });
     });
     allInstitutions.forEach((inst) => {
       map.set(inst.id, {
         id: inst.id,
         name: inst.name,
-        code: inst.code
+        code: inst.code,
+        slug: inst.slug || inst.id
       });
     });
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
@@ -605,6 +607,10 @@ export default function App() {
         onSelectInstitution={(id) => {
           selectInstitution(id);
           handleTabChange(getDefaultTabForRole(navContext));
+          const selected = institutionOptions.find((inst) => inst.id === id);
+          if (selected) {
+            window.history.replaceState({}, '', `/${(selected.slug || selected.code || selected.id).toLowerCase()}`);
+          }
         }}
         onToggleSound={(enabled) => setSoundEnabled(enabled)}
         onOpenScanner={() => {
