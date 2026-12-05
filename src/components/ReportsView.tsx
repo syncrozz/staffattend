@@ -372,7 +372,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       startDate: effectiveStartDate,
       endDate: effectiveEndDate,
       searchTerm,
-      isCustomDateRange
+      isCustomDateRange,
+      hideIneligibleStaff: true
     }),
     [selectedDepartment, selectedEventId, effectiveStartDate, effectiveEndDate, searchTerm, isCustomDateRange]
   );
@@ -464,7 +465,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             timezone: tz,
             filters: {
               ...matrixFilters,
-              hideIneligibleStaff: effectiveActivityKey !== 'ALL'
+              hideIneligibleStaff: true
             }
           }),
     [
@@ -637,7 +638,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           endDate: isCustomDateRange ? effectiveEndDate : '',
           searchTerm,
           isCustomDateRange,
-          hideIneligibleStaff: effectiveActivityKey !== 'ALL'
+          hideIneligibleStaff: true
         },
         download: true
       });
@@ -749,7 +750,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           endDate: isCustomDateRange ? effectiveEndDate : '',
           searchTerm,
           isCustomDateRange,
-          hideIneligibleStaff: effectiveActivityKey !== 'ALL'
+          hideIneligibleStaff: true
         }
       });
       const csv = exportMatrixToCSV({
