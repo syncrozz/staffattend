@@ -21,6 +21,25 @@ interface PlatformAdminViewProps {
   onEnterInstitutionDashboard: () => void;
 }
 
+const formatCallableError = (err: unknown, fallback: string): string => {
+  if (typeof err === 'object' && err !== null) {
+    const callableError = err as { code?: string; message?: string };
+    if (callableError.code === 'functions/failed-precondition') {
+      return callableError.message || 'This appointment cannot be deleted yet.';
+    }
+    if (callableError.code === 'functions/not-found') {
+      return callableError.message || 'The appointment record was not found.';
+    }
+    if (callableError.code === 'functions/permission-denied') {
+      return 'Only the verified Platform Owner can delete appointment records.';
+    }
+    if (typeof callableError.message === 'string' && callableError.message.trim()) {
+      return callableError.message;
+    }
+  }
+  return fallback;
+};
+
 const formatDateTime = (iso?: string | null): string => {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -195,7 +214,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       setStatusMsg(`Institution Admin appointment record for ${appointment.email} was permanently deleted.`);
       await refreshAppointments();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete appointment.');
+      setErrorMsg(formatCallableError(err, 'Failed to delete appointment.'));
     } finally {
       setDeletingId(null);
     }
