@@ -15,6 +15,7 @@ interface InstitutionOption {
 
 interface HeaderProps {
   activeEvent: EventItem | null;
+  openSessionsCount?: number;
   soundEnabled: boolean;
   userEmail: string;
   isPlatformOwner: boolean;
@@ -35,6 +36,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   activeEvent,
+  openSessionsCount = 0,
   soundEnabled,
   userEmail,
   isPlatformOwner,
@@ -239,6 +241,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex-1 min-w-0">
             <ActiveEventStatusBadge
               activeEvent={activeEvent}
+              openSessionsCount={openSessionsCount}
               canOpenScanner={canScan}
               canManageEvents={canManageEvents}
               onOpenScanner={onOpenScanner}
@@ -307,6 +310,7 @@ export const Header: React.FC<HeaderProps> = ({
 
 interface ActiveEventStatusBadgeProps {
   activeEvent: EventItem | null;
+  openSessionsCount?: number;
   canOpenScanner: boolean;
   canManageEvents?: boolean;
   onOpenScanner: () => void;
@@ -315,12 +319,51 @@ interface ActiveEventStatusBadgeProps {
 
 export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
   activeEvent,
+  openSessionsCount = 0,
   canOpenScanner,
   canManageEvents = false,
   onOpenScanner,
   onOpenEvents
 }) => {
   if (!activeEvent) {
+    if (openSessionsCount > 0) {
+      const targetHandler = canOpenScanner ? onOpenScanner : canManageEvents ? onOpenEvents : undefined;
+      const label = `${openSessionsCount} Active ${openSessionsCount === 1 ? 'Session' : 'Sessions'}`;
+      if (targetHandler) {
+        return (
+          <button
+            id="header-multiple-active-events-btn"
+            type="button"
+            onClick={targetHandler}
+            title="Select an active session"
+            aria-label={`${label}. Select an active session`}
+            className="w-full flex items-center justify-between gap-2 bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-500/40 hover:border-emerald-400/60 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-emerald-200 transition-colors cursor-pointer text-left min-w-0"
+          >
+            <span className="flex items-center min-w-0 flex-1">
+              <span className="relative flex h-2 w-2 mr-1.5 flex-shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              </span>
+              <span className="font-medium truncate text-white">{label}</span>
+            </span>
+            {canOpenScanner && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300/90 flex-shrink-0 ml-2">
+                <QrCode className="w-3 h-3" />
+                <span className="hidden sm:inline">Select Session</span>
+              </span>
+            )}
+          </button>
+        );
+      }
+
+      return (
+        <div className="flex items-center bg-emerald-950/80 border border-emerald-500/40 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-emerald-200 min-w-0">
+          <Radio className="w-3 h-3 mr-1.5 text-emerald-400 flex-shrink-0" />
+          <span className="truncate text-white font-medium">{label}</span>
+        </div>
+      );
+    }
+
     if (canManageEvents && onOpenEvents) {
       return (
         <button

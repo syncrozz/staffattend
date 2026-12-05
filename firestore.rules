@@ -596,7 +596,10 @@ service cloud.firestore {
           && existing().institutionId == institutionId
           && (
             isInstitutionAdmin(institutionId)
-            || (isDepartmentManager(institutionId) && isEventTargetedToDepartmentManager(institutionId, existing()))
+            || (
+              isDepartmentManager(institutionId)
+              && existing().targetDepartments.hasAny(memberManagedDepartments(institutionId))
+            )
             || (isOperatorOnly(institutionId) && existing().status == 'OPEN')
           );
 

@@ -82,6 +82,11 @@ export default function App() {
     institutionId: string;
   } | null>(null);
   const [recentlyClosedEventId, setRecentlyClosedEventId] = useState<string | null>(null);
+  const [eventsSyncError, setEventsSyncError] = useState<{
+    code: string | null;
+    message: string;
+    indexUrl: string | null;
+  } | null>(null);
   const [reportContext, setReportContext] = useState<{ eventId: string; nonce: number } | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [attendanceRemarks, setAttendanceRemarks] = useState<AttendanceRemarkRecord[]>([]);
@@ -185,6 +190,7 @@ export default function App() {
     ) {
       setStaffList([]);
       setEvents([]);
+      setEventsSyncError(null);
       setAttendanceRecords([]);
       setAttendanceRemarks([]);
       setSelectedEventId(null);
@@ -202,6 +208,7 @@ export default function App() {
 
     setStaffList([]);
     setEvents([]);
+    setEventsSyncError(null);
     setAttendanceRecords([]);
     setAttendanceRemarks([]);
     const unsubStaff = canViewOperationalData
@@ -209,8 +216,23 @@ export default function App() {
       : () => {};
     const unsubEvents = attendanceEngine.subscribeEvents(
       activeInstitutionId,
-      setEvents,
-      undefined,
+      (nextEvents) => {
+        setEventsSyncError(null);
+        setEvents(nextEvents);
+      },
+      (err) => {
+        const rawCode =
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+            ? (err as { code: string }).code
+            : null;
+        const message = err instanceof Error ? err.message : String(err || 'Failed to sync events.');
+        const urlMatch = message.match(/https:\/\/console\.firebase\.google\.com\/[^\s"'<>]+/);
+        setEventsSyncError({
+          code: rawCode,
+          message,
+          indexUrl: urlMatch ? urlMatch[0] : null
+        });
+      },
       scope
     );
     const unsubRecords = attendanceEngine.subscribeAttendanceRecords(
@@ -399,19 +421,39 @@ export default function App() {
     const openSessions = events.filter((event) =>
       event.status === 'OPEN' && event.institutionId === activeInstitutionId
     );
-    if (openSessions.length !== 1) return;
+    if (openSessions.length === 0) return;
+    if (openSessions.length > 1 && isOperatorOnly) return;
 
-    const onlyOpenSession = openSessions[0];
-    setSelectedEventId(onlyOpenSession.id);
+    const preferredSession =
+      openSessions.length === 1
+        ? openSessions[0]
+        : [...openSessions].sort((a, b) => {
+            const aOwned =
+              user?.uid &&
+              (a.ownerUid === user.uid || a.createdByUid === user.uid || a.openedByUid === user.uid)
+                ? 1
+                : 0;
+            const bOwned =
+              user?.uid &&
+              (b.ownerUid === user.uid || b.createdByUid === user.uid || b.openedByUid === user.uid)
+                ? 1
+                : 0;
+            if (aOwned !== bOwned) return bOwned - aOwned;
+            const aTime = new Date(a.openedAt || a.createdAt || 0).getTime();
+            const bTime = new Date(b.openedAt || b.createdAt || 0).getTime();
+            return bTime - aTime;
+          })[0];
+
+    setSelectedEventId(preferredSession.id);
     try {
       localStorage.setItem(
         `staffattend:selected-session:${activeInstitutionId}`,
-        onlyOpenSession.id
+        preferredSession.id
       );
     } catch {
       // Selection remains active in memory when browser storage is unavailable.
     }
-  }, [activeInstitutionId, events, selectedEventId]);
+  }, [activeInstitutionId, events, selectedEventId, isOperatorOnly, user?.uid]);
 
   useEffect(() => {
     if (!pendingOpenEventSelection) return;
@@ -611,6 +653,9 @@ export default function App() {
     );
   }
 
+  const openSessions = events.filter(
+    (event) => event.status === 'OPEN' && (!activeInstitutionId || event.institutionId === activeInstitutionId)
+  );
   const activeEvent = events.find((event) => event.id === selectedEventId && event.status === 'OPEN') || null;
 
   const handleSelectEvent = (eventId: string | null) => {
@@ -782,6 +827,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans antialiased selection:bg-indigo-500 selection:text-white">
       <Header
         activeEvent={activeEvent}
+        openSessionsCount={openSessions.length}
         soundEnabled={soundEnabled}
         userEmail={user.email || ''}
         isPlatformOwner={isPlatformOwner}
@@ -828,6 +874,56 @@ export default function App() {
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+          {eventsSyncError && (
+            <div
+              id="events-sync-error-banner"
+              role="alert"
+              className="mb-4 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200 flex items-start justify-between gap-3"
+            >
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-white">Event Sync Error</span>
+                  {eventsSyncError.code && (
+                    <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 font-mono text-[10px] text-rose-200">
+                      {eventsSyncError.code}
+                    </span>
+                  )}
+                </div>
+                {(eventsSyncError.code === 'failed-precondition' ||
+                  eventsSyncError.message.toLowerCase().includes('requires an index')) && (
+                  <p className="text-rose-100 leading-relaxed">
+                    Query event jabatan memerlukan composite index Firestore (<code className="font-mono">institutionId + targetDepartments</code>). Sila klik butang di bawah untuk cipta indeks di Firebase Console atau jalankan <code className="font-mono">firebase deploy --only firestore:indexes</code>.
+                  </p>
+                )}
+                {eventsSyncError.code === 'permission-denied' && (
+                  <p className="text-rose-100 leading-relaxed">
+                    Akses senarai event disekat oleh Firestore Security Rules. Pastikan <code className="font-mono">firestore.rules</code> terkini telah dideploy dan akaun mempunyai <code className="font-mono">managedDepartments</code> yang sah.
+                  </p>
+                )}
+                <p className="leading-relaxed break-words text-rose-200/90">{eventsSyncError.message}</p>
+                {eventsSyncError.indexUrl && (
+                  <div className="pt-1">
+                    <a
+                      href={eventsSyncError.indexUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold transition-colors"
+                    >
+                      Buka Link Cipta Indeks Firestore
+                    </a>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setEventsSyncError(null)}
+                className="text-rose-300 hover:text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {activeTab === 'platform' && isPlatformOwner && (
             <PlatformAdminView onEnterInstitutionDashboard={() => handleTabChange('dashboard')} />
           )}

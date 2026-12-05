@@ -1478,6 +1478,29 @@ test('17. Phase 3 Stage 2 enforces DEPARTMENT_MANAGER isolation, OPERATOR scanne
   await assertSucceeds(
     getDocs(
       query(
+        collection(deptMgrDb, 'institutions', 'inst_s2', 'events'),
+        where('institutionId', '==', 'inst_s2'),
+        where('targetDepartments', 'array-contains-any', ['Akademik'])
+      )
+    )
+  );
+  await assertFails(
+    getDocs(
+      query(collection(deptMgrDb, 'institutions', 'inst_s2', 'events'), where('institutionId', '==', 'inst_s2'))
+    )
+  );
+  await assertFails(
+    getDocs(
+      query(
+        collection(deptMgrDb, 'institutions', 'inst_s2', 'events'),
+        where('institutionId', '==', 'inst_s2'),
+        where('targetDepartments', 'array-contains-any', ['Kewangan'])
+      )
+    )
+  );
+  await assertSucceeds(
+    getDocs(
+      query(
         collection(deptMgrDb, 'institutions', 'inst_s2', 'attendanceRecords'),
         where('institutionId', '==', 'inst_s2'),
         where('staffDepartment', 'in', ['Akademik'])
@@ -1900,6 +1923,15 @@ test('18. Phase 3 Stage 5 security negative-test matrix: Platform Owner without 
         collection(deptMgrDb, 'institutions', 'inst_s5', 'attendanceRecords'),
         where('institutionId', '==', 'inst_s5'),
         where('staffDepartment', 'in', ['Kewangan'])
+      )
+    )
+  );
+  await assertFails(
+    getDocs(
+      query(
+        collection(deptMgrDb, 'institutions', 'inst_s5', 'events'),
+        where('institutionId', '==', 'inst_s5'),
+        where('targetDepartments', 'array-contains-any', ['Kewangan'])
       )
     )
   );

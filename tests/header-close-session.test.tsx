@@ -94,3 +94,21 @@ test('CloseActiveSessionModal renders confirmation dialog with Ya, Tutup Sesi an
   assert.match(html, /Gagal menutup sesi aktif\./);
   assert.doesNotMatch(html, /Closing Remark|header-close-session-remark/);
 });
+
+test('ActiveEventStatusBadge shows active sessions count instead of No Active Event when open sessions exist', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ActiveEventStatusBadge, {
+      activeEvent: null,
+      openSessionsCount: 2,
+      canOpenScanner: true,
+      canManageEvents: true,
+      onOpenScanner: () => {},
+      onOpenEvents: () => {}
+    })
+  );
+
+  assert.match(html, /id="header-multiple-active-events-btn"/);
+  assert.match(html, /2 Active Sessions/);
+  assert.doesNotMatch(html, /No Active Event/);
+});
+
