@@ -323,8 +323,8 @@ export function buildAttendanceMatrix(params: {
           id: rec.staffId,
           institutionId: rec.institutionId,
           name: rec.staffName,
-          department: rec.staffDepartment || 'Tidak Dinyatakan',
-          position: 'Rekod Sejarah',
+          department: rec.staffDepartment || 'Not Specified',
+          position: 'Historical Record',
           email: '',
           status: 'INACTIVE'
         },
@@ -435,7 +435,7 @@ export function buildAttendanceMatrix(params: {
     totalOpenEmpty += row.totalOpenEmpty;
     totalUnknown += row.totalUnknown;
 
-    const deptName = row.staff.department || 'Tidak Dinyatakan';
+    const deptName = row.staff.department || 'Not Specified';
     if (!deptAcc.has(deptName)) {
       deptAcc.set(deptName, {
         department: deptName,
@@ -510,15 +510,15 @@ export function buildAttendanceMatrix(params: {
 export function formatMatrixCellExportValue(status: MatrixCellStatus): string {
   switch (status) {
     case 'PRESENT':
-      return 'HADIR';
+      return 'PRESENT';
     case 'ABSENT':
-      return 'TIDAK HADIR';
+      return 'ABSENT';
     case 'OPEN_EMPTY':
-      return 'SESI DIBUKA';
+      return 'OPEN';
     case 'NOT_ELIGIBLE':
-      return 'TIDAK LAYAK';
+      return 'NOT ELIGIBLE';
     case 'UNKNOWN':
-      return 'TIDAK DIKETAHUI';
+      return 'UNKNOWN';
   }
 }
 
@@ -529,21 +529,21 @@ export function exportMatrixToCSV(params: {
   const { columns, rows } = params;
 
   const eventHeaders = columns.map((col) => {
-    const datePart = col.resolvedDate || 'Tarikh Tidak Dinyatakan';
+    const datePart = col.resolvedDate || 'Date Not Specified';
     const seqPart = col.sameDateIndex !== null ? ` (S${col.sameDateIndex})` : '';
     return `"${sanitizeCSVCell(`${datePart}${seqPart} - ${col.event.name}`)}"`;
   });
 
   const headers = [
     '"No."',
-    '"ID Staf"',
-    '"Nama Staf"',
-    '"Jabatan"',
-    '"Jawatan"',
+    '"Staff ID"',
+    '"Staff Name"',
+    '"Department"',
+    '"Position"',
     ...eventHeaders,
-    '"Jumlah Hadir"',
-    '"Jumlah Sesi"',
-    '"Peratus Kehadiran (%)"'
+    '"Total Present"',
+    '"Total Sessions"',
+    '"Attendance Rate (%)"'
   ];
 
   const csvRows = rows.map((row, idx) => {
@@ -577,16 +577,16 @@ export function exportAllRecordsCSV(params: {
   }
 
   const headers = [
-    '"ID Rekod"',
-    '"ID Acara"',
-    '"Tarikh Acara"',
-    '"Nama Acara"',
-    '"ID Staf"',
-    '"Nama Staf"',
-    '"Jabatan"',
-    '"Tarikh Imbasan"',
-    '"Masa Imbasan"',
-    '"Kaedah"'
+    '"Record ID"',
+    '"Event ID"',
+    '"Event Date"',
+    '"Event Name"',
+    '"Staff ID"',
+    '"Staff Name"',
+    '"Department"',
+    '"Scan Date"',
+    '"Scan Time"',
+    '"Method"'
   ];
 
   const rows = params.attendanceRecords.map((rec) => {

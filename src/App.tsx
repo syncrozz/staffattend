@@ -311,7 +311,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-200 flex flex-col items-center justify-center p-6 space-y-3">
         <Loader2 className="w-8 h-8 text-indigo-400 animate-spin" />
-        <p className="text-xs text-slate-400">Menyambung ke StaffAttend Cloud...</p>
+        <p className="text-xs text-slate-400">Connecting to StaffAttend Cloud...</p>
       </div>
     );
   }
@@ -387,21 +387,21 @@ export default function App() {
               <ShieldAlert className="w-6 h-6" />
             </div>
             <div className="space-y-1.5">
-              <h1 className="text-lg font-bold text-white">Institusi Tidak Aktif / Digantung</h1>
+              <h1 className="text-lg font-bold text-white">Institution Inactive / Suspended</h1>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Akses operasi bagi institusi{' '}
+                Operational access for{' '}
                 <strong className="text-white">
                   {activeInstitution?.name || activeInstitutionId}
                   {activeInstitution?.code ? ` (${activeInstitution.code})` : ''}
                 </strong>{' '}
-                sedang digantung buat sementara waktu. Imbasan kehadiran, direktori staf dan laporan tidak tersedia sehingga institusi diaktifkan semula oleh Platform Owner.
+                is temporarily suspended. Attendance scanning, Staff Directory, and Attendance Reports are unavailable until the institution is reactivated by a Platform Owner.
               </p>
             </div>
           </div>
 
           {otherActiveInstitutions.length > 0 && (
             <div className="space-y-2 pt-2 border-t border-slate-800">
-              <p className="text-xs font-semibold text-slate-300">Tukar ke institusi aktif anda yang lain:</p>
+              <p className="text-xs font-semibold text-slate-300">Switch to another active institution:</p>
               <div className="flex flex-wrap gap-2">
                 {otherActiveInstitutions.map((m) => (
                   <button
@@ -427,7 +427,7 @@ export default function App() {
               }}
               className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer"
             >
-              Log Keluar
+              Sign Out
             </button>
           </div>
         </div>
@@ -540,8 +540,8 @@ export default function App() {
     if (!activeInstitutionId || !isOperator || isLegacyViewer || !effectiveRole || effectiveRole === 'VIEWER') {
       return {
         status: 'PERMISSION_DENIED',
-        title: '✕ AKSES DITOLAK',
-        message: 'Akaun anda tidak mempunyai peranan operasi aktif untuk merekod imbasan kehadiran di institusi ini.'
+        title: '✕ ACCESS DENIED',
+        message: 'Your account does not have an active operational role to record attendance scans for this institution.'
       };
     }
 
@@ -579,7 +579,7 @@ export default function App() {
 
   const handleClearRecords = async (): Promise<void> => {
     if (!activeInstitutionId || !isInstitutionAdmin) return;
-    if (window.confirm('Kosongkan semua rekod transaksi imbasan kehadiran bagi institusi ini?')) {
+    if (window.confirm('Clear all attendance scan records for this institution?')) {
       await attendanceEngine.clearAttendanceRecords(activeInstitutionId);
     }
   };
@@ -644,9 +644,9 @@ export default function App() {
             <div className="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-6 text-xs text-amber-200 flex items-start space-x-3">
               <ShieldAlert className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <div className="font-bold text-sm text-white">Keahlian Operasi Diperlukan untuk Institusi Ini</div>
+                <div className="font-bold text-sm text-white">Operational Membership Required for This Institution</div>
                 <p className="leading-relaxed">
-                  Anda sedang melihat institusi <strong>{activeInstitution?.name || activeInstitutionId}</strong> sebagai Platform Owner, namun UID anda belum ditambah ke senarai ahli institusi ini. Buka <strong>Tetapan Institusi</strong> atau <strong>Konsol Platform</strong> untuk melantik peranan <code className="font-mono">INSTITUTION_ADMIN</code> sebelum mengakses data staf dan kehadiran.
+                  You are viewing <strong>{activeInstitution?.name || activeInstitutionId}</strong> as a Platform Owner, but your UID has not been added to this institution&apos;s member list yet. Open <strong>Institution Settings</strong> or <strong>Platform Admin</strong> to assign the <code className="font-mono">INSTITUTION_ADMIN</code> role before accessing staff and attendance data.
                 </p>
               </div>
             </div>

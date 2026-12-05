@@ -107,35 +107,35 @@ function getStatusCellMeta(status: MatrixCellStatus): {
     case 'PRESENT':
       return {
         symbol: '✓',
-        label: 'Hadir',
+        label: 'Present',
         cellClass: 'text-emerald-300 bg-emerald-950/35 border-emerald-500/20',
         printText: '✓'
       };
     case 'ABSENT':
       return {
         symbol: '✕',
-        label: 'Tidak Hadir (Sesi Ditutup)',
+        label: 'Absent (Session Closed)',
         cellClass: 'text-rose-300 bg-rose-950/30 border-rose-500/20',
         printText: '✕'
       };
     case 'OPEN_EMPTY':
       return {
         symbol: '○',
-        label: 'Sesi Dibuka (Belum Imbas)',
+        label: 'Open (Not Yet Scanned)',
         cellClass: 'text-sky-300 bg-sky-950/30 border-sky-500/20',
         printText: '○'
       };
     case 'NOT_ELIGIBLE':
       return {
         symbol: '—',
-        label: 'Tidak Layak / Bukan Sasaran',
+        label: 'Not Eligible / Not Targeted',
         cellClass: 'text-slate-500 bg-slate-900/40 border-slate-800/40',
         printText: '—'
       };
     case 'UNKNOWN':
       return {
         symbol: '?',
-        label: 'Kelayakan Sejarah Tidak Diketahui',
+        label: 'Unknown Historical Eligibility',
         cellClass: 'text-amber-300/80 bg-amber-950/20 border-amber-500/20',
         printText: '?'
       };
@@ -583,13 +583,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       setSelectedEventId('ALL');
       setSelectedActivityKey(activeActivityGroup.key);
       setExportSuccess(
-        `Sesi baharu untuk "${activeActivityGroup.name}" telah dibuka. Lajur baharu kini sedia dalam laporan.`
+        `New session for "${activeActivityGroup.name}" has been opened. A new column is now ready in the report.`
       );
     } catch (error) {
       setExportError(
         error instanceof Error
           ? error.message
-          : 'Gagal membuka sesi baharu bagi aktiviti ini.'
+          : 'Failed to open a new session for this activity.'
       );
     } finally {
       setIsStartingNewSession(false);
@@ -630,13 +630,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         download: true
       });
       setExportSuccess(
-        `Laporan PDF ${result.filename} (${result.totalPages} halaman) berjaya dimuat turun.`
+        `PDF report ${result.filename} (${result.totalPages} ${result.totalPages === 1 ? 'page' : 'pages'}) downloaded successfully.`
       );
     } catch (error) {
       setExportError(
         error instanceof Error
           ? error.message
-          : 'Gagal menjana laporan PDF kehadiran.'
+          : 'Failed to generate attendance PDF report.'
       );
     } finally {
       setIsExporting(null);
@@ -659,16 +659,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         attendanceRecords: reportData.attendanceRecords,
         timezone: reportData.metadata.timezone
       });
-      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
+      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institution';
       const stamp = getCurrentDateInTimezone(reportData.metadata.timezone);
-      const filename = `Backup_Semua_Kehadiran_${safeInst}_${stamp}.csv`;
+      const filename = `Backup_All_Attendance_${safeInst}_${stamp}.csv`;
       triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
-      setExportSuccess(`Sandaran CSV institusi ${filename} berjaya dimuat turun.`);
+      setExportSuccess(`Institution CSV backup ${filename} downloaded successfully.`);
     } catch (error) {
       setExportError(
         error instanceof Error
           ? error.message
-          : 'Gagal memuat turun sandaran CSV institusi.'
+          : 'Failed to download institution CSV backup.'
       );
     } finally {
       setIsExporting(null);
@@ -694,16 +694,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         events: reportData.events,
         attendanceRecords: reportData.attendanceRecords
       });
-      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
+      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institution';
       const stamp = getCurrentDateInTimezone(reportData.metadata.timezone);
       const filename = `Backup_StaffAttend_${safeInst}_${stamp}.json`;
       triggerFileDownload(json, filename, 'application/json;charset=utf-8;');
-      setExportSuccess(`Sandaran JSON institusi ${filename} berjaya dimuat turun.`);
+      setExportSuccess(`Institution JSON backup ${filename} downloaded successfully.`);
     } catch (error) {
       setExportError(
         error instanceof Error
           ? error.message
-          : 'Gagal memuat turun sandaran JSON institusi.'
+          : 'Failed to download institution JSON backup.'
       );
     } finally {
       setIsExporting(null);
@@ -744,19 +744,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         columns: authorizedMatrix.columns,
         rows: authorizedMatrix.rows
       });
-      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
+      const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institution';
       const deptSuffix =
         selectedDepartment !== 'ALL'
           ? `_${selectedDepartment.replace(/[^a-zA-Z0-9_-]/g, '_')}`
           : '';
-      const filename = `Matriks_Kehadiran_${safeInst}${deptSuffix}${toFilenameSegment(selectedCategory)}${toActivityFilenameSegment(activeActivityGroup?.name)}_${effectiveStartDate}_ke_${effectiveEndDate}.csv`;
+      const filename = `Attendance_Matrix_${safeInst}${deptSuffix}${toFilenameSegment(selectedCategory)}${toActivityFilenameSegment(activeActivityGroup?.name)}_${effectiveStartDate}_to_${effectiveEndDate}.csv`;
       triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
-      setExportSuccess(`Fail matriks CSV ${filename} berjaya dimuat turun.`);
+      setExportSuccess(`Matrix CSV file ${filename} downloaded successfully.`);
     } catch (error) {
       setExportError(
         error instanceof Error
           ? error.message
-          : 'Gagal mengeksport matriks kehadiran ke CSV.'
+          : 'Failed to export attendance matrix to CSV.'
       );
     } finally {
       setIsExporting(null);
@@ -771,7 +771,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const reportGeneratedDate = formatShortDisplayDate(getCurrentDateInTimezone(tz, dateContextAnchor));
   const selectedEventLabel =
     selectedEventId === 'ALL'
-      ? 'Semua Acara / Sesi'
+      ? 'All Events / Sessions'
       : selectedEventObject?.name || selectedEventId;
 
   return (
@@ -833,12 +833,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-              LAPORAN KEHADIRAN
+              Attendance Reports
             </h2>
             <p className="text-xs text-slate-400 font-mono tabular-nums">
               {institutionName || institutionId} · {tz}
               {isScopedDepartmentManager && normalizedManagedDepartments.length > 0
-                ? ` · Skop Jabatan: ${normalizedManagedDepartments.join(', ')}`
+                ? ` · Department Scope: ${normalizedManagedDepartments.join(', ')}`
                 : ''}
             </p>
           </div>
@@ -877,13 +877,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     disabled={attendanceRecords.length === 0 || isExporting !== null}
                     title={
                       attendanceRecords.length === 0
-                        ? 'Tiada rekod kehadiran untuk dieksport'
-                        : 'Muat turun semua transaksi kehadiran dalam format CSV'
+                        ? 'No attendance records to export'
+                        : 'Download all attendance transactions in CSV format'
                     }
                     className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Backup Semua (CSV)</span>
+                    <span>Backup All (CSV)</span>
                   </button>
                   <button
                     id="reports-backup-json-btn"
@@ -916,7 +916,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               }`}
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Matriks Kehadiran</span>
+              <span>Attendance Matrix</span>
             </button>
 
             <button
@@ -930,7 +930,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
-              <span>Mengikut Jabatan</span>
+              <span>By Department</span>
             </button>
 
             <button
@@ -944,7 +944,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Log Transaksi</span>
+              <span>Transaction Log</span>
             </button>
           </div>
 
@@ -955,7 +955,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               type="button"
               aria-expanded={isSearchOpen || searchTerm.trim() !== ''}
               onClick={() => setIsSearchOpen((prev) => !prev)}
-              title="Cari staf mengikut nama atau ID"
+              title="Search staff by name or ID"
               className={`p-2 rounded-xl border text-xs transition-colors cursor-pointer ${
                 isSearchOpen || searchTerm.trim() !== ''
                   ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
@@ -965,7 +965,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Penapis trigger */}
+            {/* Filters trigger */}
             <button
               id="reports-filters-toggle-btn"
               type="button"
@@ -978,7 +978,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               }`}
             >
               <Filter className="w-3.5 h-3.5" />
-              <span>Penapis</span>
+              <span>Filters</span>
               {activeFilterCount > 0 && (
                 <span className="font-mono tabular-nums text-[11px]">({activeFilterCount})</span>
               )}
@@ -993,7 +993,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   className="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Printer className="w-3.5 h-3.5 text-indigo-300" />
-                  <span>Cetak</span>
+                  <span>Print</span>
                 </button>
                 <button
                   id="reports-export-pdf-btn"
@@ -1002,8 +1002,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   disabled={matrix.rows.length === 0 || isExporting !== null}
                   title={
                     matrix.rows.length === 0
-                      ? 'Tiada baris data untuk dijana ke PDF'
-                      : 'Muat turun laporan PDF kendiri yang boleh dikongsi tanpa log masuk'
+                      ? 'No data rows available to generate PDF'
+                      : 'Download a standalone PDF report that can be shared without signing in'
                   }
                   className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
@@ -1012,7 +1012,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   ) : (
                     <FileText className="w-3.5 h-3.5" />
                   )}
-                  <span>{isExporting === 'PDF' ? 'Menjana PDF...' : 'Muat Turun PDF'}</span>
+                  <span>{isExporting === 'PDF' ? 'Generating PDF...' : 'Download PDF'}</span>
                 </button>
                 <button
                   id="reports-export-matrix-csv-btn"
@@ -1021,8 +1021,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   disabled={matrix.rows.length === 0 || isExporting !== null}
                   title={
                     matrix.rows.length === 0
-                      ? 'Tiada baris data untuk dieksport mengikut tapisan semasa'
-                      : 'Eksport paparan matriks semasa ke fail CSV'
+                      ? 'No data rows to export with current filters'
+                      : 'Export current matrix view to a CSV file'
                   }
                   className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
@@ -1031,7 +1031,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   ) : (
                     <Download className="w-3.5 h-3.5" />
                   )}
-                  <span>{isExporting === 'MATRIX_CSV' ? 'Mengeksport...' : 'Eksport'}</span>
+                  <span>{isExporting === 'MATRIX_CSV' ? 'Exporting...' : 'Export'}</span>
                 </button>
               </>
             )}
@@ -1051,7 +1051,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <button
               type="button"
               onClick={() => setExportSuccess(null)}
-              aria-label="Tutup mesej kejayaan eksport"
+              aria-label="Close export success message"
               className="text-emerald-300 hover:text-white cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -1072,7 +1072,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <button
               type="button"
               onClick={() => setExportError(null)}
-              aria-label="Tutup mesej ralat eksport"
+              aria-label="Close export error message"
               className="text-rose-300 hover:text-white cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -1088,7 +1088,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <input
                 id="reports-filter-search"
                 type="text"
-                placeholder="Cari nama atau ID staf..."
+                placeholder="Search staff name or ID..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-700 text-white text-xs pl-8 pr-8 py-2 rounded-xl focus:outline-none focus:border-indigo-500"
@@ -1097,7 +1097,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  aria-label="Kosongkan carian"
+                  aria-label="Clear search"
                   className="absolute right-2.5 top-2 text-slate-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1114,7 +1114,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {/* Department */}
               <div className="space-y-1">
                 <label htmlFor="reports-filter-department" className="block text-[11px] font-medium text-slate-400">
-                  Jabatan
+                  Department
                 </label>
                 <select
                   id="reports-filter-department"
@@ -1124,8 +1124,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 >
                   <option value="ALL">
                     {isScopedDepartmentManager
-                      ? `Semua Jabatan Seliaan (${scopedAvailableDepartments.length})`
-                      : `Semua Jabatan (${scopedAvailableDepartments.length})`}
+                      ? `All Managed Departments (${scopedAvailableDepartments.length})`
+                      : `All Departments (${scopedAvailableDepartments.length})`}
                   </option>
                   {scopedAvailableDepartments.map((dept) => (
                     <option key={dept} value={dept}>
@@ -1138,7 +1138,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {/* Activity Type (Category) */}
               <div className="space-y-1">
                 <label htmlFor="reports-filter-category" className="block text-[11px] font-medium text-slate-400">
-                  Jenis Aktiviti
+                  Activity Type
                 </label>
                 <select
                   id="reports-filter-category"
@@ -1146,10 +1146,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   onChange={(e) => setSelectedCategory(e.target.value as EventCategoryFilter)}
                   className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
                 >
-                  <option value="ALL">Semua Jenis Aktiviti</option>
+                  <option value="ALL">All Activity Types</option>
                   {EVENT_CATEGORIES.map((category) => (
                     <option key={category} value={category}>
-                      {category}
+                      {getCategoryFilterLabel(category)}
                     </option>
                   ))}
                   {(hasUncategorizedEvents || selectedCategory === UNCATEGORIZED_FILTER) && (
@@ -1161,7 +1161,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {/* Event / Session */}
               <div className="space-y-1">
                 <label htmlFor="reports-filter-event" className="block text-[11px] font-medium text-slate-400">
-                  Acara / Sesi
+                  Event / Session
                 </label>
                 <select
                   id="reports-filter-event"
@@ -1169,10 +1169,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   onChange={(e) => setSelectedEventId(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 text-white text-xs px-3 py-2 rounded-xl focus:outline-none focus:border-indigo-500 cursor-pointer"
                 >
-                  <option value="ALL">Semua Acara / Sesi ({matrix.availableEvents.length})</option>
+                  <option value="ALL">All Events / Sessions ({matrix.availableEvents.length})</option>
                   {matrix.availableEvents.map(({ event, resolvedDate }) => (
                     <option key={event.id} value={event.id}>
-                      {event.name} ({resolvedDate ? formatShortDisplayDate(resolvedDate) : 'Tiada Tarikh'})
+                      {event.name} ({resolvedDate ? formatShortDisplayDate(resolvedDate) : 'No Date'})
                     </option>
                   ))}
                 </select>
@@ -1181,7 +1181,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {/* Date From */}
               <div className="space-y-1">
                 <label htmlFor="reports-filter-date-from" className="block text-[11px] font-medium text-slate-400">
-                  Dari Tarikh
+                  From Date
                 </label>
                 <input
                   id="reports-filter-date-from"
@@ -1196,7 +1196,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {/* Date To */}
               <div className="space-y-1">
                 <label htmlFor="reports-filter-date-to" className="block text-[11px] font-medium text-slate-400">
-                  Hingga Tarikh
+                  To Date
                 </label>
                 <input
                   id="reports-filter-date-to"
@@ -1211,9 +1211,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
               <div className="font-mono tabular-nums">
-                Julat: <strong className="text-slate-200">{formatShortDisplayDate(effectiveStartDate)}</strong> —{' '}
+                Range: <strong className="text-slate-200">{formatShortDisplayDate(effectiveStartDate)}</strong> —{' '}
                 <strong className="text-slate-200">{formatShortDisplayDate(effectiveEndDate)}</strong> ·{' '}
-                {isCustomDateRange ? 'Tapisan manual' : 'Sejarah penuh automatik'}
+                {isCustomDateRange ? 'Custom filter' : 'Automatic full history'}
               </div>
               <button
                 id="reports-reset-filters-btn"
@@ -1223,7 +1223,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Set Semula</span>
+                <span>Reset</span>
               </button>
             </div>
           </div>
@@ -1241,7 +1241,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-                    <span className="text-indigo-300 font-semibold">Laporan Acara Terpilih</span>
+                    <span className="text-indigo-300 font-semibold">Selected Event Report</span>
                     <span aria-hidden="true">·</span>
                     <span>{getEventCategoryLabel(selectedEventObject)}</span>
                     <span aria-hidden="true">·</span>
@@ -1258,31 +1258,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   onClick={handleResetFilters}
                   className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
                 >
-                  Semua Sejarah (Matriks Penuh)
+                  All History (Full Matrix)
                 </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-800 text-xs">
                 <div>
-                  <div className="text-slate-400">Jumlah Layak</div>
+                  <div className="text-slate-400">Total Eligible</div>
                   <div className="text-lg font-bold text-white font-mono tabular-nums mt-0.5">
                     {selectedEventSummary.totalEligible !== null ? selectedEventSummary.totalEligible : '—'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-400">Jumlah Hadir</div>
+                  <div className="text-slate-400">Total Present</div>
                   <div className="text-lg font-bold text-emerald-400 font-mono tabular-nums mt-0.5">
                     {selectedEventSummary.totalPresent}
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-400">Jumlah Tidak Hadir</div>
+                  <div className="text-slate-400">Total Absent</div>
                   <div className="text-lg font-bold text-rose-300 font-mono tabular-nums mt-0.5">
                     {selectedEventSummary.totalAbsent !== null ? selectedEventSummary.totalAbsent : '—'}
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-400">Peratus Kehadiran</div>
+                  <div className="text-slate-400">Attendance Rate</div>
                   <div className="text-lg font-bold text-indigo-300 font-mono tabular-nums mt-0.5">
                     {selectedEventSummary.attendancePercentage !== null
                       ? `${selectedEventSummary.attendancePercentage}%`
@@ -1292,7 +1292,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
               {selectedEventSummary.totalUnknown > 0 && (
                 <p className="text-[11px] text-amber-300/90">
-                  Nota integriti data: {selectedEventSummary.totalUnknown} staf berstatus kelayakan sejarah tidak diketahui (?) dan tidak dikira sebagai tidak hadir.
+                  Data integrity note: {selectedEventSummary.totalUnknown} staff have unknown historical eligibility (?) and are not counted as absent.
                 </p>
               )}
             </div>
@@ -1303,7 +1303,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             >
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-                  <span className="text-emerald-400 font-semibold">Acara Ditutup Terkini</span>
+                  <span className="text-emerald-400 font-semibold">Most Recently Closed Event</span>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-indigo-400" />
@@ -1314,9 +1314,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 </div>
                 <h3 className="text-base sm:text-lg font-bold text-white">{lastClosedEvent.name}</h3>
                 <p className="text-xs text-slate-400 font-mono tabular-nums">
-                  {lastClosedSummary.totalPresent} hadir
+                  {lastClosedSummary.totalPresent} present
                   {lastClosedSummary.totalEligible !== null
-                    ? ` daripada ${lastClosedSummary.totalEligible} layak (${lastClosedSummary.attendancePercentage ?? 0}%)`
+                    ? ` of ${lastClosedSummary.totalEligible} eligible (${lastClosedSummary.attendancePercentage ?? 0}%)`
                     : ''}
                 </p>
               </div>
@@ -1328,7 +1328,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>Lihat Laporan</span>
+                <span>View Report</span>
               </button>
             </div>
           ) : (
@@ -1337,9 +1337,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-white">Belum ada acara yang ditutup</h3>
+                <h3 className="text-sm font-bold text-white">No closed events yet</h3>
                 <p className="text-xs text-slate-400">
-                  Ringkasan acara terkini akan dipaparkan di sini selepas acara ditutup. Matriks sejarah penuh sedia dipaparkan di bawah.
+                  A summary of the latest closed event will appear here once an event is closed. The full historical matrix is available below.
                 </p>
               </div>
               <button
@@ -1347,7 +1347,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 onClick={onGoToEvents}
                 className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
               >
-                Ke Pengurusan Acara
+                Go to Event Management
               </button>
             </div>
           )}
@@ -1361,9 +1361,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 no-print"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white">Kehadiran Mengikut Jenis Aktiviti</h3>
+            <h3 className="text-sm font-bold text-white">Attendance by Activity Type</h3>
             <span className="text-[11px] text-slate-500">
-              Klik kad untuk menapis laporan. Mengikut tapisan jabatan & tarikh semasa.
+              Click a card to filter the report. Reflects current department and date filters.
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
@@ -1386,7 +1386,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     {item.attendancePercentage !== null ? `${item.attendancePercentage}%` : '—'}
                   </div>
                   <div className="text-[10px] text-slate-500 font-mono tabular-nums">
-                    {item.totalSessions} sesi · {item.totalPresent}/{item.totalEligible} hadir
+                    {item.totalSessions} {item.totalSessions === 1 ? 'session' : 'sessions'} · {item.totalPresent}/{item.totalEligible} present
                   </div>
                 </button>
               );
@@ -1403,11 +1403,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
-              <h3 className="text-sm font-bold text-white">Laporan Mengikut Aktiviti</h3>
+              <h3 className="text-sm font-bold text-white">Activity Reports</h3>
               <p className="text-[11px] text-slate-400">
                 {activeActivityGroup
-                  ? `Memaparkan senarai staf layak bagi "${activeActivityGroup.name}". Sesi baharu aktiviti ini akan ditambah sebagai lajur di sebelah kanan.`
-                  : 'Memaparkan gabungan semua aktiviti.'}
+                  ? `Showing eligible staff for "${activeActivityGroup.name}". New sessions for this activity will be added as columns on the right.`
+                  : 'Showing all activities combined.'}
               </p>
             </div>
             {activeActivityGroup && onStartNewSessionForActivity && (isInstitutionAdmin || isDepartmentManager) && (
@@ -1423,7 +1423,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 ) : (
                   <Plus className="w-3.5 h-3.5" />
                 )}
-                <span>{isStartingNewSession ? 'Membuka Sesi...' : 'Buka Sesi Baharu'}</span>
+                <span>{isStartingNewSession ? 'Starting Session...' : 'Start New Session'}</span>
               </button>
             )}
           </div>
@@ -1446,7 +1446,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {group.hasOpenSession && (
                     <span
                       className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
-                      title="Sesi sedang dibuka"
+                      title="Session currently open"
                     />
                   )}
                   <span>{group.name}</span>
@@ -1455,7 +1455,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       isActive ? 'bg-indigo-500/50 text-indigo-100' : 'bg-slate-800 text-slate-400'
                     }`}
                   >
-                    {group.sessionCount} sesi
+                    {group.sessionCount} {group.sessionCount === 1 ? 'session' : 'sessions'}
                   </span>
                 </button>
               );
@@ -1472,7 +1472,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-white'
                 }`}
               >
-                Semua Aktiviti
+                All Activities
               </button>
             )}
           </div>
@@ -1486,42 +1486,42 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="flex justify-between items-start gap-4">
             <div>
               <h1 className="text-lg font-bold uppercase tracking-wide">
-                LAPORAN KEHADIRAN — {viewMode === 'DEPARTMENT' ? 'MENGIKUT JABATAN' : 'MATRIKS KEHADIRAN'}
+                ATTENDANCE REPORT — {viewMode === 'DEPARTMENT' ? 'BY DEPARTMENT' : 'ATTENDANCE MATRIX'}
               </h1>
               <p className="text-xs font-semibold">{institutionName || institutionId}</p>
             </div>
             <div className="text-right text-[11px] space-y-0.5 font-mono tabular-nums">
               <p>
-                <strong>Tarikh Jana:</strong> {reportGeneratedDate} ({tz})
+                <strong>Generated On:</strong> {reportGeneratedDate} ({tz})
               </p>
               <p>
-                <strong>Julat Tarikh:</strong> {effectiveStartDate} — {effectiveEndDate}
+                <strong>Date Range:</strong> {effectiveStartDate} — {effectiveEndDate}
               </p>
               <p>
-                <strong>Jabatan:</strong> {selectedDepartment === 'ALL' ? 'Semua Jabatan' : selectedDepartment} ·{' '}
-                <strong>Jenis:</strong> {getCategoryFilterLabel(selectedCategory)} ·{' '}
+                <strong>Department:</strong> {selectedDepartment === 'ALL' ? 'All Departments' : selectedDepartment} ·{' '}
+                <strong>Type:</strong> {getCategoryFilterLabel(selectedCategory)} ·{' '}
                 {activeActivityGroup && (
                   <>
-                    <strong>Aktiviti:</strong> {activeActivityGroup.name} ·{' '}
+                    <strong>Activity:</strong> {activeActivityGroup.name} ·{' '}
                   </>
                 )}
-                <strong>Acara:</strong> {selectedEventLabel}
+                <strong>Event:</strong> {selectedEventLabel}
               </p>
             </div>
           </div>
 
           <div className="mt-3 grid grid-cols-4 gap-2 text-xs border border-slate-400 p-2 bg-slate-100 font-mono tabular-nums">
             <div>
-              <strong>Jumlah Staf:</strong> {matrix.summary.totalStaff}
+              <strong>Total Staff:</strong> {matrix.summary.totalStaff}
             </div>
             <div>
-              <strong>Jumlah Sesi:</strong> {matrix.summary.totalEvents}
+              <strong>Total Sessions:</strong> {matrix.summary.totalEvents}
             </div>
             <div>
-              <strong>Jumlah Hadir:</strong> {matrix.summary.totalAttendanceRecords}
+              <strong>Total Present:</strong> {matrix.summary.totalAttendanceRecords}
             </div>
             <div>
-              <strong>Purata Kehadiran:</strong>{' '}
+              <strong>Average Attendance:</strong>{' '}
               {matrix.summary.averageAttendancePercentage !== null
                 ? `${matrix.summary.averageAttendancePercentage}%`
                 : '—'}
@@ -1535,11 +1535,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             {/* Compact Inline Matrix Context & Legend */}
             <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-400 no-print">
               <div className="font-mono tabular-nums">
-                <strong className="text-slate-200">{matrix.summary.totalStaff}</strong> staf ·{' '}
-                <strong className="text-slate-200">{matrix.summary.totalEvents}</strong> sesi ·{' '}
-                <strong className="text-emerald-400">{matrix.summary.totalAttendanceRecords}</strong> hadir
+                <strong className="text-slate-200">{matrix.summary.totalStaff}</strong> staff ·{' '}
+                <strong className="text-slate-200">{matrix.summary.totalEvents}</strong> {matrix.summary.totalEvents === 1 ? 'session' : 'sessions'} ·{' '}
+                <strong className="text-emerald-400">{matrix.summary.totalAttendanceRecords}</strong> present
                 {matrix.summary.averageAttendancePercentage !== null
-                  ? ` · Purata ${matrix.summary.averageAttendancePercentage}%`
+                  ? ` · Avg ${matrix.summary.averageAttendancePercentage}%`
                   : ''}
                 <span className="text-slate-500">
                   {' '}
@@ -1550,23 +1550,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="inline-flex items-center gap-1">
                   <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Hadir</span>
+                  <span>Present</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <X className="w-3.5 h-3.5 text-rose-400" />
-                  <span>Tidak Hadir</span>
+                  <span>Absent</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <CircleDashed className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Dibuka</span>
+                  <span>Open</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Minus className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Tidak Layak</span>
+                  <span>Not Eligible</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <HelpCircle className="w-3.5 h-3.5 text-amber-300/80" />
-                  <span>Tidak Diketahui</span>
+                  <span>Unknown</span>
                 </span>
               </div>
             </div>
@@ -1576,11 +1576,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center space-y-3">
                 <p className="text-sm font-semibold text-white">
                   {matrix.rows.length === 0
-                    ? 'Tiada rekod staf sepadan dengan tapisan semasa.'
-                    : 'Tiada acara atau sesi ditemui dalam julat tarikh yang dipilih.'}
+                    ? 'No staff records match the current filters.'
+                    : 'No events or sessions found in the selected date range.'}
                 </p>
                 <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  Cuba ubah julat tarikh atau set semula tapisan untuk memaparkan semua rekod sejarah institusi.
+                  Try adjusting the date range or resetting filters to view all historical institution records.
                 </p>
                 {activeFilterCount > 0 && (
                   <button
@@ -1589,7 +1589,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Set Semula ke Sejarah Penuh</span>
+                    <span>Reset to Full History</span>
                   </button>
                 )}
               </div>
@@ -1603,10 +1603,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           NO.
                         </th>
                         <th className="bg-slate-950 w-24 min-w-[96px] max-w-[96px] px-3 py-3 border-r border-slate-800/80">
-                          ID STAF
+                          STAFF ID
                         </th>
                         <th className="bg-slate-950 w-56 min-w-[210px] max-w-[240px] px-3 py-3 border-r border-slate-700">
-                          NAMA STAF
+                          STAFF NAME
                         </th>
 
                         {matrix.columns.map((col) => (
@@ -1628,10 +1628,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         ))}
 
                         <th className="min-w-[96px] px-3 py-3 text-center bg-slate-950 border-l border-slate-700 whitespace-nowrap">
-                          JUMLAH HADIR
+                          TOTAL PRESENT
                         </th>
                         <th className="min-w-[96px] px-3 py-3 text-center bg-slate-950 border-l border-slate-800 whitespace-nowrap">
-                          JUMLAH SESI
+                          TOTAL SESSIONS
                         </th>
                         <th className="min-w-[76px] px-3 py-3 text-center bg-slate-950 border-l border-slate-800 whitespace-nowrap">
                           %
@@ -1654,7 +1654,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             </div>
                             <div className="text-[11px] text-slate-400 truncate">
                               {row.staff.department}
-                              {row.isHistoricalGhost ? ' · Rekod Sejarah' : ''}
+                              {row.isHistoricalGhost ? ' · Historical Record' : ''}
                             </div>
                           </td>
 
@@ -1706,17 +1706,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="space-y-5">
             {matrix.summary.departments.length === 0 ? (
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-xs text-slate-400">
-                Tiada data jabatan sepadan dengan tapisan semasa.
+                No department data matches the current filters.
               </div>
             ) : (
               <>
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
                     <h3 className="text-sm font-bold text-white">
-                      Perbandingan Kehadiran Mengikut Jabatan
+                      Attendance Comparison by Department
                     </h3>
                     <span className="text-xs text-slate-400 font-mono tabular-nums">
-                      {matrix.summary.departments.length} jabatan
+                      {matrix.summary.departments.length} {matrix.summary.departments.length === 1 ? 'department' : 'departments'}
                     </span>
                   </div>
 
@@ -1724,14 +1724,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <table className="matrix-print-table w-full text-left text-xs text-slate-200">
                       <thead className="bg-slate-950 border-b border-slate-800 text-[11px] font-semibold text-slate-400">
                         <tr>
-                          <th className="px-4 py-3">Jabatan</th>
-                          <th className="px-3 py-3 text-right">Staf</th>
-                          <th className="px-3 py-3 text-right">Hadir</th>
-                          <th className="px-3 py-3 text-right">Tidak Hadir</th>
-                          <th className="px-3 py-3 text-right">Sesi Dibuka</th>
-                          <th className="px-3 py-3 text-right">Sesi Layak</th>
-                          <th className="px-4 py-3 min-w-[160px]">Peratus Kehadiran</th>
-                          <th className="px-4 py-3 text-right no-print">Tindakan</th>
+                          <th className="px-4 py-3">Department</th>
+                          <th className="px-3 py-3 text-right">Staff</th>
+                          <th className="px-3 py-3 text-right">Present</th>
+                          <th className="px-3 py-3 text-right">Absent</th>
+                          <th className="px-3 py-3 text-right">Open Sessions</th>
+                          <th className="px-3 py-3 text-right">Eligible Sessions</th>
+                          <th className="px-4 py-3 min-w-[160px]">Attendance Rate</th>
+                          <th className="px-4 py-3 text-right no-print">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/70">
@@ -1776,7 +1776,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                                     }
                                     className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer whitespace-nowrap shrink-0"
                                   >
-                                    {isExpanded ? 'Tutup Staf' : 'Lihat Staf'}
+                                    {isExpanded ? 'Hide Staff' : 'View Staff'}
                                   </button>
                                   <button
                                     type="button"
@@ -1786,7 +1786,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                                     }}
                                     className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                                   >
-                                    Tapis Matriks
+                                    Filter Matrix
                                   </button>
                                 </div>
                               </td>
@@ -1804,7 +1804,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     .filter((dept) => !expandedDepartment || expandedDepartment === dept.department)
                     .map((dept) => {
                       const deptRows = matrix.rows.filter(
-                        (r) => (r.staff.department || 'Tidak Dinyatakan') === dept.department
+                        (r) => (r.staff.department || 'Not Specified') === dept.department
                       );
                       return (
                         <div
@@ -1816,11 +1816,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                               <Building2 className="w-4 h-4 text-indigo-400" />
                               <h4 className="text-sm font-bold text-white">{dept.department}</h4>
                               <span className="text-xs text-slate-400 font-mono tabular-nums">
-                                · {dept.staffCount} staf
+                                · {dept.staffCount} staff
                               </span>
                             </div>
                             <div className="text-xs text-slate-300 font-mono tabular-nums">
-                              Hadir {dept.totalPresent} / {dept.totalEligibleSessions} sesi (
+                              Present {dept.totalPresent} / {dept.totalEligibleSessions} {dept.totalEligibleSessions === 1 ? 'session' : 'sessions'} (
                               {dept.attendancePercentage !== null ? `${dept.attendancePercentage}%` : '—'})
                             </div>
                           </div>
@@ -1830,11 +1830,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                               <thead className="bg-slate-950/40 border-b border-slate-800 text-[11px] font-semibold text-slate-400">
                                 <tr>
                                   <th className="px-4 py-2.5 w-12 text-center">No.</th>
-                                  <th className="px-3 py-2.5 w-28">ID Staf</th>
-                                  <th className="px-3 py-2.5">Nama Staf</th>
-                                  <th className="px-3 py-2.5">Jawatan</th>
-                                  <th className="px-3 py-2.5 text-right">Jumlah Hadir</th>
-                                  <th className="px-3 py-2.5 text-right">Jumlah Sesi</th>
+                                  <th className="px-3 py-2.5 w-28">Staff ID</th>
+                                  <th className="px-3 py-2.5">Staff Name</th>
+                                  <th className="px-3 py-2.5">Position</th>
+                                  <th className="px-3 py-2.5 text-right">Total Present</th>
+                                  <th className="px-3 py-2.5 text-right">Total Sessions</th>
                                   <th className="px-4 py-2.5 text-right">%</th>
                                 </tr>
                               </thead>
@@ -1878,22 +1878,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {viewMode !== 'LOG_TRANSACTIONS' && (
           <div className="hidden print:block pt-8 text-slate-900">
             <div className="text-[10px] text-slate-600 mb-6">
-              Petunjuk Matriks: ✓ Hadir · ✕ Tidak Hadir (Sesi Ditutup) · ○ Sesi Dibuka · — Tidak Layak · ? Kelayakan Sejarah Tidak Diketahui
+              Matrix Legend: ✓ Present · ✕ Absent (Session Closed) · ○ Open Session · — Not Eligible · ? Unknown Historical Eligibility
             </div>
             <div className="grid grid-cols-2 gap-10 text-xs">
               <div>
-                <p className="font-bold border-b border-slate-800 pb-1 mb-2">Disediakan Oleh (Urus Setia):</p>
+                <p className="font-bold border-b border-slate-800 pb-1 mb-2">Prepared By (Secretariat):</p>
                 <div className="h-14" />
-                <p>Nama: ___________________________</p>
-                <p>Jawatan: Urus Setia Kehadiran</p>
-                <p>Tarikh: ___________________________</p>
+                <p>Name: ___________________________</p>
+                <p>Position: Attendance Secretariat</p>
+                <p>Date: ___________________________</p>
               </div>
               <div>
-                <p className="font-bold border-b border-slate-800 pb-1 mb-2">Disahkan Oleh (Ketua Jabatan / Pengurusan):</p>
+                <p className="font-bold border-b border-slate-800 pb-1 mb-2">Verified By (Head of Department / Management):</p>
                 <div className="h-14" />
-                <p>Nama: ___________________________</p>
-                <p>Jawatan: _________________________</p>
-                <p>Tarikh: ___________________________</p>
+                <p>Name: ___________________________</p>
+                <p>Position: _________________________</p>
+                <p>Date: ___________________________</p>
               </div>
             </div>
           </div>
@@ -1904,9 +1904,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {viewMode === 'LOG_TRANSACTIONS' && (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
           <div className="p-4 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold text-sm text-white">Log Transaksi Imbasan Masa Nyata</h3>
+            <h3 className="font-bold text-sm text-white">Real-Time Scan Transaction Log</h3>
             <span className="text-xs text-slate-400 font-mono tabular-nums">
-              {filteredLogRecords.length} rekod transaksi ditemui
+              {filteredLogRecords.length} {filteredLogRecords.length === 1 ? 'transaction record' : 'transaction records'} found
             </span>
           </div>
 
@@ -1914,11 +1914,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-950 text-slate-400 font-semibold border-b border-slate-800 text-[11px]">
                 <tr>
-                  <th className="p-3.5 pl-5">ID Staf & Nama</th>
-                  <th className="p-3.5">Jabatan</th>
-                  <th className="p-3.5">Acara / Sesi</th>
-                  <th className="p-3.5">Tarikh & Masa Imbasan</th>
-                  <th className="p-3.5">Kaedah</th>
+                  <th className="p-3.5 pl-5">Staff ID & Name</th>
+                  <th className="p-3.5">Department</th>
+                  <th className="p-3.5">Event / Session</th>
+                  <th className="p-3.5">Scan Date & Time</th>
+                  <th className="p-3.5">Method</th>
                   <th className="p-3.5 pr-5 text-right">Status</th>
                 </tr>
               </thead>
@@ -1953,7 +1953,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         </td>
                         <td className="p-3.5 text-slate-300 font-mono text-[11px]">{rec.method}</td>
                         <td className="p-3.5 pr-5 text-right text-emerald-400 font-semibold">
-                          Rekod Sah
+                          Valid Record
                         </td>
                       </tr>
                     );
@@ -1961,7 +1961,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 ) : (
                   <tr>
                     <td colSpan={6} className="p-10 text-center text-slate-500 text-xs">
-                      Tiada rekod imbasan yang sepadan dengan tapisan carian.
+                      No scan records match the current search filter.
                     </td>
                   </tr>
                 )}
@@ -1971,8 +1971,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
           <div className="p-3.5 bg-slate-950/60 border-t border-slate-800 flex flex-wrap justify-between items-center gap-3 text-xs text-slate-400">
             <div className="font-mono tabular-nums">
-              Menunjukkan <strong className="text-white">{filteredLogRecords.length}</strong> daripada{' '}
-              <strong className="text-white">{attendanceRecords.length}</strong> rekod.
+              Showing <strong className="text-white">{filteredLogRecords.length}</strong> of{' '}
+              <strong className="text-white">{attendanceRecords.length}</strong> {attendanceRecords.length === 1 ? 'record' : 'records'}.
             </div>
             {isInstitutionAdmin && (
               <button
@@ -1985,7 +1985,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 className="text-xs text-rose-400 hover:text-rose-300 cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Kosongkan Rekod</span>
+                <span>Clear Records</span>
               </button>
             )}
           </div>

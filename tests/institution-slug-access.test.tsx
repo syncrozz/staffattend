@@ -83,10 +83,10 @@ test('Step A & B — Unauthenticated visitor on active slug sees institution ide
   const html = renderEntryCard({ user: null });
 
   assert.match(html, /Kolej Profesional MARA Bandar Penawar/);
-  assert.match(html, /Kod: KPMBP/);
+  assert.match(html, /Code: KPMBP/);
   assert.match(html, /Slug: \/kpmbp/);
   assert.match(html, /id="slug-entry-google-btn"/);
-  assert.match(html, /Log Masuk dengan Google/);
+  assert.match(html, /Sign in with Google/);
   assert.doesNotMatch(html, /Microsoft/i);
   assert.doesNotMatch(html, /id="request-access-btn"/);
 });
@@ -98,7 +98,7 @@ test('Step A — Invalid, non-existent, and suspended institution slugs render c
     institution: null
   });
   assert.match(notFoundHtml, /id="slug-invalid-state"/);
-  assert.match(notFoundHtml, /Institusi Tidak Ditemui/);
+  assert.match(notFoundHtml, /Institution Not Found/);
   assert.doesNotMatch(notFoundHtml, /id="slug-entry-google-btn"/);
   assert.doesNotMatch(notFoundHtml, /id="request-access-btn"/);
 
@@ -107,7 +107,7 @@ test('Step A — Invalid, non-existent, and suspended institution slugs render c
     user: GOOGLE_USER
   });
   assert.match(suspendedHtml, /id="slug-inactive-state"/);
-  assert.match(suspendedHtml, /Institusi Tidak Aktif \/ Digantung/);
+  assert.match(suspendedHtml, /Institution Inactive \/ Suspended/);
   assert.doesNotMatch(suspendedHtml, /id="request-access-btn"/);
 });
 
@@ -121,7 +121,7 @@ test('Step C & D — Authenticated Google user with NONE status sees Request Acc
   assert.match(html, /ahmad@gmail\.com/);
   assert.match(html, /id="slug-request-access-section"/);
   assert.match(html, /id="request-access-btn"/);
-  assert.match(html, /Mohon Akses ke KPMBP/);
+  assert.match(html, /Request Access to KPMBP/);
 });
 
 test('Step C — PENDING, REJECTED, REVOKED, and ACTIVE_MEMBER states render cleanly without duplicate request actions', () => {
@@ -142,7 +142,7 @@ test('Step C — PENDING, REJECTED, REVOKED, and ACTIVE_MEMBER states render cle
     }
   });
   assert.match(pendingHtml, /id="slug-pending-request-state"/);
-  assert.match(pendingHtml, /Permintaan Akses Berjaya Dihantar/);
+  assert.match(pendingHtml, /Access Request Submitted/);
   assert.match(pendingHtml, /PENDING/);
   assert.doesNotMatch(pendingHtml, /id="request-access-btn"/);
 
@@ -151,7 +151,7 @@ test('Step C — PENDING, REJECTED, REVOKED, and ACTIVE_MEMBER states render cle
     accessStatus: 'REJECTED'
   });
   assert.match(rejectedHtml, /id="slug-rejected-state"/);
-  assert.match(rejectedHtml, /Permintaan Akses Ditolak/);
+  assert.match(rejectedHtml, /Access Request Rejected/);
   assert.doesNotMatch(rejectedHtml, /id="request-access-btn"/);
 
   const revokedHtml = renderEntryCard({
@@ -159,7 +159,7 @@ test('Step C — PENDING, REJECTED, REVOKED, and ACTIVE_MEMBER states render cle
     accessStatus: 'REVOKED'
   });
   assert.match(revokedHtml, /id="slug-revoked-state"/);
-  assert.match(revokedHtml, /Akses Institusi Dibatalkan/);
+  assert.match(revokedHtml, /Institution Access Revoked/);
   assert.doesNotMatch(revokedHtml, /id="request-access-btn"/);
 
   const activeHtml = renderEntryCard({

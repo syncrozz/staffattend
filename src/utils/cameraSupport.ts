@@ -28,7 +28,7 @@ export function classifyCameraError(error: unknown): CameraErrorInfo {
     return {
       code: 'PERMISSION_DENIED',
       message:
-        'Akses kamera tidak dibenarkan atau disekat oleh pelayar / paparan terbenam. Sila benarkan kebenaran kamera dalam tetapan pelayar, buka aplikasi dalam tab penuh, atau gunakan mod simulasi.'
+        'Camera access was denied or blocked by the browser or embedded view. Please allow camera permissions in your browser settings, open the app in a full tab, or use simulation mode.'
     };
   }
 
@@ -39,7 +39,7 @@ export function classifyCameraError(error: unknown): CameraErrorInfo {
   ) {
     return {
       code: 'NO_CAMERA',
-      message: 'Tiada peranti kamera dikesan pada peranti ini.'
+      message: 'No camera device was detected on this device.'
     };
   }
 
@@ -51,7 +51,7 @@ export function classifyCameraError(error: unknown): CameraErrorInfo {
     return {
       code: 'CAMERA_IN_USE',
       message:
-        'Kamera sedang digunakan oleh aplikasi lain atau tidak dapat dimulakan. Tutup aplikasi lain dan cuba semula.'
+        'The camera is currently in use by another application or could not be started. Close other apps and try again.'
     };
   }
 
@@ -63,13 +63,13 @@ export function classifyCameraError(error: unknown): CameraErrorInfo {
     return {
       code: 'UNSUPPORTED',
       message:
-        'Pelayar atau sambungan semasa tidak menyokong akses kamera langsung (memerlukan HTTPS).'
+        'The current browser or connection does not support live camera access (HTTPS is required).'
     };
   }
 
   return {
     code: 'UNKNOWN',
-    message: 'Kamera tidak dapat diakses buat masa ini. Sila cuba semula atau guna mod manual.'
+    message: 'Camera cannot be accessed right now. Please try again or use manual mode.'
   };
 }
 

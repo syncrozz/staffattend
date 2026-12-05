@@ -10,9 +10,18 @@ export const EVENT_CATEGORIES: readonly EventCategory[] = [
   'Lain-lain'
 ];
 
+export const EVENT_CATEGORY_LABELS: Record<EventCategory, string> = {
+  Mesyuarat: 'Meeting',
+  Program: 'Program',
+  Kursus: 'Course',
+  Taklimat: 'Briefing',
+  Aktiviti: 'Activity',
+  'Lain-lain': 'Other'
+};
+
 /** Filter value for legacy sessions created before categories were captured. */
 export const UNCATEGORIZED_FILTER = '__UNCATEGORIZED__';
-export const UNCATEGORIZED_LABEL = 'Tidak Dikategorikan';
+export const UNCATEGORIZED_LABEL = 'Uncategorized';
 
 export type EventCategoryFilter = 'ALL' | EventCategory | typeof UNCATEGORIZED_FILTER;
 
@@ -22,13 +31,14 @@ export function resolveEventCategory(event: Pick<EventItem, 'category'>): EventC
 }
 
 export function getEventCategoryLabel(event: Pick<EventItem, 'category'>): string {
-  return resolveEventCategory(event) ?? UNCATEGORIZED_LABEL;
+  const category = resolveEventCategory(event);
+  return category ? EVENT_CATEGORY_LABELS[category] : UNCATEGORIZED_LABEL;
 }
 
 export function getCategoryFilterLabel(filter: EventCategoryFilter): string {
-  if (filter === 'ALL') return 'Semua Jenis Aktiviti';
+  if (filter === 'ALL') return 'All Activity Types';
   if (filter === UNCATEGORIZED_FILTER) return UNCATEGORIZED_LABEL;
-  return filter;
+  return EVENT_CATEGORY_LABELS[filter] ?? filter;
 }
 
 export function eventMatchesCategoryFilter(
@@ -62,7 +72,7 @@ export function filterByEventCategory<E extends EventItem, R extends AttendanceR
 
 export function toFilenameSegment(filter: EventCategoryFilter): string {
   if (filter === 'ALL') return '';
-  const label = filter === UNCATEGORIZED_FILTER ? 'Tidak_Dikategorikan' : filter;
+  const label = filter === UNCATEGORIZED_FILTER ? 'Uncategorized' : EVENT_CATEGORY_LABELS[filter] ?? filter;
   return `_${label.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 }
 

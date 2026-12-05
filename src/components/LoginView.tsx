@@ -70,7 +70,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
               <span className="text-white">STAFF</span>
               <span className="text-blue-400">ATTEND</span>
             </h1>
-            <p className="text-xs text-slate-400">Platform Kehadiran Multi-Institusi (SES v4.5)</p>
+            <p className="text-xs text-slate-400">Multi-Institution Attendance Platform (SES v4.5)</p>
           </div>
         </div>
 
@@ -90,7 +90,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             )}
             <div className="space-y-1">
               {authConflictRecovery && (
-                <div className="font-bold text-amber-100">Konflik Identiti Akaun Dikesan</div>
+                <div className="font-bold text-amber-100">Account Identity Conflict Detected</div>
               )}
               <span className="leading-relaxed block">{authError}</span>
             </div>
@@ -110,12 +110,12 @@ export const LoginCard: React.FC<LoginCardProps> = ({
               <GoogleLogo className="w-4 h-4 flex-shrink-0" />
               <span>
                 {signingInProvider === 'google.com'
-                  ? 'Sedang Mengesahkan Google...'
-                  : 'Log Masuk dengan Google'}
+                  ? 'Signing in with Google...'
+                  : 'Sign In with Google'}
               </span>
             </button>
             <p className="text-[11px] leading-relaxed text-center text-slate-400">
-              Log masuk Google tidak memberikan akses pentadbir secara automatik. Akses Pentadbir Institusi hanya diaktifkan selepas pelantikan rasmi oleh Platform Owner.
+              Signing in with Google does not automatically grant administrator access. Institution Admin access is only activated after official appointment by a Platform Owner.
             </p>
           </div>
 
@@ -126,7 +126,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                   <div className="w-full border-t border-slate-800" />
                 </div>
                 <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
-                  <span className="bg-slate-900 px-2.5 text-slate-500 font-semibold">Atau</span>
+                  <span className="bg-slate-900 px-2.5 text-slate-500 font-semibold">Or</span>
                 </div>
               </div>
 
@@ -140,8 +140,8 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                 <MicrosoftLogo className="w-4 h-4 flex-shrink-0" />
                 <span>
                   {signingInProvider === 'microsoft.com'
-                    ? 'Sedang Mengesahkan Microsoft...'
-                    : 'Log Masuk dengan Microsoft'}
+                    ? 'Signing in with Microsoft...'
+                    : 'Sign In with Microsoft'}
                 </span>
               </button>
             </>

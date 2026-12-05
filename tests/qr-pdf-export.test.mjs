@@ -99,11 +99,11 @@ test('paginateQrCardsForA4 filters by department, respects activeOnly, and packs
 test('buildDepartmentQrPdfFilename sanitizes institution and department names', () => {
   assert.equal(
     buildDepartmentQrPdfFilename('kpmbp', 'Jabatan Sains Komputer'),
-    'kad_qr_kpmbp_jabatan_sains_komputer.pdf'
+    'qr_cards_kpmbp_jabatan_sains_komputer.pdf'
   );
   assert.equal(
     buildDepartmentQrPdfFilename('kpmbp', 'ALL'),
-    'kad_qr_kpmbp_semua_jabatan.pdf'
+    'qr_cards_kpmbp_all_departments.pdf'
   );
 });
 
@@ -118,7 +118,7 @@ test('exportDepartmentQrCardsPdf generates a valid multi-page A4 PDF buffer', as
     download: false
   });
 
-  assert.equal(result.filename, 'kad_qr_kpmbp_unit_pentadbiran.pdf');
+  assert.equal(result.filename, 'qr_cards_kpmbp_unit_pentadbiran.pdf');
   assert.equal(result.totalCards, 11);
   assert.equal(result.totalPages, 2);
   assert.ok(result.buffer && result.buffer.byteLength > 1000);

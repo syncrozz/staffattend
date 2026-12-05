@@ -77,7 +77,7 @@ test('Stage 2 (DEPARTMENT_MANAGER) — frontend scope helpers and scanner state 
   assert.equal(resolved.eligibleOpenEvents[0].id, 'ev-akad');
   assert.equal(resolved.authorizedActiveEvent, null);
   assert.equal(resolved.uiState, 'SELECT_REQUIRED');
-  assert.match(resolved.authorizationError || '', /luar skop jabatan seliaan/);
+  assert.match(resolved.authorizationError || '', /outside your managed department scope/);
 
   // Cross-department scan guard denies Kewangan staff on Akademik event
   const crossScan = canActorScanStaffForEvent({
@@ -138,8 +138,8 @@ test('Stage 2 (OPERATOR) — SidebarNav hides operational consoles and ScannerVi
   );
 
   assert.match(operatorScannerHtml, /id="scanner-operator-wait-notice"/);
-  assert.doesNotMatch(operatorScannerHtml, /Lihat Pengurusan Sesi/);
-  assert.doesNotMatch(operatorScannerHtml, /Lihat Status Operasi/);
+  assert.doesNotMatch(operatorScannerHtml, /Go to Events/);
+  assert.doesNotMatch(operatorScannerHtml, /View Operational Status/);
 });
 
 test('Stage 2 (ReportsView) — Institution-wide Backup Data menu is Admin-only and hidden from Department Manager', () => {
@@ -186,10 +186,10 @@ test('Stage 2 (VIEWER deprecation) — LegacyViewerNoticeView and slug entry blo
   );
 
   assert.match(noticeHtml, /id="legacy-viewer-notice-view"/);
-  assert.match(noticeHtml, /Akses Peranan VIEWER Tidak Lagi Aktif/);
+  assert.match(noticeHtml, /VIEWER Role Access Is No Longer Active/);
   assert.match(noticeHtml, /legacy\.viewer@gmail\.com/);
   assert.match(noticeHtml, /Kolej Profesional MARA Bandar Penawar \(KPMBP\)/);
-  assert.match(noticeHtml, /DINYAHAKTIFKAN/);
+  assert.match(noticeHtml, /DISABLED/);
   assert.match(noticeHtml, /id="legacy-viewer-signout-btn"/);
   assert.doesNotMatch(noticeHtml, /nav-tab-dashboard|nav-tab-reports|nav-tab-staff/);
 
@@ -233,7 +233,7 @@ test('Stage 2 (VIEWER deprecation) — LegacyViewerNoticeView and slug entry blo
   );
 
   assert.match(slugViewerHtml, /id="slug-legacy-viewer-state"/);
-  assert.match(slugViewerHtml, /Peranan Legasi VIEWER Ditamatkan/);
+  assert.match(slugViewerHtml, /Legacy VIEWER Role Discontinued/);
   assert.doesNotMatch(slugViewerHtml, /id="enter-institution-btn"/);
   assert.doesNotMatch(slugViewerHtml, /id="slug-active-member-state"/);
 });

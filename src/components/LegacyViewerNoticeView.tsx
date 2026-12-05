@@ -31,46 +31,46 @@ export const LegacyViewerNoticeView: React.FC<LegacyViewerNoticeViewProps> = ({
           </div>
           <div className="space-y-1.5 min-w-0">
             <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] font-mono font-bold text-amber-200 uppercase tracking-wider">
-              PERANAN LEGASI DITAMATKAN · VIEWER
+              LEGACY ROLE RETIRED · VIEWER
             </div>
             <h1 className="text-xl font-bold text-white leading-snug">
-              Akses Peranan VIEWER Tidak Lagi Aktif
+              VIEWER Role Access Is No Longer Active
             </h1>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Peranan legasi <code className="font-mono text-amber-200">VIEWER</code> telah ditamatkan sebagai sebahagian daripada pengukuhan kawalan keselamatan data institusi. Akses bacaan dan operasi untuk akaun ini telah dinyahaktifkan.
+              The legacy <code className="font-mono text-amber-200">VIEWER</code> role has been retired as part of strengthened institutional data security controls. Read and operational access for this account has been disabled.
             </p>
           </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-400">Akaun Log Masuk</span>
+            <span className="text-slate-400">Signed-In Account</span>
             <span className="font-semibold text-white truncate">{userEmail || '—'}</span>
           </div>
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-            <span className="text-slate-400">Institusi Rekod Legasi</span>
+            <span className="text-slate-400">Legacy Record Institution</span>
             <span className="font-semibold text-slate-200 truncate">
               {institutionName}
               {institutionCode ? ` (${institutionCode})` : ''}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-            <span className="text-slate-400">Status Akses Operasi</span>
-            <span className="font-mono font-bold text-rose-300">DINYAHAKTIFKAN</span>
+            <span className="text-slate-400">Operational Access Status</span>
+            <span className="font-mono font-bold text-rose-300">DISABLED</span>
           </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-800/45 border border-slate-700/60 text-xs text-slate-300 space-y-1.5 leading-relaxed">
-          <p className="font-semibold text-white">Tindakan Seterusnya</p>
+          <p className="font-semibold text-white">Next Steps</p>
           <p>
-            Rekod keahlian sejarah anda dikekalkan untuk tujuan audit. Sekiranya anda masih memerlukan akses operasi, sila hubungi <strong>Pentadbir Institusi</strong> anda untuk menetapkan peranan aktif (<code className="font-mono text-indigo-300">OPERATOR</code> bagi pengimbasan QR atau <code className="font-mono text-indigo-300">DEPARTMENT_MANAGER</code> bagi pengurusan jabatan).
+            Your historical membership record is retained for audit purposes. If you still require operational access, please contact your <strong>Institution Admin</strong> to assign an active role (<code className="font-mono text-indigo-300">OPERATOR</code> for QR scanning or <code className="font-mono text-indigo-300">DEPARTMENT_MANAGER</code> for department management).
           </p>
         </div>
 
         {otherOperationalInstitutions.length > 0 && onSelectInstitution && (
           <div className="space-y-2.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Atau Buka Institusi Aktif Lain Anda
+              Or Open Another Active Institution
             </div>
             <div className="space-y-2">
               {otherOperationalInstitutions.map((membership) => (
@@ -101,7 +101,7 @@ export const LegacyViewerNoticeView: React.FC<LegacyViewerNoticeViewProps> = ({
         <div className="pt-1 flex items-center justify-between gap-3">
           <span className="inline-flex items-center space-x-1.5 text-[11px] text-slate-500">
             <Lock className="w-3.5 h-3.5" />
-            <span>Tiada data institusi dimuatkan</span>
+            <span>No institution data loaded</span>
           </span>
           <button
             id="legacy-viewer-signout-btn"
@@ -110,7 +110,7 @@ export const LegacyViewerNoticeView: React.FC<LegacyViewerNoticeViewProps> = ({
             className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center space-x-1.5 cursor-pointer transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Log Keluar</span>
+            <span>Sign Out</span>
           </button>
         </div>
       </div>

@@ -17,7 +17,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      message: error.message || 'Ralat sistem tidak dijangka berlaku.'
+      message: error.message || 'An unexpected system error occurred.'
     };
   }
 
@@ -45,8 +45,8 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
                 <ShieldAlert className="w-6 h-6" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-white">Ralat Akses atau Sistem</h2>
-                <p className="text-xs text-slate-400">Operasi disekat atau gagal disahkan oleh pelayan Firestore.</p>
+                <h2 className="text-base font-bold text-white">Access or System Error</h2>
+                <p className="text-xs text-slate-400">The operation was blocked or could not be verified by the Firestore server.</p>
               </div>
             </div>
 
@@ -59,7 +59,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               className="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center space-x-2 cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>Muat Semula Aplikasi</span>
+              <span>Reload Application</span>
             </button>
           </div>
         </div>

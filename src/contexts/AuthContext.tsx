@@ -102,7 +102,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.warn('Institution invitation claim notice:', err);
       setGoogleAdminClaimRequired(false);
-      setInvitationClaimError('Jemputan belum dapat disahkan. Muat semula halaman untuk mencuba semula.');
+      setInvitationClaimError('Unable to verify invitations yet. Reload the page to try again.');
     }
   }, []);
 
@@ -153,7 +153,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const verification = verifyAuthenticatedIdentity(firebaseUser, tokenSignInProvider);
       if (verification.valid === false || 'message' in verification) {
-        setAuthError('message' in verification ? verification.message : 'Pengesahan akaun gagal.');
+        setAuthError('message' in verification ? verification.message : 'Account verification failed.');
         setAuthConflictRecovery(false);
         await signOut(auth).catch(() => {});
         setUser(null);
@@ -176,7 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMembershipsLoaded(false);
 
       const normalizedEmail = verification.email;
-      const displayName = (firebaseUser.displayName || normalizedEmail.split('@')[0] || 'Pengguna').slice(0, 120);
+      const displayName = (firebaseUser.displayName || normalizedEmail.split('@')[0] || 'User').slice(0, 120);
 
       // Validate Firestore connectivity once authenticated
       validateAuthenticatedConnection(firebaseUser.uid).catch(() => {});
@@ -317,7 +317,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!auth) {
       setAuthError(
         authInitError ||
-          'Firebase Authentication tidak dapat dimulakan daripada firebase-applet-config.json.'
+          'Firebase Authentication could not be initialized from firebase-applet-config.json.'
       );
       setAuthConflictRecovery(false);
       return;
@@ -357,7 +357,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!auth || !auth.currentUser) {
       setLinkFeedback({
         type: 'error',
-        message: 'Sila log masuk terlebih dahulu sebelum memautkan akaun Microsoft 365.'
+        message: 'Please sign in first before linking a Microsoft 365 account.'
       });
       return;
     }
@@ -367,7 +367,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLinkedProviders(currentProviders);
       setLinkFeedback({
         type: 'info',
-        message: 'Akaun Microsoft 365 telahpun dipautkan kepada UID ini.'
+        message: 'A Microsoft 365 account is already linked to this UID.'
       });
       return;
     }
@@ -385,7 +385,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLinkFeedback({
         type: 'success',
         message:
-          'Akaun Microsoft 365 berjaya dipautkan ke UID Firebase sedia ada anda. Semua keahlian institusi anda kekal aktif.'
+          'Your Microsoft 365 account has been successfully linked to your existing Firebase UID. All your institution memberships remain active.'
       });
     } catch (error) {
       const mapped = mapAuthError(error, 'microsoft.com', 'link');

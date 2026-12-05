@@ -272,11 +272,11 @@ test('Stage 4.3 — ReportsView enforces role-scoped export controls and hides u
   assert.match(managerHtml, /id="reports-export-pdf-btn"/);
   assert.match(managerHtml, /id="reports-export-matrix-csv-btn"/);
   assert.match(managerHtml, /id="reports-print-btn"/);
-  assert.match(managerHtml, /Skop Jabatan: Akademik/);
+  assert.match(managerHtml, /Department Scope: Akademik/);
 
   // Forbidden Admin-only controls hidden from Department Manager
   assert.doesNotMatch(managerHtml, /id="reports-backup-menu-btn"/);
-  assert.doesNotMatch(managerHtml, /Backup Semua \(CSV\)/);
+  assert.doesNotMatch(managerHtml, /Backup All \(CSV\)/);
   assert.doesNotMatch(managerHtml, /Backup JSON/);
 
   // Unauthorized department staff & events completely absent
@@ -328,7 +328,7 @@ test('Stage 4.4 — StaffDirectoryView and QR PDF export strictly enforce Depart
   // Authorized managed department staff visible; unauthorized department excluded
   assert.match(managerDirHtml, /ST001/);
   assert.match(managerDirHtml, /SITI AMINAH/i);
-  assert.match(managerDirHtml, /Skop Jabatan: Akademik/);
+  assert.match(managerDirHtml, /Department Scope: Akademik/);
   assert.doesNotMatch(managerDirHtml, /ST003/);
   assert.doesNotMatch(managerDirHtml, /NURUL HUDA/i);
   assert.doesNotMatch(managerDirHtml, /Kewangan/);
@@ -394,7 +394,7 @@ test('Stage 4.5 — Route guards, listeners, revocation/suspension cleanup, and 
   // ReportsView exposes clear loading, success, and error states
   assert.match(reportsViewSource, /id="reports-export-success-banner"/);
   assert.match(reportsViewSource, /id="reports-export-error-banner"/);
-  assert.match(reportsViewSource, /Menjana PDF\.\.\./);
+  assert.match(reportsViewSource, /Generating PDF\.\.\./);
 
   // Backend report callable reads canonical settings/general doc (not settings/default)
   assert.match(functionsIndexSource, /db\.doc\(`institutions\/\$\{institutionId\}\/settings\/general`\)\.get\(\)/);

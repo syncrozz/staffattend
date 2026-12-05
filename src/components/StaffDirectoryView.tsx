@@ -113,15 +113,15 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   const [formData, setFormData] = useState({
     id: getNextSuggestedStaffId(scopedStaffList),
     name: '',
-    department: 'Jabatan Sains Komputer',
-    position: 'Pensyarah',
+    department: 'Computer Science Department',
+    position: 'Lecturer',
     email: '',
     phone: ''
   });
 
   const sortedDepartmentNames = useMemo(() => {
     const rawNames = Array.from(
-      new Set<string>(scopedStaffList.map((s) => s.department.trim() || 'Tanpa Jabatan'))
+      new Set<string>(scopedStaffList.map((s) => s.department.trim() || 'No Department'))
     );
     const filtered =
       isDepartmentManager && !isInstitutionAdmin
@@ -163,8 +163,8 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
     setFormData({
       id: getNextSuggestedStaffId(staffList),
       name: '',
-      department: 'Jabatan Sains Komputer',
-      position: 'Pensyarah',
+      department: 'Computer Science Department',
+      position: 'Lecturer',
       email: '',
       phone: ''
     });
@@ -184,8 +184,8 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
         id: cleanId,
         institutionId,
         name: formData.name.trim(),
-        department: formData.department.trim() || 'Pentadbiran',
-        position: formData.position.trim() || 'Staf',
+        department: formData.department.trim() || 'Administration',
+        position: formData.position.trim() || 'Staff',
         email: formData.email.trim(),
         ...(formData.phone.trim() ? { phone: formData.phone.trim() } : {}),
         status: 'ACTIVE',
@@ -203,8 +203,8 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institusi';
-    link.setAttribute('download', `senarai_staf_${safeInst}.csv`);
+    const safeInst = institutionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'institution';
+    link.setAttribute('download', `staff_list_${safeInst}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -219,23 +219,23 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
 
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
-      window.alert('Pelayar menyekat tetingkap cetak. Benarkan pop-up untuk laman StaffAttend dan cuba semula.');
+      window.alert('Browser blocked the print window. Please allow pop-ups for StaffAttend and try again.');
       return;
     }
 
     const staffName = escapeHtml(formatDisplayName(selectedStaffForQR.name));
     const staffId = escapeHtml(selectedStaffForQR.id);
-    const staffPosition = escapeHtml(selectedStaffForQR.position || 'Staf');
+    const staffPosition = escapeHtml(selectedStaffForQR.position || 'Staff');
     const staffDepartment = escapeHtml(selectedStaffForQR.department || '');
     const qrValue = escapeHtml(`${cleanPrefix}|${selectedStaffForQR.id}`);
 
     printWindow.document.open();
     printWindow.document.write(`<!doctype html>
-      <html lang="ms">
+      <html lang="en">
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>Kad QR ${staffId}</title>
+          <title>QR Card ${staffId}</title>
           <style>
             @page { size: A4 portrait; margin: 0; }
             * { box-sizing: border-box; }
@@ -281,10 +281,10 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
           </style>
         </head>
         <body>
-          <article class="card" aria-label="Kad QR staf ${staffName}">
+          <article class="card" aria-label="Staff QR card for ${staffName}">
             <div class="qr">${qrSvg.outerHTML}</div>
             <div class="details">
-              <p class="label">STAFFATTEND · QR KEHADIRAN</p>
+              <p class="label">STAFFATTEND · ATTENDANCE QR</p>
               <p class="id">${qrValue}</p>
               <h1 class="name">${staffName}</h1>
               <p class="position">${staffPosition}</p>
@@ -334,12 +334,12 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
       });
       setPdfExportFeedback({
         type: 'success',
-        message: `PDF ${result.filename} (${result.totalCards} kad QR, ${result.totalPages} helaian A4) berjaya dijana.`
+        message: `PDF ${result.filename} (${result.totalCards} QR ${result.totalCards === 1 ? 'card' : 'cards'}, ${result.totalPages} A4 ${result.totalPages === 1 ? 'page' : 'pages'}) generated successfully.`
       });
     } catch (error) {
       setPdfExportFeedback({
         type: 'error',
-        message: error instanceof Error ? error.message : 'Gagal menjana fail PDF Kad QR.'
+        message: error instanceof Error ? error.message : 'Failed to generate QR Card PDF.'
       });
     } finally {
       setIsExportingPdf(false);
@@ -355,14 +355,14 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
             <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
               Permanent Identity
             </span>
-            <span className="text-slate-400 text-xs">Pangkalan Data Staf Master</span>
+            <span className="text-slate-400 text-xs">Master Staff Database</span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white mt-1">
-            Direktori Staf & Kad QR Kekal
+            Staff Directory & Permanent QR Cards
           </h2>
           <p className="text-xs text-slate-400">
-            Setiap staf mempunyai <span className="text-indigo-300 font-bold">satu QR permanent</span> (e.g.{' '}
-            <code className="text-indigo-400">{cleanPrefix}|ST001</code>) yang dipakai merentasi semua jenis program.
+            Each staff member has <span className="text-indigo-300 font-bold">one permanent QR</span> (e.g.{' '}
+            <code className="text-indigo-400">{cleanPrefix}|ST001</code>) used across all events and programs.
           </p>
         </div>
 
@@ -373,7 +373,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               id="sync-csv-staff-btn"
               onClick={onOpenCSVImport}
               className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-3 py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer flex-1 sm:flex-none"
-              title="Import & Sync data ahli melalui CSV"
+              title="Import & sync staff data via CSV"
             >
               <FileSpreadsheet className="w-4 h-4 flex-shrink-0" />
               <span className="truncate">Sync CSV</span>
@@ -385,7 +385,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3 py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer flex-1 sm:flex-none"
             >
               <Plus className="w-4 h-4 flex-shrink-0" />
-              <span className="truncate">Daftar Staf</span>
+              <span className="truncate">Add Staff</span>
             </button>
           </div>
         ) : (
@@ -393,8 +393,8 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
             <Lock className="w-3.5 h-3.5 text-amber-400" />
             <span>
               {isDepartmentManager && normalizedManagedDepartments.length > 0
-                ? `Skop Jabatan: ${normalizedManagedDepartments.join(', ')}`
-                : 'Mod Bacaan Sahaja (Perlu Peranan Admin)'}
+                ? `Department Scope: ${normalizedManagedDepartments.join(', ')}`
+                : 'Read-Only Mode (Admin Role Required)'}
             </span>
           </div>
         )}
@@ -406,7 +406,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
           <input
             type="text"
-            placeholder="Cari nama staf, ID, atau emel..."
+            placeholder="Search staff name, ID, or email..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full bg-slate-800 border border-slate-700 text-white text-xs pl-9 pr-3 py-2 rounded-lg focus:outline-none focus:border-indigo-500"
@@ -424,8 +424,8 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               <option key={d} value={d}>
                 {d === 'ALL'
                   ? isDepartmentManager && !isInstitutionAdmin
-                    ? 'Semua Jabatan Seliaan'
-                    : 'Semua Jabatan'
+                    ? 'All Managed Departments'
+                    : 'All Departments'
                   : d}
               </option>
             ))}
@@ -438,10 +438,10 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               disabled={scopedStaffList.length === 0}
               onClick={handleOpenQrPdfModal}
               className="bg-indigo-600/20 hover:bg-indigo-600/30 disabled:opacity-50 text-indigo-200 border border-indigo-500/40 text-xs font-semibold px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
-              title="Cetak & eksport kad QR mengikut jabatan dalam format PDF A4 padat"
+              title="Print & export QR cards by department in compact A4 PDF format"
             >
               <FileDown className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
-              <span>Cetak QR PDF</span>
+              <span>Print QR PDF</span>
             </button>
 
             <button
@@ -450,10 +450,10 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               disabled={scopedStaffList.length === 0}
               onClick={handleExportCSV}
               className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 hover:text-white border border-slate-700 text-xs px-3 py-2 rounded-lg transition-colors flex items-center justify-center space-x-1.5 cursor-pointer whitespace-nowrap"
-              title="Eksport senarai staf ke CSV"
+              title="Export staff list to CSV"
             >
               <FileOutput className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
-              <span>Eksport CSV</span>
+              <span>Export CSV</span>
             </button>
           </div>
         </div>
@@ -462,23 +462,23 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
       {/* Staff horizontal directory */}
       {filteredStaff.length === 0 ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-xs text-slate-500">
-          Tiada staf berdaftar dalam institusi ini.
+          No registered staff found in this institution.
         </div>
       ) : (
         <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/30">
           <div
             className="w-full min-w-0 overflow-x-auto overscroll-x-contain touch-pan-x"
             style={{ WebkitOverflowScrolling: 'touch' }}
-            aria-label="Direktori staf; leret mendatar untuk melihat semua lajur"
+            aria-label="Staff directory; scroll horizontally to view all columns"
             tabIndex={0}
           >
             <div className="min-w-[900px] space-y-2 p-2">
               <div className="grid grid-cols-[78px_minmax(180px,1.25fr)_minmax(135px,0.9fr)_minmax(200px,1.2fr)_184px] items-center gap-2.5 px-3 pb-1 text-[10px] font-bold tracking-wider text-slate-400">
-                <div>ID STAF</div>
-                <div>NAMA STAF / JAWATAN</div>
-                <div>JABATAN</div>
-                <div>EMEL</div>
-                <div className="text-right">TINDAKAN</div>
+                <div>STAFF ID</div>
+                <div>STAFF NAME / POSITION</div>
+                <div>DEPARTMENT</div>
+                <div>EMAIL</div>
+                <div className="text-right">ACTIONS</div>
               </div>
 
               <div className="space-y-2">
@@ -522,7 +522,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                         className="flex items-center justify-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-600/20 px-2.5 py-2 text-xs font-semibold text-indigo-300 transition-colors hover:bg-indigo-600/30 cursor-pointer"
                       >
                         <QrCode className="w-3.5 h-3.5" />
-                        <span>Kad QR</span>
+                        <span>QR Card</span>
                       </button>
 
                       {isInstitutionAdmin && canScan && (
@@ -532,8 +532,8 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                             void onSimulateScan(staf.id);
                           }}
                           className="rounded-lg bg-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
-                          title="Uji imbas staf ini"
-                          aria-label={`Uji imbas ${formatDisplayName(staf.name)}`}
+                          title="Test scan this staff member"
+                          aria-label={`Test scan ${formatDisplayName(staf.name)}`}
                         >
                           <Play className="w-3.5 h-3.5 text-emerald-400" />
                         </button>
@@ -543,13 +543,13 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                         <button
                           id={`staff-card-delete-btn-${staf.id}`}
                           onClick={() => {
-                            if (window.confirm(`Padam staf ${formatDisplayName(staf.name)} (${staf.id})?`)) {
+                            if (window.confirm(`Delete staff member ${formatDisplayName(staf.name)} (${staf.id})?`)) {
                               void onDeleteStaff(staf.id);
                             }
                           }}
                           className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-2 text-rose-400 transition-colors hover:bg-rose-500/20 cursor-pointer"
-                          title="Padam staf ini"
-                          aria-label={`Padam ${formatDisplayName(staf.name)}`}
+                          title="Delete this staff member"
+                          aria-label={`Delete ${formatDisplayName(staf.name)}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -567,11 +567,11 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
       {isAddModalOpen && isInstitutionAdmin && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-white">
-            <h3 className="text-lg font-bold">Daftar Staf Baharu</h3>
+            <h3 className="text-lg font-bold">Add New Staff</h3>
 
             <form onSubmit={handleCreateStaff} className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">ID Staf (Unique Primary Key) *</label>
+                <label className="block text-slate-400 mb-1 font-semibold">Staff ID (Unique Primary Key) *</label>
                 <input
                   type="text"
                   required
@@ -582,7 +582,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Nama Penuh *</label>
+                <label className="block text-slate-400 mb-1 font-semibold">Full Name *</label>
                 <input
                   type="text"
                   required
@@ -594,21 +594,21 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Jabatan / Unit</label>
+                <label className="block text-slate-400 mb-1 font-semibold">Department / Unit</label>
                 <input
                   type="text"
                   value={formData.department}
                   onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                  placeholder="e.g. Jabatan Sains Komputer"
+                  placeholder="e.g. Computer Science Department"
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Jawatan</label>
+                <label className="block text-slate-400 mb-1 font-semibold">Position</label>
                 <input
                   type="text"
-                  placeholder="e.g. Pensyarah Kanan"
+                  placeholder="e.g. Senior Lecturer"
                   value={formData.position}
                   onChange={(e) => setFormData({ ...formData, position: e.target.value })}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
@@ -616,10 +616,10 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Emel Rasmi</label>
+                <label className="block text-slate-400 mb-1 font-semibold">Official Email</label>
                 <input
                   type="email"
-                  placeholder="e.g. staf@institusi.edu.my"
+                  placeholder="e.g. staff@institution.edu.my"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
@@ -632,14 +632,14 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   onClick={() => setIsAddModalOpen(false)}
                   className="bg-slate-800 text-slate-300 font-medium px-4 py-2 rounded-xl cursor-pointer"
                 >
-                  Batal
+                  Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl shadow-md cursor-pointer"
                 >
-                  Daftar Staf
+                  Add Staff
                 </button>
               </div>
             </form>
@@ -653,7 +653,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-5 text-white text-center">
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider">
-                Kad Identiti Digital Staf
+                Digital Staff Identity Card
               </span>
               <button
                 onClick={() => setSelectedStaffForQR(null)}
@@ -692,7 +692,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
             </div>
 
             <p className="text-[11px] text-slate-400 italic leading-snug">
-              Kad ini sah digunakan untuk imbasan kehadiran merentasi semua jenis acara/program.
+              This card is valid for attendance scanning across all events and programs.
             </p>
 
             <div className="pt-2 flex items-center justify-center space-x-2">
@@ -701,7 +701,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                 className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2 rounded-xl shadow-md flex items-center space-x-1.5 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Cetak Kad</span>
+                <span>Print Card</span>
               </button>
               {isInstitutionAdmin && canScan && (
                 <button
@@ -712,7 +712,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2 rounded-xl shadow-md flex items-center space-x-1.5 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  <span>Uji Imbas</span>
+                  <span>Test Scan</span>
                 </button>
               )}
             </div>
@@ -739,17 +739,17 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               <div className="space-y-1">
                 <h3 id="qr-pdf-modal-title" className="text-base font-bold text-white flex items-center gap-2">
                   <Printer className="w-4 h-4 text-indigo-400" />
-                  <span>Cetak Kad QR Mengikut Jabatan (PDF A4)</span>
+                  <span>Print QR Cards by Department (A4 PDF)</span>
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Susunan padat {A4_QR_CARD_LAYOUT.columns}×{A4_QR_CARD_LAYOUT.rows} ({A4_QR_CARD_LAYOUT.cardsPerPage} kad per helaian A4) mengikut saiz kad {A4_QR_CARD_LAYOUT.cardWidthMm}mm × {A4_QR_CARD_LAYOUT.cardHeightMm}mm.
+                  Compact {A4_QR_CARD_LAYOUT.columns}×{A4_QR_CARD_LAYOUT.rows} layout ({A4_QR_CARD_LAYOUT.cardsPerPage} cards per A4 page) sized at {A4_QR_CARD_LAYOUT.cardWidthMm}mm × {A4_QR_CARD_LAYOUT.cardHeightMm}mm.
                 </p>
               </div>
               <button
                 type="button"
                 disabled={isExportingPdf}
                 onClick={() => setIsQrPdfModalOpen(false)}
-                aria-label="Tutup dialog eksport PDF QR"
+                aria-label="Close QR PDF export dialog"
                 className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
@@ -759,7 +759,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
             <form onSubmit={(e) => void handleExportDepartmentQrPdf(e)} className="space-y-3.5 text-xs">
               <div>
                 <label htmlFor="qr-pdf-department-select" className="block text-slate-400 mb-1.5 font-semibold">
-                  Pilih Jabatan / Unit
+                  Select Department / Unit
                 </label>
                 <select
                   id="qr-pdf-department-select"
@@ -773,16 +773,16 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                 >
                   <option value="ALL">
                     {isDepartmentManager && !isInstitutionAdmin
-                      ? `Semua Jabatan Seliaan (${scopedStaffList.length} staf)`
-                      : `Semua Jabatan (${scopedStaffList.length} staf)`}
+                      ? `All Managed Departments (${scopedStaffList.length} staff)`
+                      : `All Departments (${scopedStaffList.length} staff)`}
                   </option>
                   {sortedDepartmentNames.map((dept) => {
                     const count = scopedStaffList.filter(
-                      (s) => (s.department.trim() || 'Tanpa Jabatan') === dept
+                      (s) => (s.department.trim() || 'No Department') === dept
                     ).length;
                     return (
                       <option key={dept} value={dept}>
-                        {dept} ({count} staf)
+                        {dept} ({count} staff)
                       </option>
                     );
                   })}
@@ -801,7 +801,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                     }}
                     className="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-indigo-500"
                   />
-                  <span>Sertakan staf berstatus ACTIVE sahaja</span>
+                  <span>Include ACTIVE staff only</span>
                 </label>
 
                 {pdfDepartment === 'ALL' && (
@@ -816,23 +816,23 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                       }}
                       className="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-indigo-500"
                     />
-                    <span>Mulakan helaian A4 baharu bagi setiap jabatan</span>
+                    <span>Start a new A4 page for each department</span>
                   </label>
                 )}
               </div>
 
               <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3 space-y-1 text-[11px]">
                 <div className="flex items-center justify-between text-slate-300">
-                  <span>Jumlah Kad QR:</span>
-                  <span className="font-bold font-mono text-white tabular-nums">{qrPdfPlan.totalCards} kad</span>
+                  <span>Total QR Cards:</span>
+                  <span className="font-bold font-mono text-white tabular-nums">{qrPdfPlan.totalCards} {qrPdfPlan.totalCards === 1 ? 'card' : 'cards'}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-300">
-                  <span>Anggaran Helaian A4:</span>
-                  <span className="font-bold font-mono text-indigo-300 tabular-nums">{qrPdfPlan.totalPages} halaman</span>
+                  <span>Estimated A4 Pages:</span>
+                  <span className="font-bold font-mono text-indigo-300 tabular-nums">{qrPdfPlan.totalPages} {qrPdfPlan.totalPages === 1 ? 'page' : 'pages'}</span>
                 </div>
                 <div className="flex items-center justify-between text-slate-400">
-                  <span>Saiz &amp; Susunan:</span>
-                  <span className="font-mono">{A4_QR_CARD_LAYOUT.cardWidthMm}×{A4_QR_CARD_LAYOUT.cardHeightMm}mm · {A4_QR_CARD_LAYOUT.cardsPerPage} kad/muka</span>
+                  <span>Size &amp; Layout:</span>
+                  <span className="font-mono">{A4_QR_CARD_LAYOUT.cardWidthMm}×{A4_QR_CARD_LAYOUT.cardHeightMm}mm · {A4_QR_CARD_LAYOUT.cardsPerPage} cards/page</span>
                 </div>
               </div>
 
@@ -859,7 +859,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   onClick={() => setIsQrPdfModalOpen(false)}
                   className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium px-4 py-2 rounded-xl transition-colors cursor-pointer"
                 >
-                  Tutup
+                  Close
                 </button>
                 <button
                   id="qr-pdf-download-confirm-btn"
@@ -868,7 +868,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileDown className="w-3.5 h-3.5" />
-                  <span>{isExportingPdf ? 'Menjana PDF...' : 'Muat Turun PDF A4'}</span>
+                  <span>{isExportingPdf ? 'Generating PDF...' : 'Download A4 PDF'}</span>
                 </button>
               </div>
             </form>

@@ -26,7 +26,7 @@ test('Admin active event badge renders interactive quick-close button', () => {
 
   assert.match(html, /id="header-active-event-close-btn"/);
   assert.match(html, /Mesyuarat Pengurusan KPMBP/);
-  assert.match(html, /Tutup Sesi/);
+  assert.match(html, /Close Session/);
 });
 
 test('Non-admin active event badge stays read-only without close trigger', () => {
@@ -39,7 +39,7 @@ test('Non-admin active event badge stays read-only without close trigger', () =>
   );
 
   assert.doesNotMatch(html, /id="header-active-event-close-btn"/);
-  assert.doesNotMatch(html, /Tutup Sesi/);
+  assert.doesNotMatch(html, /Close Session/);
   assert.match(html, /Mesyuarat Pengurusan KPMBP/);
 });
 
@@ -52,7 +52,7 @@ test('No active event renders TIADA EVENT AKTIF without quick-close button', () 
     })
   );
 
-  assert.match(html, /TIADA EVENT AKTIF/);
+  assert.match(html, /NO ACTIVE EVENT/);
   assert.doesNotMatch(html, /id="header-active-event-close-btn"/);
 });
 
@@ -69,10 +69,10 @@ test('CloseActiveSessionModal renders confirmation dialog with Ya, Tutup Sesi an
   );
 
   assert.match(html, /role="dialog"/);
-  assert.match(html, /Tutup Sesi Aktif\?/);
+  assert.match(html, /Close Active Session\?/);
   assert.match(html, /Mesyuarat Pengurusan KPMBP/);
   assert.match(html, /id="header-close-session-confirm-btn"/);
-  assert.match(html, /Ya, Tutup Sesi/);
+  assert.match(html, /Yes, Close Session/);
   assert.match(html, /id="header-close-session-cancel-btn"/);
   assert.match(html, /Gagal menutup sesi aktif\./);
 });

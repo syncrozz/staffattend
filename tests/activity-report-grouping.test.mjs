@@ -283,10 +283,10 @@ test('UI wires activity-centric card hierarchy, session history, and strict per-
   assert.match(reports, /hideIneligibleStaff/);
   assert.match(eventMgmt, /onStartNewSessionForActivity/);
   assert.match(eventMgmt, /groupEventsIntoActivityCards/);
-  assert.match(eventMgmt, /Kehadiran Sesi Semasa/);
-  assert.match(eventMgmt, /Lihat Sejarah Sesi/);
-  assert.match(eventMgmt, /Sejarah Sesi/);
-  assert.match(eventMgmt, /Sesi Baharu/);
+  assert.match(eventMgmt, /Current Session Attendance/);
+  assert.match(eventMgmt, /View Session History/);
+  assert.match(eventMgmt, /Session History/);
+  assert.match(eventMgmt, /New Session/);
   assert.match(eventMgmt, /!hasOpenSession/);
   // Modal actions strictly reference selectedEventForDetail.id (not primaryEvent)
   assert.match(eventMgmt, /const id = selectedEventForDetail\.id;[\s\S]*onOpenEventReport\(id\)/);

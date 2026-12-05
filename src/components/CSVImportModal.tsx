@@ -68,7 +68,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', 'templat_staf_kehadiran.csv');
+    link.setAttribute('download', 'staff_attendance_template.csv');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -113,8 +113,8 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-white">Import & Selaraskan Data CSV Staf</h3>
-              <p className="text-xs text-slate-400">Padankan ahli/staf secara automatik melalui fail CSV</p>
+              <h3 className="font-bold text-base text-white">Import & Sync Staff CSV Data</h3>
+              <p className="text-xs text-slate-400">Automatically match and update staff records from a CSV file</p>
             </div>
           </div>
           <button
@@ -137,7 +137,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
               }`}
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Muat Naik Fail CSV</span>
+              <span>Upload CSV File</span>
             </button>
             <button
               onClick={() => setMode('paste')}
@@ -148,7 +148,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Tampal Teks CSV</span>
+              <span>Paste CSV Text</span>
             </button>
           </div>
 
@@ -157,7 +157,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
             className="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors flex items-center space-x-1.5 cursor-pointer self-start sm:self-auto"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Muat Turun Templat CSV</span>
+            <span>Download CSV Template</span>
           </button>
         </div>
 
@@ -173,23 +173,23 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
               />
               <Upload className="w-8 h-8 text-indigo-400 mx-auto mb-2" />
               <p className="text-xs font-bold text-slate-200">
-                {fileName ? `Fail Terpilih: ${fileName}` : 'Klik atau seret fail CSV anda di sini'}
+                {fileName ? `Selected File: ${fileName}` : 'Click or drag your CSV file here'}
               </p>
               <p className="text-[11px] text-slate-400 mt-1">
-                Format disokong: CSV (Lajur disyorkan:{' '}
-                <code className="text-indigo-300">ID Staf, Nama Penuh, Jabatan, Jawatan, Emel, Phone</code>)
+                Supported format: CSV (Recommended columns:{' '}
+                <code className="text-indigo-300">Staff ID, Full Name, Department, Position, Email, Phone</code>)
               </p>
             </div>
           ) : (
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1">
-                Tampal data CSV di bawah (termasuk baris pengepala):
+                Paste CSV data below (including header row):
               </label>
               <textarea
                 rows={5}
                 value={csvRawText}
                 onChange={(e) => handleTextChange(e.target.value)}
-                placeholder={`ID Staf,Nama Penuh,Jabatan,Jawatan,Emel,Telefon\nST010,"Dr Amirul","Sains Komputer","Pensyarah","amirul@inst.edu.my","+60 19-3334455"`}
+                placeholder={`Staff ID,Full Name,Department,Position,Email,Phone\nST010,"Dr. Amirul","Computer Science","Lecturer","amirul@inst.edu.my","+60 19-3334455"`}
                 className="w-full bg-slate-800/80 border border-slate-700 rounded-2xl p-3 text-xs font-mono text-white focus:outline-none focus:border-indigo-500"
               />
             </div>
@@ -202,7 +202,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                 <div className="p-3 bg-rose-950/60 border border-rose-500/40 rounded-2xl text-xs text-rose-300 space-y-1">
                   <div className="flex items-center space-x-1.5 font-bold">
                     <AlertCircle className="w-4 h-4 text-rose-400" />
-                    <span>Ralat Pembacaan CSV</span>
+                    <span>CSV Parsing Error</span>
                   </div>
                   {importResult.errors.map((err, idx) => (
                     <p key={idx} className="text-[11px]">
@@ -216,15 +216,15 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                   <div className="grid grid-cols-3 gap-3 text-center">
                     <div className="p-3 bg-emerald-950/60 border border-emerald-500/30 rounded-2xl">
                       <div className="text-lg font-bold text-emerald-400">{importResult.added.length}</div>
-                      <div className="text-[10px] text-emerald-300 font-medium">Staf Baharu (Add)</div>
+                      <div className="text-[10px] text-emerald-300 font-medium">New Staff (Add)</div>
                     </div>
                     <div className="p-3 bg-blue-950/60 border border-blue-500/30 rounded-2xl">
                       <div className="text-lg font-bold text-blue-400">{importResult.updated.length}</div>
-                      <div className="text-[10px] text-blue-300 font-medium">Staf Dikemaskini (Update)</div>
+                      <div className="text-[10px] text-blue-300 font-medium">Updated Staff (Update)</div>
                     </div>
                     <div className="p-3 bg-slate-800 border border-slate-700 rounded-2xl">
                       <div className="text-lg font-bold text-slate-300">{importResult.skipped}</div>
-                      <div className="text-[10px] text-slate-400 font-medium">Baris Diabaikan</div>
+                      <div className="text-[10px] text-slate-400 font-medium">Skipped Rows</div>
                     </div>
                   </div>
 
@@ -234,10 +234,10 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                       <thead className="bg-slate-800/80 text-slate-400 text-[10px] uppercase font-mono sticky top-0">
                         <tr>
                           <th className="p-2.5">Status</th>
-                          <th className="p-2.5">ID Staf</th>
-                          <th className="p-2.5">Nama Penuh</th>
-                          <th className="p-2.5">Jabatan</th>
-                          <th className="p-2.5">Jawatan</th>
+                          <th className="p-2.5">Staff ID</th>
+                          <th className="p-2.5">Full Name</th>
+                          <th className="p-2.5">Department</th>
+                          <th className="p-2.5">Position</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60">
@@ -245,7 +245,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                           <tr key={staf.id} className="bg-emerald-950/20 text-slate-200">
                             <td className="p-2.5">
                               <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-bold px-2 py-0.5 rounded">
-                                BAHARU
+                                NEW
                               </span>
                             </td>
                             <td className="p-2.5 font-mono font-bold text-emerald-400">{staf.id}</td>
@@ -258,7 +258,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                           <tr key={staf.id} className="bg-blue-950/20 text-slate-200">
                             <td className="p-2.5">
                               <span className="bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[9px] font-bold px-2 py-0.5 rounded">
-                                KEMAS KINI
+                                UPDATE
                               </span>
                             </td>
                             <td className="p-2.5 font-mono font-bold text-blue-400">{staf.id}</td>
@@ -282,7 +282,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
             onClick={onClose}
             className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer"
           >
-            Batal
+            Cancel
           </button>
 
           <button
@@ -306,7 +306,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
           >
             <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>
-              Selaraskan Data Sekarang ({importResult ? importResult.added.length + importResult.updated.length : 0} Staf)
+              Sync Data Now ({importResult ? importResult.added.length + importResult.updated.length : 0} Staff)
             </span>
           </button>
         </div>

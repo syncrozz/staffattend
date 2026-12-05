@@ -57,7 +57,7 @@ const formatDateTime = (iso?: string | null): string | null => {
   if (!iso) return null;
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleString('ms-MY', {
+  return parsed.toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -150,7 +150,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                 <span className="text-white">STAFF</span>
                 <span className="text-blue-400">ATTEND</span>
               </h1>
-              <p className="text-[11px] text-slate-400">Portal Akses Institusi</p>
+              <p className="text-[11px] text-slate-400">Institution Access Portal</p>
             </div>
           </div>
 
@@ -167,8 +167,8 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
           >
             <Loader2 className="w-7 h-7 text-indigo-400 animate-spin" />
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-white">Mengenal pasti institusi...</p>
-              <p className="text-xs text-slate-400">Menyemak pautan /{requestedSlug}</p>
+              <p className="text-sm font-semibold text-white">Identifying institution...</p>
+              <p className="text-xs text-slate-400">Checking link /{requestedSlug}</p>
             </div>
           </div>
         )}
@@ -182,7 +182,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
           >
             <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <div className="font-bold text-rose-100">Ralat Semakan Institusi</div>
+              <div className="font-bold text-rose-100">Institution Lookup Error</div>
               <p className="leading-relaxed">{lookupError}</p>
             </div>
           </div>
@@ -202,13 +202,13 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
               <div className="space-y-1">
                 <h2 className="text-base font-bold text-white">
                   {lookupReason === 'INVALID_SLUG'
-                    ? 'Format Pautan Institusi Tidak Sah'
-                    : 'Institusi Tidak Ditemui'}
+                    ? 'Invalid Institution Link Format'
+                    : 'Institution Not Found'}
                 </h2>
                 <p className="text-xs text-rose-200/90 leading-relaxed">
                   {lookupReason === 'INVALID_SLUG'
-                    ? `Pautan "/${requestedSlug}" tidak sah. Pastikan anda membuka URL institusi yang betul.`
-                    : `Tiada institusi berdaftar yang sepadan dengan pautan "/${requestedSlug}". Sila semak semula pautan daripada pentadbir institusi anda.`}
+                    ? `The link "/${requestedSlug}" is invalid. Please ensure you open the correct institution URL.`
+                    : `No registered institution matches the link "/${requestedSlug}". Please verify the link with your Institution Admin.`}
                 </p>
               </div>
             </div>
@@ -238,7 +238,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                 </div>
                 <div className="min-w-0">
                   <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
-                    Institusi Dikenal Pasti
+                    Identified Institution
                   </div>
                   <h2 className="text-base font-bold text-white leading-snug break-words">
                     {institution.name}
@@ -253,13 +253,13 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                     : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
                 }`}
               >
-                {institution.status === 'ACTIVE' ? 'AKTIF' : 'DIGANTUNG'}
+                {institution.status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED'}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-400">
               <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-slate-200">
-                Kod: {institution.code}
+                Code: {institution.code}
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-slate-300">
                 Slug: /{institution.slug}
@@ -277,9 +277,9 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
           >
             <Ban className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <div className="font-bold text-rose-100">Institusi Tidak Aktif / Digantung</div>
+              <div className="font-bold text-rose-100">Institution Inactive / Suspended</div>
               <p className="leading-relaxed">
-                Akses dan permohonan keahlian baharu untuk <strong>{institution.name}</strong> tidak tersedia buat masa ini. Sila hubungi pentadbir institusi atau Platform Owner.
+                Access and new membership requests for <strong>{institution.name}</strong> are currently unavailable. Please contact your Institution Admin or Platform Owner.
               </p>
             </div>
           </div>
@@ -307,14 +307,14 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
             >
               <GoogleLogo className="w-4 h-4 flex-shrink-0" />
               <span>
-                {isSigningIn ? 'Sedang Mengesahkan Google...' : 'Log Masuk dengan Google'}
+                {isSigningIn ? 'Signing in with Google...' : 'Sign in with Google'}
               </span>
             </button>
 
             <div className="p-3.5 rounded-2xl bg-slate-800/55 border border-slate-700/60 text-[11px] text-slate-300 flex items-start space-x-2">
               <ShieldAlert className="w-4 h-4 text-indigo-400 flex-shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                Log masuk Google mengesahkan identiti anda terlebih dahulu dan tidak memberikan akses data institusi secara automatik.
+                Signing in with Google verifies your identity first and does not automatically grant access to institution data.
               </p>
             </div>
           </div>
@@ -342,7 +342,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                 <div className="text-[11px] text-slate-400 truncate">{user.email}</div>
               </div>
               <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300">
-                Google Sah
+                Google Verified
               </span>
             </div>
 
@@ -352,7 +352,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                 className="p-5 rounded-2xl bg-slate-950/60 border border-slate-800 flex items-center justify-center space-x-3 text-xs text-slate-300"
               >
                 <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
-                <span>Menyemak status akses anda di {institution.code}...</span>
+                <span>Checking your access status at {institution.code}...</span>
               </div>
             ) : (
               <>
@@ -368,14 +368,14 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                       <div className="space-y-1">
                         <div className="flex items-center flex-wrap gap-2">
                           <h3 className="text-sm font-bold text-white">
-                            Peranan Legasi VIEWER Ditamatkan
+                            Legacy VIEWER Role Discontinued
                           </h3>
                           <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/35 text-[10px] font-bold text-amber-200 uppercase">
                             LEGACY VIEWER
                           </span>
                         </div>
                         <p className="text-xs text-amber-100/90 leading-relaxed">
-                          Keahlian legasi <code className="font-mono text-amber-200">VIEWER</code> bagi <strong>{institution.name}</strong> tidak lagi mempunyai akses operasi. Sila hubungi Pentadbir Institusi anda untuk penetapan peranan aktif (<code className="font-mono text-white">OPERATOR</code> atau <code className="font-mono text-white">DEPARTMENT_MANAGER</code>).
+                          The legacy <code className="font-mono text-amber-200">VIEWER</code> membership for <strong>{institution.name}</strong> no longer has operational access. Please contact your Institution Admin to be assigned an active role (<code className="font-mono text-white">OPERATOR</code> or <code className="font-mono text-white">DEPARTMENT_MANAGER</code>).
                         </p>
                       </div>
                     </div>
@@ -394,8 +394,8 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                         <div className="flex items-center flex-wrap gap-2">
                           <h3 className="text-sm font-bold text-white">
                             {accessRequest?.status === 'APPROVED' && !isPlatformOwner
-                              ? 'Permintaan Akses Diluluskan'
-                              : 'Akses Institusi Aktif'}
+                              ? 'Access Request Approved'
+                              : 'Active Institution Access'}
                           </h3>
                           {accessRequest?.status === 'APPROVED' && !isPlatformOwner && (
                             <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/35 text-[10px] font-bold text-emerald-200 uppercase">
@@ -405,16 +405,16 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                         </div>
                         <p className="text-xs text-emerald-200/90 leading-relaxed">
                           {accessRequest?.status === 'APPROVED' && memberRole && !isPlatformOwner
-                            ? `Permintaan akses anda bagi ${institution.name} telah diluluskan dengan peranan ${memberRole}.`
+                            ? `Your access request for ${institution.name} has been approved with the role ${memberRole}.`
                             : memberRole
-                            ? `Akaun anda mempunyai keahlian aktif (${memberRole}) bagi ${institution.name}.`
-                            : `Akaun Platform Owner disahkan untuk mengurus ${institution.name}.`}
+                            ? `Your account has an active membership (${memberRole}) for ${institution.name}.`
+                            : `Platform Owner account verified to manage ${institution.name}.`}
                         </p>
                         {accessRequest?.assignedRole === 'DEPARTMENT_MANAGER' &&
                           accessRequest.assignedDepartments &&
                           accessRequest.assignedDepartments.length > 0 && (
                             <p className="text-[11px] text-emerald-100/85">
-                              Jabatan seliaan: <strong>{accessRequest.assignedDepartments.join(', ')}</strong>
+                              Managed departments: <strong>{accessRequest.assignedDepartments.join(', ')}</strong>
                             </p>
                           )}
                       </div>
@@ -425,7 +425,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                       onClick={() => onEnterInstitution(institution.institutionId)}
                       className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-3 px-4 rounded-xl flex items-center justify-center space-x-2 cursor-pointer transition-colors"
                     >
-                      <span>Masuk ke Ruang Kerja {institution.code}</span>
+                      <span>Enter {institution.code} Workspace</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -443,19 +443,19 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                         <div className="flex items-center flex-wrap gap-2">
                           <h3 className="text-sm font-bold text-white">
                             {submitJustCreated
-                              ? 'Permintaan Akses Berjaya Dihantar'
-                              : 'Permintaan Akses Menunggu Kelulusan'}
+                              ? 'Access Request Submitted'
+                              : 'Access Request Pending Approval'}
                           </h3>
                           <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 text-[10px] font-bold text-amber-200 uppercase">
                             PENDING
                           </span>
                         </div>
                         <p className="text-xs text-amber-100/90 leading-relaxed">
-                          Permintaan akses anda untuk menyertai <strong>{institution.name}</strong> telah direkodkan dan sedang menunggu semakan Pentadbir Institusi. Data institusi kekal dilindungi sehingga kelulusan diberikan.
+                          Your access request to join <strong>{institution.name}</strong> has been recorded and is awaiting review by the Institution Admin. Institution data remains protected until approval is granted.
                         </p>
                         {formattedRequestTime && (
                           <p className="text-[11px] text-amber-200/75 pt-0.5">
-                            Dihantar pada: {formattedRequestTime}
+                            Submitted on: {formattedRequestTime}
                           </p>
                         )}
                       </div>
@@ -468,7 +468,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                         className="w-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-100 font-semibold text-xs py-2 px-3 rounded-xl flex items-center justify-center space-x-1.5 cursor-pointer transition-colors"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Semak Semula Status Kelulusan</span>
+                        <span>Refresh Approval Status</span>
                       </button>
                     )}
                   </div>
@@ -485,20 +485,20 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                       <XCircle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
                       <div className="space-y-1">
                         <div className="flex items-center flex-wrap gap-2">
-                          <h3 className="text-sm font-bold text-white">Permintaan Akses Ditolak</h3>
+                          <h3 className="text-sm font-bold text-white">Access Request Rejected</h3>
                           <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/30 text-[10px] font-bold text-rose-200 uppercase">
                             REJECTED
                           </span>
                         </div>
                         <p className="text-xs text-rose-200/90 leading-relaxed">
-                          Permintaan akses anda ke <strong>{institution.name}</strong> sebelum ini telah ditolak oleh pentadbir institusi. Sila hubungi pentadbir institusi anda untuk maklumat lanjut.
+                          Your previous access request to <strong>{institution.name}</strong> was rejected by the Institution Admin. Please contact your Institution Admin for more information.
                         </p>
                         {accessRequest?.rejectionNote && (
                           <p
                             id="slug-rejection-note"
                             className="text-[11px] text-rose-100 bg-rose-950/60 border border-rose-500/30 rounded-lg px-2.5 py-1.5 mt-1.5"
                           >
-                            Nota pentadbir: {accessRequest.rejectionNote}
+                            Admin note: {accessRequest.rejectionNote}
                           </p>
                         )}
                       </div>
@@ -517,13 +517,13 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                       <Ban className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />
                       <div className="space-y-1">
                         <div className="flex items-center flex-wrap gap-2">
-                          <h3 className="text-sm font-bold text-white">Akses Institusi Dibatalkan</h3>
+                          <h3 className="text-sm font-bold text-white">Institution Access Revoked</h3>
                           <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/30 text-[10px] font-bold text-rose-200 uppercase">
                             REVOKED
                           </span>
                         </div>
                         <p className="text-xs text-rose-200/90 leading-relaxed">
-                          Keahlian atau akses anda untuk <strong>{institution.name}</strong> telah dibatalkan oleh pentadbir institusi. Sila hubungi pentadbir institusi sekiranya akses perlu diaktifkan semula.
+                          Your membership or access for <strong>{institution.name}</strong> has been revoked by the Institution Admin. Please contact your Institution Admin if your access needs to be reactivated.
                         </p>
                       </div>
                     </div>
@@ -539,9 +539,9 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                     <div className="flex items-start space-x-3">
                       <CheckCircle2 className="w-5 h-5 text-indigo-400 flex-shrink-0 mt-0.5" />
                       <div className="space-y-1">
-                        <h3 className="text-sm font-bold text-white">Mohon Akses Institusi</h3>
+                        <h3 className="text-sm font-bold text-white">Request Institution Access</h3>
                         <p className="text-xs text-slate-300 leading-relaxed">
-                          Anda belum mempunyai keahlian bagi <strong>{institution.name}</strong>. Hantar permintaan akses menggunakan identiti Google anda untuk disemak oleh Pentadbir Institusi.
+                          You do not have a membership for <strong>{institution.name}</strong> yet. Submit an access request using your Google identity for review by the Institution Admin.
                         </p>
                       </div>
                     </div>
@@ -566,12 +566,12 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                       {isSubmittingRequest ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Sedang Menghantar Permintaan...</span>
+                          <span>Submitting Request...</span>
                         </>
                       ) : (
                         <>
                           <Send className="w-4 h-4" />
-                          <span>Mohon Akses ke {institution.code}</span>
+                          <span>Request Access to {institution.code}</span>
                         </>
                       )}
                     </button>
@@ -592,7 +592,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>
-              {hasOtherWorkspace ? 'Ke Ruang Kerja Aktif Saya' : 'Kembali ke Halaman Utama'}
+              {hasOtherWorkspace ? 'Go to My Active Workspace' : 'Back to Home'}
             </span>
           </button>
 
@@ -604,7 +604,7 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
               className="sm:w-auto bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold py-2.5 px-4 rounded-xl flex items-center justify-center space-x-2 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Log Keluar</span>
+              <span>Sign Out</span>
             </button>
           )}
         </div>
@@ -681,7 +681,7 @@ export const InstitutionAccessEntryView: React.FC<InstitutionAccessEntryViewProp
         setLookupError(
           extractCallableErrorMessage(
             error,
-            'Gagal mengenal pasti institusi daripada pelayan. Sila cuba sebentar lagi.'
+            'Failed to identify the institution from the server. Please try again shortly.'
           )
         );
       })
@@ -727,7 +727,7 @@ export const InstitutionAccessEntryView: React.FC<InstitutionAccessEntryViewProp
       }
     } catch (error) {
       setLookupError(
-        extractCallableErrorMessage(error, 'Gagal menyemak status akses institusi anda.')
+        extractCallableErrorMessage(error, 'Failed to check your institution access status.')
       );
     } finally {
       setIsCheckingAccess(false);
@@ -766,7 +766,7 @@ export const InstitutionAccessEntryView: React.FC<InstitutionAccessEntryViewProp
       setSubmitError(
         extractCallableErrorMessage(
           error,
-          'Permintaan akses gagal dihantar. Sila cuba semula sebentar lagi.'
+          'Failed to submit access request. Please try again shortly.'
         )
       );
       void refreshAccessStatus();
@@ -779,7 +779,7 @@ export const InstitutionAccessEntryView: React.FC<InstitutionAccessEntryViewProp
     ? {
         uid: user.uid,
         email: user.email || '',
-        displayName: user.displayName || user.email?.split('@')[0] || 'Pengguna Google',
+        displayName: user.displayName || user.email?.split('@')[0] || 'Google User',
         photoURL: user.photoURL
       }
     : null;

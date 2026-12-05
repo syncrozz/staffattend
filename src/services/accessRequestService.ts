@@ -149,7 +149,7 @@ export function buildScopedAccessRequestListResult(
 ): ListInstitutionAccessRequestsResult {
   const normalizedInstitutionId = typeof institutionId === 'string' ? institutionId.trim() : '';
   if (!VALID_INSTITUTION_ID_PATTERN.test(normalizedInstitutionId)) {
-    throw new Error('Konteks institusi tidak sah.');
+    throw new Error('Invalid institution context.');
   }
 
   const counts: AccessRequestCounts = {
@@ -208,7 +208,7 @@ async function listInstitutionAccessRequestsFromFirestore(
 ): Promise<ListInstitutionAccessRequestsResult> {
   const normalizedInstitutionId = typeof institutionId === 'string' ? institutionId.trim() : '';
   if (!VALID_INSTITUTION_ID_PATTERN.test(normalizedInstitutionId)) {
-    throw new Error('Konteks institusi tidak sah.');
+    throw new Error('Invalid institution context.');
   }
 
   const [reqSnapshot, instSnapshot] = await Promise.all([

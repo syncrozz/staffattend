@@ -71,7 +71,7 @@ export function verifyAuthenticatedIdentity(
     return {
       valid: false,
       reason: 'MISSING_USER',
-      message: 'Sesi pengesahan pengguna tidak ditemui.'
+      message: 'User authentication session not found.'
     };
   }
 
@@ -80,7 +80,7 @@ export function verifyAuthenticatedIdentity(
     return {
       valid: false,
       reason: 'MISSING_EMAIL',
-      message: 'Akaun tidak memulangkan alamat emel rasmi yang sah.'
+      message: 'The account did not return a valid official email address.'
     };
   }
 
@@ -89,7 +89,7 @@ export function verifyAuthenticatedIdentity(
       valid: false,
       reason: 'UNVERIFIED_EMAIL',
       message:
-        'Alamat emel akaun anda belum disahkan (email_verified). Sila gunakan akaun Microsoft 365 atau Google yang disahkan.'
+        'Your account email address is not verified (email_verified). Please use a verified Microsoft 365 or Google account.'
     };
   }
 
@@ -105,7 +105,7 @@ export function verifyAuthenticatedIdentity(
       valid: false,
       reason: 'UNAPPROVED_PROVIDER',
       message:
-        'Pembekal pengesahan tidak dibenarkan. STAFFATTEND hanya menerima log masuk Microsoft 365 atau Google yang disahkan.'
+        'Authentication provider is not allowed. STAFFATTEND only accepts verified Microsoft 365 or Google sign-ins.'
     };
   }
 
@@ -150,7 +150,7 @@ export function mapAuthError(
       code,
       isCancellation: true,
       isAccountConflict: false,
-      message: `Tetingkap log masuk ${providerLabel} ditutup sebelum selesai. Anda boleh mencuba semula bila-bila masa.`
+      message: `The ${providerLabel} sign-in window was closed before completion. You can try again anytime.`
     };
   }
 
@@ -159,7 +159,7 @@ export function mapAuthError(
       code,
       isCancellation: false,
       isAccountConflict: false,
-      message: `Pelayar menyekat tetingkap timbul (popup) ${providerLabel}. Sila benarkan popup untuk laman ini dan cuba semula.`
+      message: `Your browser blocked the ${providerLabel} popup window. Please allow popups for this site and try again.`
     };
   }
 
@@ -169,7 +169,7 @@ export function mapAuthError(
       isCancellation: false,
       isAccountConflict: true,
       message:
-        'Emel ini telah didaftarkan dengan kaedah log masuk sedia ada (seperti Google). Demi keselamatan, akaun tidak digabungkan secara automatik. Sila log masuk menggunakan akaun sedia ada anda terlebih dahulu, kemudian gunakan pilihan "Pautkan Microsoft 365" pada panel akaun untuk memautkan identiti kepada UID yang sama.'
+        'This email is already registered with an existing sign-in method (such as Google). For security, accounts are not merged automatically. Please sign in with your existing account first, then use "Link Microsoft 365" in the account panel to link both identities to the same UID.'
     };
   }
 
@@ -179,7 +179,7 @@ export function mapAuthError(
       isCancellation: false,
       isAccountConflict: true,
       message:
-        'Akaun Microsoft 365 ini telahpun dipautkan kepada UID Firebase yang berbeza. Demi keselamatan, STAFFATTEND tidak menggabungkan dua UID secara automatik. Log masuk terus menggunakan Microsoft 365 untuk akaun tersebut, atau hubungi pentadbir institusi untuk memindahkan peranan anda.'
+        'This Microsoft 365 account is already linked to a different Firebase UID. For security, STAFFATTEND does not automatically merge two UIDs. Sign in directly using Microsoft 365 for that account, or contact your Institution Admin to transfer your role.'
     };
   }
 
@@ -188,7 +188,7 @@ export function mapAuthError(
       code,
       isCancellation: false,
       isAccountConflict: false,
-      message: `Akaun ${providerLabel} telahpun dipautkan kepada UID semasa anda.`
+      message: `This ${providerLabel} account is already linked to your current UID.`
     };
   }
 
@@ -198,7 +198,7 @@ export function mapAuthError(
       isCancellation: false,
       isAccountConflict: false,
       message:
-        'Sesi anda perlu disegarkan sebelum memautkan pembekal baharu. Sila log keluar dan log masuk semula dahulu.'
+        'Your session needs to be refreshed before linking a new provider. Please sign out and sign in again first.'
     };
   }
 
@@ -209,8 +209,8 @@ export function mapAuthError(
       isAccountConflict: false,
       message:
         provider === 'microsoft.com'
-          ? 'Log masuk Microsoft belum diaktifkan buat masa ini. Sila gunakan log masuk Google.'
-          : 'Pembekal log masuk Google belum diaktifkan pada sistem pengesahan.'
+          ? 'Microsoft sign-in is not currently enabled. Please use Google sign-in.'
+          : 'Google sign-in provider is not enabled in the authentication system.'
     };
   }
 
@@ -219,7 +219,7 @@ export function mapAuthError(
       code,
       isCancellation: false,
       isAccountConflict: false,
-      message: 'Log masuk tidak dibenarkan daripada domain aplikasi ini buat masa ini. Sila hubungi pentadbir sistem.'
+      message: 'Sign-in is not currently permitted from this application domain. Please contact your system administrator.'
     };
   }
 
@@ -228,7 +228,7 @@ export function mapAuthError(
       code,
       isCancellation: false,
       isAccountConflict: false,
-      message: 'Akaun pengguna ini telah dinyahaktifkan. Sila hubungi pentadbir platform.'
+      message: 'This user account has been disabled. Please contact a Platform Owner.'
     };
   }
 
@@ -237,7 +237,7 @@ export function mapAuthError(
       code,
       isCancellation: false,
       isAccountConflict: false,
-      message: `Sambungan rangkaian ke pelayan ${providerLabel} gagal. Sila semak sambungan internet anda.`
+      message: `Network connection to the ${providerLabel} server failed. Please check your internet connection.`
     };
   }
 
@@ -245,8 +245,8 @@ export function mapAuthError(
     error instanceof Error && error.message
       ? error.message
       : mode === 'link'
-      ? `Pemautan akaun ${providerLabel} gagal.`
-      : `Log masuk ${providerLabel} gagal.`;
+      ? `Failed to link ${providerLabel} account.`
+      : `${providerLabel} sign-in failed.`;
 
   return {
     code,

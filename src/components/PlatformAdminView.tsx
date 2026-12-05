@@ -24,7 +24,7 @@ const formatDateTime = (iso?: string | null): string => {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('ms-MY', {
+  return d.toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -86,7 +86,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       const list = await listInstitutionAdminAppointments();
       setAppointments(list);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuatkan rekod pelantikan Institution Admin.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load Institution Admin appointment records.');
     } finally {
       setAppointmentsLoading(false);
     }
@@ -116,12 +116,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       await toggleInstitutionStatus(pendingStatusToggle.id, pendingStatusToggle.nextStatus);
       setStatusMsg(
         pendingStatusToggle.nextStatus === 'SUSPENDED'
-          ? `Institusi "${pendingStatusToggle.name}" (${pendingStatusToggle.code}) telah digantung.`
-          : `Institusi "${pendingStatusToggle.name}" (${pendingStatusToggle.code}) telah diaktifkan semula.`
+          ? `Institution "${pendingStatusToggle.name}" (${pendingStatusToggle.code}) has been suspended.`
+          : `Institution "${pendingStatusToggle.name}" (${pendingStatusToggle.code}) has been reactivated.`
       );
       setPendingStatusToggle(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengemas kini status institusi.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update institution status.');
       setPendingStatusToggle(null);
     } finally {
       setStatusToggleBusy(false);
@@ -131,7 +131,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
   if (!isPlatformOwner || !platformOwner) {
     return (
       <div className="p-6 bg-rose-950/40 border border-rose-500/40 rounded-2xl text-xs text-rose-200">
-        Akses ditolak: Hanya Platform Owner yang disahkan oleh Firestore boleh mengakses konsol ini.
+        Access denied: Only a Firestore-verified Platform Owner can access this console.
       </div>
     );
   }
@@ -143,12 +143,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     setBusy(true);
     try {
       const id = await createInstitution(instForm);
-      setStatusMsg(`Institusi "${instForm.name}" (${id}) berjaya diwujudkan.`);
+      setStatusMsg(`Institution "${instForm.name}" (${id}) created successfully.`);
       setInstForm({ name: '', code: '' });
       setAdminForm((prev) => ({ ...prev, institutionId: id }));
       setMemberForm((prev) => ({ ...prev, institutionId: id }));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal mencipta institusi.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create institution.');
     } finally {
       setBusy(false);
     }
@@ -160,7 +160,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     setStatusMsg(null);
     const targetInstId = adminForm.institutionId || activeInstitutionId || allInstitutions[0]?.id;
     if (!targetInstId) {
-      setErrorMsg('Sila pilih institusi sasaran terlebih dahulu.');
+      setErrorMsg('Please select a target institution first.');
       return;
     }
     setBusy(true);
@@ -172,13 +172,13 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       });
       setStatusMsg(
         result.status === 'ACTIVE'
-          ? `Pelantikan Institution Admin untuk ${result.email} di ${targetInstId} diaktifkan serta-merta untuk UID Google yang disahkan (${result.acceptedUid}).`
-          : `Pelantikan Institution Admin untuk ${result.email} di ${targetInstId} disimpan (PENDING). Penerima wajib log masuk menggunakan akaun Google beremel tersebut untuk mengaktifkan akses.`
+          ? `Institution Admin appointment for ${result.email} at ${targetInstId} activated immediately for verified Google UID (${result.acceptedUid}).`
+          : `Institution Admin appointment for ${result.email} at ${targetInstId} saved (PENDING). The recipient must sign in using the Google account with this email to activate access.`
       );
       setAdminForm((prev) => ({ ...prev, email: '', displayName: '' }));
       await refreshAppointments();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal melantik Institution Admin.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to appoint Institution Admin.');
     } finally {
       setBusy(false);
     }
@@ -192,12 +192,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       const result = await revokeInstitutionAdminAppointment(appointment.institutionId, appointment.id);
       setStatusMsg(
         result.revokedUid
-          ? `Pelantikan Institution Admin untuk ${appointment.email} telah dibatalkan dan akses UID ${result.revokedUid} ditarik balik.`
-          : `Pelantikan menunggu untuk ${appointment.email} telah dibatalkan.`
+          ? `Institution Admin appointment for ${appointment.email} has been revoked and access for UID ${result.revokedUid} was removed.`
+          : `Pending appointment for ${appointment.email} has been revoked.`
       );
       await refreshAppointments();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal membatalkan pelantikan.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to revoke appointment.');
     } finally {
       setRevokingId(null);
     }
@@ -209,7 +209,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     setStatusMsg(null);
     const targetInstId = memberForm.institutionId || activeInstitutionId || allInstitutions[0]?.id;
     if (!targetInstId) {
-      setErrorMsg('Sila pilih institusi sasaran terlebih dahulu.');
+      setErrorMsg('Please select a target institution first.');
       return;
     }
     setBusy(true);
@@ -220,12 +220,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       });
       setStatusMsg(
         result.status === 'ACTIVE'
-          ? `${result.email} kini ahli aktif (${result.role}) di ${targetInstId}.`
-          : `Jemputan untuk ${result.email} (${result.role}) disimpan di ${targetInstId}. Minta penerima log masuk dengan Microsoft 365 atau Google untuk mengaktifkan akses.`
+          ? `${result.email} is now an active member (${result.role}) at ${targetInstId}.`
+          : `Invitation for ${result.email} (${result.role}) saved at ${targetInstId}. Ask the recipient to sign in with Microsoft 365 or Google to activate access.`
       );
       setMemberForm((prev) => ({ ...prev, email: '', displayName: '' }));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal mendaftar ahli institusi.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to register institution member.');
     } finally {
       setBusy(false);
     }
@@ -246,9 +246,9 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             </span>
             <span className="text-xs text-emerald-400 font-mono">UID: {platformOwner.uid}</span>
           </div>
-          <h2 className="text-xl font-bold">Pengurusan Platform & Multi-Institusi</h2>
+          <h2 className="text-xl font-bold">Platform Admin & Multi-Institution Management</h2>
           <p className="text-xs text-slate-400">
-            Disahkan sebagai Platform Owner ({platformOwner.email}). Urus institusi, pelantikan rasmi Pentadbir Institusi (Google), dan akses operasi.
+            Verified as Platform Owner ({platformOwner.email}). Manage institutions, official Institution Admin appointments (Google), and operational access.
           </p>
         </div>
       </div>
@@ -273,11 +273,11 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             <div className="flex items-center space-x-2">
               <KeyRound className="w-4 h-4 text-amber-400" />
               <h3 className="text-sm font-bold text-white">
-                Pelantikan Pentadbir Institusi (Owner-Appointed Institution Admin)
+                Owner-Appointed Institution Admin
               </h3>
             </div>
             <p className="text-[11px] text-slate-400 mt-1">
-              Hanya Platform Owner boleh melantik <code className="text-amber-300 font-mono">INSTITUTION_ADMIN</code>. Individu yang dilantik mesti log masuk melalui <strong>Google Authentication</strong> dengan emel yang disahkan untuk menuntut akses.
+              Only the Platform Owner can appoint <code className="text-amber-300 font-mono">INSTITUTION_ADMIN</code>. Appointed individuals must sign in via <strong>Google Authentication</strong> with the verified email to claim access.
             </p>
           </div>
           <button
@@ -287,20 +287,20 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             className="self-start sm:self-auto px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-700 flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${appointmentsLoading ? 'animate-spin' : ''}`} />
-            <span>Muat Semula</span>
+            <span>Refresh</span>
           </button>
         </div>
 
         <form onSubmit={handleAppointAdmin} className="grid grid-cols-1 md:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-950/60 border border-slate-800">
           <div>
-            <label className="block text-slate-400 mb-1">Institusi *</label>
+            <label className="block text-slate-400 mb-1">Institution *</label>
             <select
               required
               value={adminForm.institutionId || activeInstitutionId || ''}
               onChange={(e) => setAdminForm({ ...adminForm, institutionId: e.target.value })}
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
             >
-              <option value="">Pilih institusi...</option>
+              <option value="">Select institution...</option>
               {allInstitutions
                 .filter((inst) => inst.status === 'ACTIVE')
                 .map((inst) => (
@@ -313,13 +313,13 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
           <div>
             <label className="block text-slate-400 mb-1" htmlFor="appoint-admin-email">
-              Emel Google Admin Dilantik *
+              Appointed Admin Google Email *
             </label>
             <input
               id="appoint-admin-email"
               type="email"
               required
-              placeholder="pentadbir@gmail.com"
+              placeholder="admin@gmail.com"
               value={adminForm.email}
               onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
@@ -327,10 +327,10 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-slate-400 mb-1">Nama Paparan (Pilihan)</label>
+            <label className="block text-slate-400 mb-1">Display Name (Optional)</label>
             <input
               type="text"
-              placeholder="Nama penuh pentadbir"
+              placeholder="Administrator full name"
               value={adminForm.displayName}
               onChange={(e) => setAdminForm({ ...adminForm, displayName: e.target.value })}
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
@@ -344,7 +344,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
               className="w-full bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-bold py-2 px-3 rounded-xl cursor-pointer flex items-center justify-center space-x-1.5"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>Lantik Admin (Google)</span>
+              <span>Appoint Admin (Google)</span>
             </button>
           </div>
         </form>
@@ -352,7 +352,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
         <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-500/20 flex items-start space-x-2 text-[11px] text-amber-200/90">
           <ShieldAlert className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
           <span>
-            Kawalan Ketat: Pentadbir Institusi sedia ada tidak dibenarkan melantik Pentadbir Institusi lain, dan akaun Microsoft 365 atau pengguna Google tanpa pelantikan tidak boleh menuntut peranan <code className="font-mono text-white">INSTITUTION_ADMIN</code>.
+            Strict Control: Existing Institution Admins cannot appoint other Institution Admins, and Microsoft 365 accounts or unappointed Google users cannot claim the <code className="font-mono text-white">INSTITUTION_ADMIN</code> role.
           </span>
         </div>
 
@@ -360,7 +360,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="font-bold text-white">
-              Rekod & Sejarah Pelantikan Pentadbir Institusi ({filteredAppointments.length})
+              Institution Admin Appointment Records & History ({filteredAppointments.length})
             </h4>
             <div className="flex items-center space-x-1.5">
               {(['ALL', 'PENDING', 'ACCEPTED', 'REVOKED'] as const).map((status) => (
@@ -383,22 +383,22 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           {filteredAppointments.length === 0 ? (
             <div className="p-6 text-center rounded-xl bg-slate-950/40 border border-slate-800 text-slate-500">
               {appointmentsLoading
-                ? 'Sedang memuatkan rekod pelantikan...'
-                : 'Tiada rekod pelantikan Institution Admin untuk penapis ini.'}
+                ? 'Loading appointment records...'
+                : 'No Institution Admin appointment records match this filter.'}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-800">
               <table className="w-full text-left border-collapse min-w-[820px]">
                 <thead>
                   <tr className="bg-slate-950/80 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                    <th className="py-2.5 px-3">Emel & Nama</th>
-                    <th className="py-2.5 px-3">Institusi</th>
-                    <th className="py-2.5 px-3">Peranan</th>
+                    <th className="py-2.5 px-3">Email & Name</th>
+                    <th className="py-2.5 px-3">Institution</th>
+                    <th className="py-2.5 px-3">Role</th>
                     <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Firebase UID Dituntut</th>
-                    <th className="py-2.5 px-3">Tarikh Lantikan</th>
-                    <th className="py-2.5 px-3">Status Pembatalan</th>
-                    <th className="py-2.5 px-3 text-right">Tindakan</th>
+                    <th className="py-2.5 px-3">Claimed Firebase UID</th>
+                    <th className="py-2.5 px-3">Appointment Date</th>
+                    <th className="py-2.5 px-3">Revocation Status</th>
+                    <th className="py-2.5 px-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
@@ -435,24 +435,24 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                           </span>
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[11px] text-slate-300">
-                          {appt.acceptedUid ? appt.acceptedUid : <span className="text-slate-500">Belum dituntut</span>}
+                          {appt.acceptedUid ? appt.acceptedUid : <span className="text-slate-500">Not claimed yet</span>}
                         </td>
                         <td className="py-2.5 px-3 text-[11px] text-slate-300">
                           <div>{formatDateTime(appt.createdAt)}</div>
                           {appt.acceptedAt && (
                             <div className="text-[10px] text-emerald-400">
-                              Dituntut: {formatDateTime(appt.acceptedAt)}
+                              Claimed: {formatDateTime(appt.acceptedAt)}
                             </div>
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-[11px]">
                           {isRevoked ? (
                             <div className="text-rose-300">
-                              <div>Dibatalkan</div>
+                              <div>Revoked</div>
                               <div className="text-[10px] text-slate-400">{formatDateTime(appt.revokedAt)}</div>
                             </div>
                           ) : (
-                            <span className="text-slate-400">Tidak dibatalkan</span>
+                            <span className="text-slate-400">Not revoked</span>
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right">
@@ -464,7 +464,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               className="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-300 border border-rose-500/30 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1 cursor-pointer"
                             >
                               <Ban className="w-3 h-3" />
-                              <span>{revokingId === appt.id ? 'Membatalkan...' : 'Batal / Tarik Balik'}</span>
+                              <span>{revokingId === appt.id ? 'Revoking...' : 'Revoke'}</span>
                             </button>
                           ) : (
                             <span className="text-[10px] text-slate-500">—</span>
@@ -485,10 +485,10 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
         <form onSubmit={handleCreateInstitution} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
           <h3 className="text-sm font-bold text-white flex items-center space-x-2">
             <Plus className="w-4 h-4 text-indigo-400" />
-            <span>Wujudkan Institusi Baharu</span>
+            <span>Create New Institution</span>
           </h3>
           <div>
-            <label className="block text-slate-400 mb-1">Nama Institusi *</label>
+            <label className="block text-slate-400 mb-1">Institution Name *</label>
             <input
               type="text"
               required
@@ -499,7 +499,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             />
           </div>
           <div>
-            <label className="block text-slate-400 mb-1">Kod Unik (A-Z / 0-9) *</label>
+            <label className="block text-slate-400 mb-1">Unique Code (A-Z / 0-9) *</label>
             <input
               type="text"
               required
@@ -514,7 +514,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             disabled={busy}
             className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl cursor-pointer"
           >
-            Cipta Institusi
+            Create Institution
           </button>
         </form>
 
@@ -522,16 +522,16 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
         <form onSubmit={handleAssignMember} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
           <h3 className="text-sm font-bold text-white flex items-center space-x-2">
             <UserPlus className="w-4 h-4 text-emerald-400" />
-            <span>Jemput Pengurus Jabatan / Staf Operasi</span>
+            <span>Invite Department Manager / Operational Staff</span>
           </h3>
           <div>
-            <label className="block text-slate-400 mb-1">Institusi Sasaran *</label>
+            <label className="block text-slate-400 mb-1">Target Institution *</label>
             <select
               value={memberForm.institutionId || activeInstitutionId || ''}
               onChange={(e) => setMemberForm({ ...memberForm, institutionId: e.target.value })}
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
             >
-              <option value="">Pilih institusi...</option>
+              <option value="">Select institution...</option>
               {allInstitutions.map((inst) => (
                 <option key={inst.id} value={inst.id}>
                   {inst.name} ({inst.code})
@@ -541,18 +541,18 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-400 mb-1">Emel Penerima (Microsoft 365 / Google) *</label>
+              <label className="block text-slate-400 mb-1">Recipient Email (Microsoft 365 / Google) *</label>
               <input
                 type="email"
                 required
-                placeholder="nama@mara.gov.my"
+                placeholder="name@institution.edu"
                 value={memberForm.email}
                 onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
               />
             </div>
             <div>
-              <label className="block text-slate-400 mb-1">Peranan *</label>
+              <label className="block text-slate-400 mb-1">Role *</label>
               <select
                 value={memberForm.role}
                 onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as InstitutionRole })}
@@ -564,10 +564,10 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           </div>
           <div>
             <div>
-              <label className="block text-slate-400 mb-1">Nama Paparan (Pilihan)</label>
+              <label className="block text-slate-400 mb-1">Display Name (Optional)</label>
               <input
                 type="text"
-                placeholder="Nama penerima"
+                placeholder="Recipient name"
                 value={memberForm.displayName}
                 onChange={(e) => setMemberForm({ ...memberForm, displayName: e.target.value })}
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
@@ -575,14 +575,14 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             </div>
           </div>
           <p className="text-[11px] leading-relaxed text-slate-400">
-            Untuk peranan <code className="font-mono text-slate-200">OPERATOR</code>, penerima boleh mengesahkan akses melalui Microsoft 365 atau Google. Pelantikan <code className="font-mono text-indigo-300">DEPARTMENT_MANAGER</code> berserta jabatan seliaan diuruskan dalam <strong>Tetapan Institusi</strong>, manakala <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> dilantik melalui bahagian di atas.
+            For the <code className="font-mono text-slate-200">OPERATOR</code> role, recipients can verify access via Microsoft 365 or Google. <code className="font-mono text-indigo-300">DEPARTMENT_MANAGER</code> appointments with managed departments are handled in <strong>Institution Settings</strong>, while <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> is appointed via the section above.
           </p>
           <button
             type="submit"
             disabled={busy}
             className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl cursor-pointer"
           >
-            Jemput / Tetapkan Peranan
+            Invite / Assign Role
           </button>
         </form>
       </div>
@@ -591,12 +591,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
         <h3 className="text-sm font-bold text-white flex items-center space-x-2">
           <Building2 className="w-4 h-4 text-indigo-400" />
-          <span>Senarai Institusi Berdaftar ({allInstitutions.length})</span>
+          <span>Registered Institutions ({allInstitutions.length})</span>
         </h3>
 
         {allInstitutions.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
-            Tiada institusi dicipta lagi. Gunakan borang di atas untuk mewujudkan institusi pertama.
+            No institutions created yet. Use the form above to create the first institution.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -635,7 +635,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                       }}
                       className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold py-1.5 px-3 rounded-lg flex items-center justify-center space-x-1 cursor-pointer"
                     >
-                      <span>Buka</span>
+                      <span>Open</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                     <button
@@ -649,9 +649,9 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                           nextStatus: inst.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'
                         })
                       }
-                      aria-label={inst.status === 'ACTIVE' ? `Gantung institusi ${inst.name}` : `Aktifkan semula institusi ${inst.name}`}
+                      aria-label={inst.status === 'ACTIVE' ? `Suspend institution ${inst.name}` : `Reactivate institution ${inst.name}`}
                       className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs cursor-pointer"
-                      title={inst.status === 'ACTIVE' ? 'Gantung Institusi' : 'Aktifkan Semula'}
+                      title={inst.status === 'ACTIVE' ? 'Suspend Institution' : 'Reactivate Institution'}
                     >
                       {inst.status === 'ACTIVE' ? (
                         <Ban className="w-3.5 h-3.5 text-rose-400" />
@@ -728,18 +728,18 @@ export const ConfirmInstitutionStatusModal: React.FC<ConfirmInstitutionStatusMod
             </div>
             <div className="space-y-1">
               <h3 id="platform-inst-status-modal-title" className="text-base font-bold text-white">
-                {isSuspending ? 'Gantung Institusi?' : 'Aktifkan Semula Institusi?'}
+                {isSuspending ? 'Suspend Institution?' : 'Reactivate Institution?'}
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
                 {isSuspending ? (
                   <>
-                    Adakah anda pasti mahu menggantung <strong className="text-white">{pending.name}</strong>{' '}
-                    (<span className="font-mono text-indigo-300">{pending.code}</span>)? Semua pentadbir, pengurus jabatan dan operator bagi institusi ini tidak akan dapat mengurus sesi atau merekod imbasan kehadiran sehingga diaktifkan semula.
+                    Are you sure you want to suspend <strong className="text-white">{pending.name}</strong>{' '}
+                    (<span className="font-mono text-indigo-300">{pending.code}</span>)? All Institution Admins, Department Managers, and Operators for this institution will be unable to manage sessions or record attendance scans until reactivated.
                   </>
                 ) : (
                   <>
-                    Adakah anda pasti mahu mengaktifkan semula <strong className="text-white">{pending.name}</strong>{' '}
-                    (<span className="font-mono text-indigo-300">{pending.code}</span>)? Akses operasi ahli aktif di institusi ini akan dipulihkan.
+                    Are you sure you want to reactivate <strong className="text-white">{pending.name}</strong>{' '}
+                    (<span className="font-mono text-indigo-300">{pending.code}</span>)? Operational access for active members in this institution will be restored.
                   </>
                 )}
               </p>
@@ -749,7 +749,7 @@ export const ConfirmInstitutionStatusModal: React.FC<ConfirmInstitutionStatusMod
             type="button"
             disabled={isBusy}
             onClick={onCancel}
-            aria-label="Tutup dialog"
+            aria-label="Close dialog"
             className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -764,7 +764,7 @@ export const ConfirmInstitutionStatusModal: React.FC<ConfirmInstitutionStatusMod
             onClick={onCancel}
             className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
           >
-            Batal
+            Cancel
           </button>
           <button
             id="platform-confirm-inst-status-btn"
@@ -776,10 +776,10 @@ export const ConfirmInstitutionStatusModal: React.FC<ConfirmInstitutionStatusMod
             }`}
           >
             {isBusy
-              ? 'Memproses...'
+              ? 'Processing...'
               : isSuspending
-              ? 'Ya, Gantung Institusi'
-              : 'Ya, Aktifkan Semula'}
+              ? 'Confirm Suspension'
+              : 'Confirm Reactivation'}
           </button>
         </div>
       </div>

@@ -139,10 +139,10 @@ export function resolveEventDate(
   return { date: null, source: 'none' };
 }
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogos', 'Sep', 'Okt', 'Nov', 'Dis'];
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function formatShortDisplayDate(isoDate: string | null): string {
-  if (!isIsoCalendarDate(isoDate)) return 'Tarikh tidak dinyatakan';
+  if (!isIsoCalendarDate(isoDate)) return 'No Date';
   const [yearStr, monthStr, dayStr] = isoDate.split('-');
   const monthIndex = Number(monthStr) - 1;
   const dayNum = Number(dayStr);

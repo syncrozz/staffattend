@@ -73,7 +73,7 @@ export function processStaffCSV(
       added: [],
       updated: [],
       skipped: 0,
-      errors: ['File CSV tidak mengandungi sekurang-kurangnya 1 baris tajuk (header) dan 1 baris data.']
+      errors: ['CSV file must contain at least 1 header row and 1 data row.']
     };
   }
 
@@ -103,7 +103,7 @@ export function processStaffCSV(
       added: [],
       updated: [],
       skipped: 0,
-      errors: ['Lajur utama "ID" dan "Nama" tidak ditemui dalam pengepala CSV. Sila pastikan tajuk lajur mengandungi ID dan Nama.']
+      errors: ['Required columns "ID" and "Name" were not found in the CSV header. Please ensure the header includes ID and Name.']
     };
   }
 
@@ -112,7 +112,7 @@ export function processStaffCSV(
       added: [],
       updated: [],
       skipped: 0,
-      errors: ['Lajur "Emel" tidak ditemui dalam pengepala CSV. Sila sertakan alamat emel sebenar bagi setiap staf.']
+      errors: ['Column "Email" was not found in the CSV header. Please include a valid email address for each staff member.']
     };
   }
 
@@ -142,16 +142,16 @@ export function processStaffCSV(
 
     const rawEmail = (row[emailIndex] || '').trim().slice(0, 254);
     if (!rawEmail) {
-      errors.push(`Baris ${i + 1} (${id}): Alamat emel tiada. Sila masukkan emel sebenar staf sebelum import.`);
+      errors.push(`Row ${i + 1} (${id}): Missing email address. Please enter a valid staff email before importing.`);
       continue;
     }
     if (!CSV_EMAIL_PATTERN.test(rawEmail)) {
-      errors.push(`Baris ${i + 1} (${id}): Format emel "${rawEmail}" tidak sah. Sila betulkan sebelum import.`);
+      errors.push(`Row ${i + 1} (${id}): Invalid email format "${rawEmail}". Please fix it before importing.`);
       continue;
     }
 
-    const department = ((deptIndex !== -1 && row[deptIndex]?.trim()) || 'Pentadbiran').slice(0, 120);
-    const position = ((posIndex !== -1 && row[posIndex]?.trim()) || 'Staf').slice(0, 120);
+    const department = ((deptIndex !== -1 && row[deptIndex]?.trim()) || 'Administration').slice(0, 120);
+    const position = ((posIndex !== -1 && row[posIndex]?.trim()) || 'Staff').slice(0, 120);
     const phone = ((phoneIndex !== -1 && row[phoneIndex]?.trim()) || '').slice(0, 40);
 
     const existing = staffMap.get(id);
@@ -188,7 +188,7 @@ export function processStaffCSV(
  * Generate CSV text for Staff List export
  */
 export function exportStaffToCSV(staffList: Staff[]): string {
-  const headers = ['ID Staf', 'Nama Penuh', 'Jabatan / Unit', 'Jawatan', 'Emel', 'No Telefon', 'Status'];
+  const headers = ['Staff ID', 'Full Name', 'Department / Unit', 'Position', 'Email', 'Phone Number', 'Status'];
   const rows = staffList.map((s) => [
     `"${sanitizeCSVCell(s.id)}"`,
     `"${sanitizeCSVCell(s.name)}"`,
@@ -207,8 +207,8 @@ export function exportStaffToCSV(staffList: Staff[]): string {
  */
 export function getSampleStaffCSV(): string {
   return [
-    'ID Staf,Nama Penuh,Jabatan / Unit,Jawatan,Emel,No Telefon',
-    'ST010,"Dr. Amirul Husni","Jabatan Sains Komputer","Pensyarah Kanan","amirul@institusi.edu.my","+60 19-333 4455"',
-    'ST011,"Nurul Huda Abdullah","Teknologi Maklumat (IT)","Analisis Sistem","huda@institusi.edu.my","+60 17-222 8899"'
+    'Staff ID,Full Name,Department / Unit,Position,Email,Phone Number',
+    'ST010,"Dr. Amirul Husni","Computer Science Department","Senior Lecturer","amirul@institution.edu.my","+60 19-333 4455"',
+    'ST011,"Nurul Huda Abdullah","Information Technology (IT)","Systems Analyst","huda@institution.edu.my","+60 17-222 8899"'
   ].join('\n');
 }

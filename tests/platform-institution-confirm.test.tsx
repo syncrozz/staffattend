@@ -23,11 +23,11 @@ test('ConfirmInstitutionStatusModal renders suspend confirmation dialog with exp
   );
 
   assert.match(html, /role="dialog"/);
-  assert.match(html, /Gantung Institusi\?/);
-  assert.match(html, /Adakah anda pasti mahu menggantung/);
+  assert.match(html, /Suspend Institution\?/);
+  assert.match(html, /Are you sure you want to suspend/);
   assert.match(html, /KPMBP/);
   assert.match(html, /id="platform-confirm-inst-status-btn"/);
-  assert.match(html, /Ya, Gantung Institusi/);
+  assert.match(html, /Confirm Suspension/);
   assert.match(html, /id="platform-cancel-inst-status-btn"/);
 });
 
@@ -46,9 +46,9 @@ test('ConfirmInstitutionStatusModal renders reactivate confirmation dialog when 
     })
   );
 
-  assert.match(html, /Aktifkan Semula Institusi\?/);
-  assert.match(html, /Adakah anda pasti mahu mengaktifkan semula/);
-  assert.match(html, /Ya, Aktifkan Semula/);
+  assert.match(html, /Reactivate Institution\?/);
+  assert.match(html, /Are you sure you want to reactivate/);
+  assert.match(html, /Confirm Reactivation/);
 });
 
 test('PlatformAdminView requires confirmation modal before calling toggleInstitutionStatus', () => {

@@ -17,7 +17,7 @@ import {
   X
 } from 'lucide-react';
 import { EventItem, EventStatus, EventCategory, AttendanceRecord, Staff } from '../types';
-import { EVENT_CATEGORIES, getEventCategoryLabel } from '../utils/eventCategory';
+import { EVENT_CATEGORIES, EVENT_CATEGORY_LABELS, getEventCategoryLabel } from '../utils/eventCategory';
 import { groupEventsIntoActivityCards, normalizeActivityKey } from '../utils/activityGroups';
 import { formatDisplayName } from '../utils/staffUtils';
 import { selectAudienceStaff } from '../utils/sessionAudience';
@@ -156,14 +156,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     e.preventDefault();
     if (!canCreateSessions || !formData.name.trim() || isSubmitting) return;
     if (!formData.category) {
-      setCreateError('Sila pilih jenis aktiviti.');
+      setCreateError('Please select an activity type.');
       return;
     }
     if (
       !isInstitutionAdmin &&
       !isDepartmentSelectionAllowedForManager(normalizedManagedDepartments, formData.targetDepartments)
     ) {
-      setCreateError('Pilih sekurang-kurangnya satu jabatan di bawah seliaan anda.');
+      setCreateError('Select at least one department under your management.');
       return;
     }
 
@@ -183,7 +183,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       });
       setCreateError(null);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : 'Gagal mencipta sesi. Sila cuba lagi.');
+      setCreateError(error instanceof Error ? error.message : 'Failed to create session. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -197,7 +197,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     try {
       await onStartNewSessionForActivity(event);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi baharu.');
+      setCreateError(error instanceof Error ? error.message : 'Failed to start new session.');
     } finally {
       setIsSubmitting(false);
     }
@@ -214,7 +214,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       await onSetEventStatus(event.id, newStatus);
       setCreateError(null);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : 'Gagal mengubah status sesi.');
+      setCreateError(error instanceof Error ? error.message : 'Failed to update session status.');
     } finally {
       setIsSubmitting(false);
     }
@@ -224,10 +224,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     if (!canManageThisEvent(event) || isSubmitting) return;
     setOpenActionMenuId(null);
     const attendanceWarning = attendeeCount > 0
-      ? ` Sebanyak ${attendeeCount} rekod kehadiran juga akan dipadam.`
+      ? ` ${attendeeCount} attendance ${attendeeCount === 1 ? 'record' : 'records'} will also be deleted.`
       : '';
     if (!window.confirm(
-      `Padam sesi "${event.name}" secara kekal?${attendanceWarning} Sesi aktif akan dihentikan dahulu. Tindakan ini tidak boleh dibatalkan.`
+      `Permanently delete session "${event.name}"?${attendanceWarning} Any active session will be stopped first. This action cannot be undone.`
     )) return;
 
     setIsSubmitting(true);
@@ -235,7 +235,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       await onDeleteEvent(event.id);
       setCreateError(null);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : 'Gagal memadam sesi.');
+      setCreateError(error instanceof Error ? error.message : 'Failed to delete session.');
     } finally {
       setIsSubmitting(false);
     }
@@ -273,7 +273,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       setEditingTitle('');
       setCreateError(null);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : 'Gagal mengubah tajuk acara.');
+      setCreateError(error instanceof Error ? error.message : 'Failed to rename event.');
     } finally {
       setIsSubmitting(false);
     }
@@ -285,10 +285,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 text-white">
         <div className="space-y-1">
           <h2 className="text-xl font-bold tracking-tight text-white">
-            Pengurusan Acara & Sesi
+            Events & Sessions
           </h2>
           <p className="text-xs text-slate-400">
-            Cipta acara, aktifkan untuk mula imbas QR, tutup selepas tamat, dan terus buka laporan.
+            Create events, activate to start QR scanning, close when finished, and open reports right away.
           </p>
         </div>
 
@@ -300,12 +300,12 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
             className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Plus className="w-4 h-4 flex-shrink-0" />
-            <span>Tambah Acara Baharu</span>
+            <span>Add New Event</span>
           </button>
         ) : (
           <div className="inline-flex items-center gap-1.5 bg-slate-800 border border-slate-700 text-slate-300 text-xs px-3 py-2 rounded-xl whitespace-nowrap shrink-0">
             <Lock className="w-3.5 h-3.5 text-amber-400" />
-            <span>Mod Bacaan Sahaja</span>
+            <span>Read-Only Mode</span>
           </div>
         )}
       </div>
@@ -320,11 +320,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <div className="text-sm font-bold text-white">
-                Acara ditutup: {recentlyClosedEvent.name}
+                Event closed: {recentlyClosedEvent.name}
               </div>
               <p className="text-xs text-emerald-200/80 font-mono tabular-nums">
                 {formatShortDisplayDate(resolveEventDate(recentlyClosedEvent, institutionTimezone).date)} ·{' '}
-                {attendanceRecords.filter((r) => r.eventId === recentlyClosedEvent.id).length} rekod kehadiran dimuktamadkan
+                {attendanceRecords.filter((r) => r.eventId === recentlyClosedEvent.id).length} attendance records finalized
               </p>
             </div>
           </div>
@@ -337,13 +337,13 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
               className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Lihat Laporan</span>
+              <span>View Report</span>
             </button>
             {onDismissRecentlyClosed && (
               <button
                 type="button"
                 onClick={onDismissRecentlyClosed}
-                aria-label="Tutup notis"
+                aria-label="Dismiss notice"
                 className="p-2 text-slate-400 hover:text-white rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -362,7 +362,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
           <button
             type="button"
             onClick={() => setCreateError(null)}
-            aria-label="Tutup mesej ralat"
+            aria-label="Dismiss error message"
             className="text-rose-300 hover:text-white p-0.5 rounded cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
@@ -385,14 +385,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
               }`}
             >
               {st === 'ALL'
-                ? 'Semua'
+                ? 'All'
                 : st === 'OPEN'
-                ? 'Aktif (OPEN)'
+                ? 'Active (OPEN)'
                 : st === 'DRAFT'
-                ? 'Draf (DRAFT)'
+                ? 'Draft (DRAFT)'
                 : st === 'CLOSED'
-                ? 'Ditutup (CLOSED)'
-                : 'Arkib (ARCHIVED)'}
+                ? 'Closed (CLOSED)'
+                : 'Archived (ARCHIVED)'}
             </button>
           ))}
         </div>
@@ -401,7 +401,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
           <input
             type="text"
-            placeholder="Cari acara..."
+            placeholder="Search events..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full bg-slate-950 border border-slate-700 text-white text-xs pl-9 pr-3 py-2 rounded-lg focus:outline-none focus:border-indigo-500"
@@ -412,7 +412,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       {/* Events List Grid */}
       {activityCards.length === 0 ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-xs text-slate-400">
-          Tiada aktiviti ditemui untuk tapisan semasa.
+          No activities found for the current filter.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -473,14 +473,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                               handleCancelRename();
                             }
                           }}
-                          aria-label={`Ubah tajuk ${event.name}`}
+                          aria-label={`Rename ${event.name}`}
                           className="min-w-0 flex-1 bg-slate-950 border border-indigo-500 rounded-lg px-2.5 py-1.5 text-sm font-bold text-white focus:outline-none"
                         />
                         <button
                           type="submit"
                           disabled={isSubmitting || !editingTitle.trim()}
-                          title="Simpan tajuk acara"
-                          aria-label="Simpan tajuk acara"
+                          title="Save event title"
+                          aria-label="Save event title"
                           className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors cursor-pointer shrink-0"
                         >
                           <Check className="w-3.5 h-3.5" />
@@ -489,8 +489,8 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                           type="button"
                           disabled={isSubmitting}
                           onClick={handleCancelRename}
-                          title="Batal ubah tajuk"
-                          aria-label="Batal ubah tajuk"
+                          title="Cancel rename"
+                          aria-label="Cancel rename"
                           className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 transition-colors cursor-pointer shrink-0"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -506,8 +506,8 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                             type="button"
                             disabled={isSubmitting}
                             onClick={() => handleStartRename(event)}
-                            title="Ubah tajuk acara"
-                            aria-label={`Ubah tajuk ${event.name}`}
+                            title="Rename event"
+                            aria-label={`Rename ${event.name}`}
                             className="p-1.5 -mt-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
                           >
                             <Pencil className="w-3.5 h-3.5" />
@@ -521,12 +521,12 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         {getEventCategoryLabel(event)}
                       </span>
                       <span className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 text-[10px] font-mono font-semibold text-slate-300 tabular-nums">
-                        {totalSessionCount} sesi
+                        {totalSessionCount} {totalSessionCount === 1 ? 'session' : 'sessions'}
                       </span>
                       {hasOpenSession && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          Aktiviti Aktif
+                          Active Activity
                         </span>
                       )}
                     </div>
@@ -537,7 +537,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-1.5 text-slate-300 min-w-0">
                         <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold shrink-0">
-                          Sesi Semasa
+                          Current Session
                         </span>
                         <span className="text-slate-600" aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1 text-slate-300 font-mono tabular-nums truncate">
@@ -569,11 +569,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
                     <div className="space-y-1.5">
                       <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-400 text-[11px]">Kehadiran Sesi Semasa</span>
+                        <span className="text-slate-400 text-[11px]">Current Session Attendance</span>
                         <span className="text-white font-bold font-mono tabular-nums">
                           {targetTotal !== null
                             ? `${attendeeCount} / ${targetTotal}${progressPct !== null ? ` (${progressPct}%)` : ''}`
-                            : `${attendeeCount} hadir`}
+                            : `${attendeeCount} present`}
                         </span>
                       </div>
                       {targetTotal !== null && progressPct !== null && (
@@ -593,8 +593,8 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
                     <span className="text-slate-400 font-mono tabular-nums truncate">
                       {previousSessionCount > 0
-                        ? `${previousSessionCount} sesi terdahulu`
-                        : 'Sesi pertama'}
+                        ? `${previousSessionCount} previous ${previousSessionCount === 1 ? 'session' : 'sessions'}`
+                        : 'First session'}
                       {statusFilter !== 'ALL' && event.status !== statusFilter
                         ? ` · ${matchingFilterCount} ${statusFilter}`
                         : ''}
@@ -605,7 +605,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       className="text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <History className="w-3.5 h-3.5" />
-                      <span>Lihat Sejarah Sesi</span>
+                      <span>View Session History</span>
                     </button>
                   </div>
                 </div>
@@ -617,30 +617,30 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       <button
                         type="button"
                         disabled={isSubmitting}
-                        title="Aktifkan Acara"
+                        title="Activate Event"
                         onClick={async () => {
                           setIsSubmitting(true);
                           try {
                             await onActivateEvent(event.id);
                           } catch (error) {
-                            setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi.');
+                            setCreateError(error instanceof Error ? error.message : 'Failed to open session.');
                           } finally {
                             setIsSubmitting(false);
                           }
                         }}
                         className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        Aktifkan Sesi
+                        Activate Session
                       </button>
                     ) : event.status === 'OPEN' && canEditEvent ? (
                       <button
                         type="button"
                         disabled={isSubmitting}
-                        title="Tutup Acara"
+                        title="Close Event"
                         onClick={() => void handleToggleEventStatus(event, 'CLOSED')}
                         className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        Tutup Sesi
+                        Close Session
                       </button>
                     ) : event.status === 'CLOSED' ? (
                       <>
@@ -650,18 +650,18 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                           className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>Lihat Laporan</span>
+                          <span>View Report</span>
                         </button>
                         {canEditEvent && onStartNewSessionForActivity && !hasOpenSession && (
                           <button
                             type="button"
                             disabled={isSubmitting}
                             onClick={() => void handleStartNewSession(event)}
-                            title="Cipta dan buka sesi baharu bagi aktiviti ini (lajur tarikh baharu dalam laporan)"
+                            title="Create and open a new session for this activity (adds a new date column in reports)"
                             className="bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-emerald-300 font-semibold text-xs px-3 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Sesi Baharu</span>
+                            <span>New Session</span>
                           </button>
                         )}
                       </>
@@ -672,7 +672,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                         className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        <span>Lihat Butiran</span>
+                        <span>View Details</span>
                       </button>
                     )}
                   </div>
@@ -683,7 +683,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setOpenActionMenuId(isMenuOpen ? null : event.id)}
-                        aria-label={`Tindakan lanjut untuk ${event.name}`}
+                        aria-label={`More actions for ${event.name}`}
                         aria-expanded={isMenuOpen}
                         className="p-2 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
                       >
@@ -702,7 +702,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                   className="w-full text-left px-3 py-2 text-emerald-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                                 >
                                   <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>Buka Semula</span>
+                                  <span>Reopen</span>
                                 </button>
                               )}
                               <button
@@ -712,7 +712,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                 className="w-full text-left px-3 py-2 text-slate-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                               >
                                 <Archive className="w-3.5 h-3.5" />
-                                <span>Arkibkan</span>
+                                <span>Archive</span>
                               </button>
                             </>
                           )}
@@ -726,7 +726,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                               className="w-full text-left px-3 py-2 text-indigo-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                             >
                               <FileText className="w-3.5 h-3.5" />
-                              <span>Lihat Laporan</span>
+                              <span>View Report</span>
                             </button>
                           )}
                           <button
@@ -736,7 +736,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                             className="w-full text-left px-3 py-2 text-rose-300 hover:bg-rose-950/60 flex items-center gap-2 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>Padam Acara</span>
+                            <span>Delete Event</span>
                           </button>
                         </div>
                       )}
@@ -753,7 +753,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       {isCreateModalOpen && canCreateSessions && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-white">
-            <h3 className="text-lg font-bold">Tambah Acara / Program Baharu</h3>
+            <h3 className="text-lg font-bold">Add New Event / Program</h3>
 
             <form onSubmit={handleSubmitNewEvent} className="space-y-3 text-xs">
               {createError && (
@@ -762,11 +762,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 </p>
               )}
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Nama Acara / Program *</label>
+                <label className="block text-slate-400 mb-1 font-semibold">Event / Program Name *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Mesyuarat Agung Tahunan 2026"
+                  placeholder="e.g. Annual General Meeting 2026"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
@@ -775,7 +775,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
               <div>
                 <span id="create-event-category-label" className="block text-slate-400 mb-1 font-semibold">
-                  Jenis Aktiviti *
+                  Activity Type *
                 </span>
                 <div role="group" aria-labelledby="create-event-category-label" className="flex flex-wrap gap-2">
                   {EVENT_CATEGORIES.map((category) => {
@@ -792,25 +792,25 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                             : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
                         }`}
                       >
-                        {category}
+                        {EVENT_CATEGORY_LABELS[category]}
                       </button>
                     );
                   })}
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Digunakan untuk mengasingkan laporan kehadiran mengikut jenis aktiviti.
+                  Used to group and filter attendance reports by activity type.
                 </p>
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-3">
-                  <label className="block text-slate-400 font-semibold">Sasaran Bahagian</label>
-                  <span className="text-[11px] text-indigo-300">{targetStaffCount} staf aktif</span>
+                  <label className="block text-slate-400 font-semibold">Target Departments</label>
+                  <span className="text-[11px] text-indigo-300">{targetStaffCount} active staff</span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
                   {isInstitutionAdmin
-                    ? 'Pilih bahagian yang dijemput. Jumlah peserta dikira automatik.'
-                    : 'Sesi anda terhad kepada jabatan di bawah seliaan anda sahaja.'}
+                    ? 'Select invited departments. Target attendee count is calculated automatically.'
+                    : 'Your sessions are scoped to the departments you manage.'}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {isInstitutionAdmin && (
@@ -824,7 +824,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                           : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
-                      Semua Bahagian ({new Set(activeStaff.map((staff) => staff.id)).size})
+                      All Departments ({new Set(activeStaff.map((staff) => staff.id)).size})
                     </button>
                   )}
                   {selectableDepartments.map((department) => {
@@ -860,11 +860,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 </div>
                 {selectableDepartments.length === 0 && (
                   <p className="mt-2 text-[11px] text-amber-300">
-                    Tiada staf aktif ditemui. Tambah atau import staf untuk mengira sasaran bahagian.
+                    No active staff found. Add or import staff to calculate target departments.
                   </p>
                 )}
                 <p className="mt-3 text-[11px] text-slate-500">
-                  Sesi dicipta sebagai DRAFT. Aktifkan apabila sedia untuk mula mengimbas; tarikh & waktu sebenar direkod secara automatik.
+                  Sessions are created as DRAFT. Activate when ready to start scanning; the actual date & time are recorded automatically.
                 </p>
               </div>
 
@@ -874,7 +874,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   onClick={() => setIsCreateModalOpen(false)}
                   className="bg-slate-800 text-slate-300 font-medium px-4 py-2 rounded-xl cursor-pointer"
                 >
-                  Batal
+                  Cancel
                 </button>
                 <button
                   type="submit"
@@ -887,7 +887,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   }
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl shadow-md cursor-pointer"
                 >
-                  Cipta Sesi
+                  Create Session
                 </button>
               </div>
             </form>
@@ -917,7 +917,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-base">{selectedEventForDetail.name}</h3>
                     <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-mono text-slate-300 tabular-nums">
-                      {selectedActivitySessions.length} sesi
+                      {selectedActivitySessions.length} {selectedActivitySessions.length === 1 ? 'session' : 'sessions'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 font-mono tabular-nums">
@@ -925,16 +925,16 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     {selectedEventForDetail.status} · ID: {selectedEventForDetail.id}
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    Sasaran:{' '}
+                    Target:{' '}
                     {selectedEventForDetail.targetDepartments && selectedEventForDetail.targetDepartments.length > 0
                       ? selectedEventForDetail.targetDepartments.join(', ')
-                      : 'Semua bahagian'}
+                      : 'All departments'}
                     {' · '}
-                    Kehadiran Sesi:{' '}
+                    Session Attendance:{' '}
                     <span className="text-slate-200 font-mono tabular-nums">
                       {selectedTarget !== null
                         ? `${selectedAttendees.length} / ${selectedTarget}`
-                        : `${selectedAttendees.length} hadir`}
+                        : `${selectedAttendees.length} present`}
                     </span>
                   </p>
                   {selectedEventForDetail.description && (
@@ -946,7 +946,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedDetailEventId(null)}
-                  aria-label="Tutup modal sejarah sesi"
+                  aria-label="Close session history modal"
                   className="p-1 text-slate-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -957,10 +957,10 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
               <div className="space-y-2 pb-3 border-b border-slate-800">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-xs font-bold text-slate-200">
-                    Sejarah Sesi ({selectedActivitySessions.length})
+                    Session History ({selectedActivitySessions.length})
                   </h4>
                   <span className="text-[11px] text-slate-500">
-                    Pilih sesi untuk melihat butiran & tindakan khusus sesi tersebut.
+                    Select a session to view its details and actions.
                   </span>
                 </div>
                 <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
@@ -1010,14 +1010,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                           </span>
                           {isPrimary && (
                             <span className="text-[10px] text-indigo-300 font-semibold">
-                              Sesi Semasa
+                              Current Session
                             </span>
                           )}
                         </div>
                         <span className="font-mono tabular-nums text-[11px] text-slate-300 shrink-0">
                           {sessionTarget !== null
                             ? `${sessionCount} / ${sessionTarget}`
-                            : `${sessionCount} hadir`}
+                            : `${sessionCount} present`}
                         </span>
                       </button>
                     );
@@ -1036,14 +1036,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       try {
                         await onActivateEvent(selectedEventForDetail.id);
                       } catch (error) {
-                        setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi.');
+                        setCreateError(error instanceof Error ? error.message : 'Failed to open session.');
                       } finally {
                         setIsSubmitting(false);
                       }
                     }}
                     className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl cursor-pointer"
                   >
-                    Aktifkan Sesi
+                    Activate Session
                   </button>
                 )}
 
@@ -1054,7 +1054,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     onClick={() => void handleToggleEventStatus(selectedEventForDetail, 'CLOSED')}
                     className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl cursor-pointer"
                   >
-                    Tutup Sesi
+                    Close Session
                   </button>
                 )}
 
@@ -1069,7 +1069,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Lihat Laporan</span>
+                    <span>View Report</span>
                   </button>
                 )}
 
@@ -1081,7 +1081,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     className="bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-emerald-300 font-semibold text-xs px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Buka Semula</span>
+                    <span>Reopen</span>
                   </button>
                 )}
 
@@ -1093,7 +1093,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     className="bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-300 font-semibold text-xs px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <Archive className="w-3.5 h-3.5" />
-                    <span>Arkibkan</span>
+                    <span>Archive</span>
                   </button>
                 )}
 
@@ -1107,14 +1107,14 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     className="ml-auto bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/30 disabled:opacity-50 text-rose-300 font-semibold text-xs px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Padam Sesi</span>
+                    <span>Delete Session</span>
                   </button>
                 )}
               </div>
 
               <div className="space-y-2 max-h-[260px] overflow-y-auto">
                 <h4 className="text-xs font-bold text-indigo-400">
-                  Senarai Peserta Hadir ({selectedAttendees.length}):
+                  Present Attendees ({selectedAttendees.length}):
                 </h4>
                 {selectedAttendees.length > 0 ? (
                   selectedAttendees.map((rec) => (
@@ -1135,7 +1135,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   ))
                 ) : (
                   <div className="text-center py-6 text-slate-500 text-xs">
-                    Belum ada peserta yang mengimbas kehadiran untuk sesi ini.
+                    No attendees have scanned in for this session yet.
                   </div>
                 )}
               </div>
@@ -1146,7 +1146,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   onClick={() => setSelectedDetailEventId(null)}
                   className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs px-4 py-2 rounded-xl cursor-pointer"
                 >
-                  Tutup
+                  Close
                 </button>
               </div>
             </div>

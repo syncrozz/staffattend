@@ -48,7 +48,7 @@ export interface QrCardBox {
 
 function normalizeDepartmentLabel(department?: string): string {
   const trimmed = (department || '').trim();
-  return trimmed || 'Tanpa Jabatan';
+  return trimmed || 'No Department';
 }
 
 export function computeQrA4CardPosition(indexOnPage: number): QrCardBox {
@@ -122,7 +122,7 @@ export function paginateQrCardsForA4(
     const combined = sortedDepartments.flatMap((dept) => grouped.get(dept)!);
     for (let i = 0; i < combined.length; i += cardsPerPage) {
       rawPages.push({
-        departmentLabel: 'Semua Jabatan',
+        departmentLabel: 'All Departments',
         items: combined.slice(i, i + cardsPerPage)
       });
     }
@@ -153,18 +153,18 @@ export function paginateQrCardsForA4(
 }
 
 export function buildDepartmentQrPdfFilename(institutionId: string, department: string): string {
-  const safeInst = (institutionId || 'institusi')
+  const safeInst = (institutionId || 'institution')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'institusi';
-  const safeDept = (department === 'ALL' ? 'semua_jabatan' : department)
+    .replace(/^_+|_+$/g, '') || 'institution';
+  const safeDept = (department === 'ALL' ? 'all_departments' : department)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'jabatan';
+    .replace(/^_+|_+$/g, '') || 'department';
 
-  return `kad_qr_${safeInst}_${safeDept}.pdf`;
+  return `qr_cards_${safeInst}_${safeDept}.pdf`;
 }
 
 export interface ExportQrPdfParams {
@@ -205,7 +205,7 @@ export async function exportDepartmentQrCardsPdf(
   });
 
   if (plan.totalCards === 0) {
-    throw new Error('Tiada staf yang sepadan untuk dieksport ke PDF.');
+    throw new Error('No matching staff found to export to PDF.');
   }
 
   // Pre-render all QR PNG data URLs concurrently
@@ -248,13 +248,13 @@ export async function exportDepartmentQrCardsPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
-    doc.text('STAFFATTEND · KAD QR KEHADIRAN STAF', marginLeftMm, 10);
+    doc.text('STAFFATTEND · STAFF ATTENDANCE QR CARDS', marginLeftMm, 10);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
     doc.text(
-      `Jabatan: ${page.departmentLabel} (${page.items.length} kad)`,
+      `Department: ${page.departmentLabel} (${page.items.length} ${page.items.length === 1 ? 'card' : 'cards'})`,
       marginLeftMm,
       14.2
     );
@@ -263,7 +263,7 @@ export async function exportDepartmentQrCardsPdf(
     doc.setFontSize(8);
     doc.setTextColor(79, 70, 229);
     doc.text(
-      `Halaman ${page.pageNumber} / ${page.totalPages}`,
+      `Page ${page.pageNumber} / ${page.totalPages}`,
       pageWidthMm - marginLeftMm,
       10,
       { align: 'right' }
@@ -273,7 +273,7 @@ export async function exportDepartmentQrCardsPdf(
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      'Saiz Kad: 54mm × 85.6mm (A4 Padat 3×3)',
+      'Card Size: 54mm × 85.6mm (Compact A4 3×3)',
       pageWidthMm - marginLeftMm,
       14.2,
       { align: 'right' }
@@ -301,7 +301,7 @@ export async function exportDepartmentQrCardsPdf(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6);
       doc.setTextColor(79, 70, 229);
-      doc.text('STAFFATTEND · QR KEHADIRAN', centerX, box.y + 5.2, { align: 'center' });
+      doc.text('STAFFATTEND · ATTENDANCE QR', centerX, box.y + 5.2, { align: 'center' });
 
       // QR image frame
       const qrSize = 33;
@@ -330,7 +330,7 @@ export async function exportDepartmentQrCardsPdf(
       cursorY += nameLines.length * 3.55;
 
       // Staff Position (wrapped up to 2 lines)
-      const positionText = (staff.position || 'Staf').trim();
+      const positionText = (staff.position || 'Staff').trim();
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.1);
       doc.setTextColor(71, 85, 105);

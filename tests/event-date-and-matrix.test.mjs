@@ -115,7 +115,7 @@ test('resolveEventDate prioritizes explicit date, falls back to createdAt/opened
     resolveEventDate({}, 'Asia/Kuala_Lumpur'),
     { date: null, source: 'none' }
   );
-  assert.equal(formatShortDisplayDate(null), 'Tarikh tidak dinyatakan');
+  assert.equal(formatShortDisplayDate(null), 'No Date');
 });
 
 // 4. All-Time History Date Range & Empty Dataset Tests
@@ -544,7 +544,7 @@ test('buildAttendanceMatrix applies all 5 filters, computes accurate stats exclu
   assert.match(matrixCsv, /"2026-11-10 \(S1\) - Perhimpunan Bulanan"/);
   assert.match(matrixCsv, /"2026-11-10 \(S2\) - Mesyuarat Akademik"/);
   assert.match(matrixCsv, /"'=HYPERLINK/);
-  assert.match(matrixCsv, /"ST001","Siti Aminah","Akademik","Pensyarah","HADIR","HADIR","2","2","100%"/);
+  assert.match(matrixCsv, /"ST001","Siti Aminah","Akademik","Pensyarah","PRESENT","PRESENT","2","2","100%"/);
 
   // Backup All CSV & JSON Backup
   const allCsv = exportAllRecordsCSV({ events, attendanceRecords, timezone: 'Asia/Kuala_Lumpur' });
@@ -570,32 +570,32 @@ test('buildAttendanceMatrix applies all 5 filters, computes accurate stats exclu
 // 10, 11 & 12. UI, Print Landscape, Multi-Institution Isolation, RBAC & Lifecycle Regressions
 test('ReportsView and sibling views enforce SES v4.5 UI, print layout, isolation, RBAC, and lifecycle invariants', () => {
   // Header & Modes
-  assert.match(reportsViewSource, /LAPORAN KEHADIRAN/);
-  assert.match(reportsViewSource, /Backup Semua \(CSV\)/);
+  assert.match(reportsViewSource, /ATTENDANCE REPORT/);
+  assert.match(reportsViewSource, /Backup All \(CSV\)/);
   assert.match(reportsViewSource, /Backup JSON/);
-  assert.match(reportsViewSource, /Matriks Kehadiran/);
-  assert.match(reportsViewSource, /Mengikut Jabatan/);
-  assert.match(reportsViewSource, /Log Transaksi/);
+  assert.match(reportsViewSource, /Attendance Matrix/);
+  assert.match(reportsViewSource, /By Department/);
+  assert.match(reportsViewSource, /Transaction Log/);
 
   // Unfrozen horizontal columns & summary columns
   assert.match(reportsViewSource, /NO\./);
-  assert.match(reportsViewSource, /ID STAF/);
-  assert.match(reportsViewSource, /NAMA STAF/);
-  assert.match(reportsViewSource, /JUMLAH HADIR/);
-  assert.match(reportsViewSource, /JUMLAH SESI/);
+  assert.match(reportsViewSource, /STAFF ID/);
+  assert.match(reportsViewSource, /STAFF NAME/);
+  assert.match(reportsViewSource, /TOTAL PRESENT/);
+  assert.match(reportsViewSource, /TOTAL SESSIONS/);
   assert.doesNotMatch(reportsViewSource, /sticky left-/);
   assert.match(reportsViewSource, /matrix-sticky-head sticky top-0/);
 
   // Print landscape layout & institution metadata
   assert.match(reportsViewSource, /@page\s*\{\s*size:\s*landscape;/);
   assert.match(reportsViewSource, /id="printable-attendance-report"/);
-  assert.match(reportsViewSource, /Tarikh Jana:/);
-  assert.match(reportsViewSource, /Julat Tarikh:/);
+  assert.match(reportsViewSource, /Generated On:/);
+  assert.match(reportsViewSource, /Date Range:/);
   assert.match(reportsViewSource, /visibilitychange/);
 
   // RBAC: Clear Records restricted strictly to Institution Admin
   assert.match(reportsViewSource, /\{isInstitutionAdmin && \(/);
-  assert.match(reportsViewSource, /Kosongkan Rekod/);
+  assert.match(reportsViewSource, /Clear Records/);
 
   // App wiring resolves institutionTimezone automatically from institution location / settings and passes institutionId cleanly
   assert.match(appSource, /resolveInstitutionTimezone\(\{[\s\S]*settingsTimezone:\s*activeSettings\?\.timezone/);

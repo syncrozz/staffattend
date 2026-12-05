@@ -31,13 +31,13 @@ import { formatDisplayName } from '../utils/staffUtils';
 const APPROVABLE_ROLES: { value: ApprovableAccessRole; label: string; description: string }[] = [
   {
     value: 'OPERATOR',
-    label: 'OPERATOR (Pengendali Pengimbas)',
-    description: 'Boleh mengimbas kehadiran QR melalui kamera untuk sesi aktif.'
+    label: 'OPERATOR (Scanner Operator)',
+    description: 'Can scan QR attendance via camera for active sessions.'
   },
   {
     value: 'DEPARTMENT_MANAGER',
-    label: 'DEPARTMENT_MANAGER (Pengurus Jabatan)',
-    description: 'Boleh mengurus sesi dan mengimbas kehadiran bagi jabatan seliaan yang dipilih.'
+    label: 'DEPARTMENT_MANAGER (Department Manager)',
+    description: 'Can manage sessions and scan attendance for selected managed departments.'
   }
 ];
 
@@ -45,7 +45,7 @@ function formatDateTime(iso?: string | null): string {
   if (!iso) return '—';
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return '—';
-  return parsed.toLocaleString('ms-MY', {
+  return parsed.toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -148,17 +148,17 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <h3 id="access-request-review-title" className="text-base font-bold text-white">
-              Semakan Permintaan Akses
+              Review Access Request
             </h3>
             <p className="text-[11px] text-slate-400">
-              Sahkan identiti pemohon dan tetapkan peranan institusi sebelum meluluskan akses.
+              Verify the applicant&apos;s identity and assign an institution role before approving access.
             </p>
           </div>
           <button
             type="button"
             disabled={isSubmitting}
             onClick={onClose}
-            aria-label="Tutup semakan permintaan"
+            aria-label="Close request review"
             className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -200,7 +200,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-800/80 text-[11px]">
             <div>
-              <span className="text-slate-500 block">Institusi Sasaran</span>
+              <span className="text-slate-500 block">Target Institution</span>
               <span className="font-semibold text-white flex items-center gap-1 mt-0.5">
                 <Building2 className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
                 <span className="truncate">
@@ -209,13 +209,13 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
               </span>
             </div>
             <div>
-              <span className="text-slate-500 block">Tarikh Permohonan</span>
+              <span className="text-slate-500 block">Request Date</span>
               <span className="font-semibold text-slate-200 mt-0.5 block">
                 {formatDateTime(request.requestedAt)}
               </span>
             </div>
             <div className="sm:col-span-2">
-              <span className="text-slate-500 block">Identiti Google UID</span>
+              <span className="text-slate-500 block">Google UID Identity</span>
               <code className="font-mono text-[10px] text-slate-300 break-all">
                 {request.userId}
               </code>
@@ -232,7 +232,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
           >
             <ShieldAlert className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              Anda tidak dibenarkan meluluskan atau menolak permintaan akses anda sendiri. Sila minta pentadbir lain menyemak permintaan ini.
+              You are not allowed to approve or reject your own access request. Please ask another administrator to review this request.
             </p>
           </div>
         )}
@@ -265,7 +265,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                 }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Luluskan</span>
+                <span>Approve</span>
               </button>
               <button
                 id="access-request-mode-reject-btn"
@@ -279,7 +279,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                 }`}
               >
                 <XCircle className="w-3.5 h-3.5" />
-                <span>Tolak</span>
+                <span>Reject</span>
               </button>
             </div>
 
@@ -290,17 +290,17 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                     htmlFor="access-request-role-select"
                     className="block font-semibold text-white mb-1.5"
                   >
-                    Tetapkan Peranan Institusi *
+                    Assign Institution Role *
                   </label>
                   <select
                     id="access-request-role-select"
-                    aria-label="Pilih peranan institusi untuk kelulusan"
+                    aria-label="Select institution role for approval"
                     disabled={isSubmitting || isSelfRequest}
                     value={selectedRole}
                     onChange={(e) => onSelectRole(e.target.value as ApprovableAccessRole | '')}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-indigo-500"
                   >
-                    <option value="">-- Pilih Peranan Institusi --</option>
+                    <option value="">-- Select Institution Role --</option>
                     {APPROVABLE_ROLES.map((roleOption) => (
                       <option key={roleOption.value} value={roleOption.value}>
                         {roleOption.label}
@@ -321,10 +321,10 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-indigo-200 text-[11px]">
-                        Jabatan Seliaan Wajib *
+                        Managed Departments (Required) *
                       </span>
                       <span className="text-[10px] text-slate-400">
-                        {normalizedSelectedDepartments.length} dipilih
+                        {normalizedSelectedDepartments.length} selected
                       </span>
                     </div>
 
@@ -358,7 +358,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                         type="text"
                         maxLength={120}
                         disabled={isSubmitting || isSelfRequest}
-                        placeholder="Tambah nama jabatan (cth: Akademik)"
+                        placeholder="Add department name (e.g., Academic)"
                         value={customDepartmentInput}
                         onChange={(e) => onChangeCustomDepartment(e.target.value)}
                         onKeyDown={(e) => {
@@ -376,14 +376,14 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                         onClick={onAddCustomDepartment}
                         className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-[11px] font-semibold text-indigo-300 border border-slate-700 cursor-pointer"
                       >
-                        Tambah
+                        Add
                       </button>
                     </div>
                   </div>
                 )}
 
                 <p className="text-[10px] text-slate-400 leading-relaxed">
-                  Peranan <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> tidak boleh diberikan di sini dan kekal di bawah pelantikan rasmi Platform Owner.
+                  The <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> role cannot be assigned here and remains exclusively under official Platform Owner appointment.
                 </p>
 
                 <button
@@ -396,12 +396,12 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Sedang Meluluskan Akses...</span>
+                      <span>Approving Access...</span>
                     </>
                   ) : (
                     <>
                       <UserCheck className="w-4 h-4" />
-                      <span>Sahkan & Luluskan Akses</span>
+                      <span>Confirm & Approve Access</span>
                     </>
                   )}
                 </button>
@@ -413,25 +413,25 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                     htmlFor="access-request-rejection-note"
                     className="block font-semibold text-rose-100 mb-1.5"
                   >
-                    Nota Penolakan Pentadbir (Pilihan)
+                    Admin Rejection Note (Optional)
                   </label>
                   <textarea
                     id="access-request-rejection-note"
                     rows={3}
                     maxLength={500}
                     disabled={isSubmitting || isSelfRequest}
-                    placeholder="Contoh: Akaun bukan staf berdaftar bagi institusi ini."
+                    placeholder="Example: Account is not a registered staff member of this institution."
                     value={rejectionNote}
                     onChange={(e) => onChangeRejectionNote(e.target.value)}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
                   />
                   <div className="text-right text-[10px] text-slate-400 mt-1">
-                    {rejectionNote.length}/500 aksara
+                    {rejectionNote.length}/500 characters
                   </div>
                 </div>
 
                 <p className="text-[10px] text-rose-200/80 leading-relaxed">
-                  Penolakan akan menukar status kepada <code className="font-mono">REJECTED</code> tanpa mencipta keahlian institusi dan mengekalkan rekod sejarah permintaan.
+                  Rejecting will set the status to <code className="font-mono">REJECTED</code> without creating an institution membership and will preserve the request history record.
                 </p>
 
                 <button
@@ -444,12 +444,12 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Sedang Menolak Permintaan...</span>
+                      <span>Rejecting Request...</span>
                     </>
                   ) : (
                     <>
                       <XCircle className="w-4 h-4" />
-                      <span>Sahkan Penolakan</span>
+                      <span>Confirm Rejection</span>
                     </>
                   )}
                 </button>
@@ -464,20 +464,20 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
             id="access-request-audit-summary"
             className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2 text-[11px]"
           >
-            <div className="font-bold text-slate-200">Rekod Keputusan Pentadbir</div>
+            <div className="font-bold text-slate-200">Administrator Decision Record</div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">Disemak Oleh:</span>
+              <span className="text-slate-400">Reviewed By:</span>
               <span className="text-white font-semibold truncate">
                 {request.reviewedByEmail || request.reviewedByUid || '—'}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-400">Tarikh Keputusan:</span>
+              <span className="text-slate-400">Decision Date:</span>
               <span className="text-slate-200">{formatDateTime(request.reviewedAt)}</span>
             </div>
             {request.assignedRole && (
               <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Peranan Diberikan:</span>
+                <span className="text-slate-400">Assigned Role:</span>
                 <span className="font-mono font-bold text-emerald-300">{request.assignedRole}</span>
               </div>
             )}
@@ -485,7 +485,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
               request.assignedDepartments &&
               request.assignedDepartments.length > 0 && (
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-400">Jabatan Seliaan:</span>
+                  <span className="text-slate-400">Managed Departments:</span>
                   <span className="text-indigo-200 text-right">
                     {request.assignedDepartments.join(', ')}
                   </span>
@@ -493,7 +493,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
               )}
             {request.rejectionNote && (
               <div className="pt-2 border-t border-slate-800">
-                <span className="text-slate-400 block mb-0.5">Nota Penolakan:</span>
+                <span className="text-slate-400 block mb-0.5">Rejection Note:</span>
                 <p className="text-rose-200 leading-relaxed">{request.rejectionNote}</p>
               </div>
             )}
@@ -507,7 +507,7 @@ export const AccessRequestReviewModal: React.FC<AccessRequestReviewModalProps> =
             onClick={onClose}
             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer disabled:opacity-50"
           >
-            Tutup
+            Close
           </button>
         </div>
       </div>
@@ -539,9 +539,9 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
   onSelectRequest
 }) => {
   const filterTabs: { id: AccessRequestStatusFilter; label: string; count: number }[] = [
-    { id: 'PENDING', label: 'Menunggu', count: counts.pending },
-    { id: 'APPROVED', label: 'Diluluskan', count: counts.approved },
-    { id: 'REJECTED', label: 'Ditolak', count: counts.rejected }
+    { id: 'PENDING', label: 'Pending', count: counts.pending },
+    { id: 'APPROVED', label: 'Approved', count: counts.approved },
+    { id: 'REJECTED', label: 'Rejected', count: counts.rejected }
   ];
 
   return (
@@ -554,7 +554,7 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
           <div className="flex items-center space-x-2 flex-wrap gap-y-1">
             <h3 className="text-sm font-bold text-white flex items-center space-x-2">
               <Inbox className="w-4 h-4 text-indigo-400" />
-              <span>Permintaan Akses Institusi</span>
+              <span>Institution Access Requests</span>
             </h3>
             <span
               id="access-requests-pending-count"
@@ -564,11 +564,11 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
                   : 'bg-slate-800 text-slate-400 border-slate-700'
               }`}
             >
-              {counts.pending} Menunggu
+              {counts.pending} Pending
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
-            Semak dan luluskan permintaan akses yang dihantar melalui pautan slug institusi anda.
+            Review and approve access requests submitted through your institution&apos;s slug link.
           </p>
         </div>
 
@@ -580,14 +580,14 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
           className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700 font-semibold flex items-center space-x-1.5 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Muat Semula</span>
+          <span>Refresh</span>
         </button>
       </div>
 
       {/* Filter Tabs */}
       <div
         role="tablist"
-        aria-label="Penapis status permintaan akses"
+        aria-label="Access request status filter"
         className="flex flex-wrap items-center gap-2"
       >
         {filterTabs.map((tab) => {
@@ -635,7 +635,7 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
       {isLoading ? (
         <div className="p-6 rounded-xl bg-slate-950/50 border border-slate-800 flex items-center justify-center space-x-2.5 text-slate-400">
           <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
-          <span>Memuatkan senarai permintaan akses...</span>
+          <span>Loading access requests...</span>
         </div>
       ) : requests.length === 0 ? (
         <div
@@ -644,10 +644,10 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
         >
           <Clock className="w-5 h-5 text-slate-500 mx-auto" />
           <p className="text-slate-300 font-semibold">
-            Tiada permintaan akses berstatus {statusFilter} buat masa ini.
+            No {statusFilter} access requests at this time.
           </p>
           <p className="text-[11px] text-slate-500">
-            Permintaan baharu melalui pautan slug institusi akan dipaparkan di sini secara automatik.
+            New requests submitted via your institution&apos;s slug link will appear here automatically.
           </p>
         </div>
       ) : (
@@ -691,17 +691,17 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
                   </div>
                   <div className="text-[11px] text-slate-400 truncate">{req.userEmail}</div>
                   <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                    <span>Dimohon: {formatDateTime(req.requestedAt)}</span>
-                    {req.reviewedAt && <span>Disemak: {formatDateTime(req.reviewedAt)}</span>}
+                    <span>Requested: {formatDateTime(req.requestedAt)}</span>
+                    {req.reviewedAt && <span>Reviewed: {formatDateTime(req.reviewedAt)}</span>}
                     {req.assignedDepartments && req.assignedDepartments.length > 0 && (
                       <span className="text-indigo-300">
-                        Jabatan: {req.assignedDepartments.join(', ')}
+                        Departments: {req.assignedDepartments.join(', ')}
                       </span>
                     )}
                   </div>
                   {req.rejectionNote && (
                     <div className="text-[10px] text-rose-300/90 pt-0.5">
-                      Nota: {req.rejectionNote}
+                      Note: {req.rejectionNote}
                     </div>
                   )}
                 </div>
@@ -717,7 +717,7 @@ export const AccessRequestsPanelContent: React.FC<AccessRequestsPanelContentProp
                     : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
                 }`}
               >
-                {req.status === 'PENDING' ? 'Semak Permintaan' : 'Lihat Butiran'}
+                {req.status === 'PENDING' ? 'Review Request' : 'View Details'}
               </button>
             </div>
           ))}
@@ -796,7 +796,7 @@ export const AccessRequestsPanel: React.FC<AccessRequestsPanelProps> = ({
         setLoadError(
           extractCallableErrorMessage(
             error,
-            'Gagal memuatkan senarai permintaan akses institusi.'
+            'Failed to load institution access requests.'
           )
         );
       } finally {
@@ -853,7 +853,7 @@ export const AccessRequestsPanel: React.FC<AccessRequestsPanelProps> = ({
   const handleConfirmApprove = async () => {
     if (!selectedRequest || isSubmitting) return;
     if (!selectedRole) {
-      setModalError('Sila pilih peranan institusi terlebih dahulu.');
+      setModalError('Please select an institution role first.');
       return;
     }
 
@@ -863,7 +863,7 @@ export const AccessRequestsPanel: React.FC<AccessRequestsPanelProps> = ({
         : null;
 
     if (selectedRole === 'DEPARTMENT_MANAGER' && (!normalizedDepartments || normalizedDepartments.length === 0)) {
-      setModalError('Pilih sekurang-kurangnya satu jabatan untuk peranan DEPARTMENT_MANAGER.');
+      setModalError('Select at least one department for the DEPARTMENT_MANAGER role.');
       return;
     }
 
@@ -878,14 +878,14 @@ export const AccessRequestsPanel: React.FC<AccessRequestsPanelProps> = ({
           ? { managedDepartments: normalizedDepartments }
           : {})
       });
-      const successMsg = `Permintaan akses ${selectedRequest.userEmail} diluluskan dengan peranan ${result.membership?.role || selectedRole}.`;
+      const successMsg = `Access request for ${selectedRequest.userEmail} approved with role ${result.membership?.role || selectedRole}.`;
       setSelectedRequest(null);
       setPanelNotice(successMsg);
       onMembershipApproved?.(successMsg);
       await fetchRequests(statusFilter);
     } catch (error) {
       setModalError(
-        extractCallableErrorMessage(error, 'Kelulusan permintaan akses gagal diproses.')
+        extractCallableErrorMessage(error, 'Failed to approve access request.')
       );
     } finally {
       setIsSubmitting(false);
@@ -903,11 +903,11 @@ export const AccessRequestsPanel: React.FC<AccessRequestsPanelProps> = ({
         rejectionNote: rejectionNote.trim() || null
       });
       setSelectedRequest(null);
-      setPanelNotice(`Permintaan akses ${selectedRequest.userEmail} telah ditolak.`);
+      setPanelNotice(`Access request for ${selectedRequest.userEmail} has been rejected.`);
       await fetchRequests(statusFilter);
     } catch (error) {
       setModalError(
-        extractCallableErrorMessage(error, 'Penolakan permintaan akses gagal diproses.')
+        extractCallableErrorMessage(error, 'Failed to reject access request.')
       );
     } finally {
       setIsSubmitting(false);

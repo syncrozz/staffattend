@@ -15,14 +15,14 @@ const functionsIndexSource = fs.readFileSync('functions/src/index.js', 'utf8');
 const rulesSource = fs.readFileSync('firestore.rules', 'utf8');
 
 test('InstitutionSettingsView renders simplified Tetapan Institusi with only QR Prefix and Manual Attendance sections', () => {
-  assert.match(institutionSettingsSource, /Tetapan Institusi/);
-  assert.match(institutionSettingsSource, /Urus tetapan asas operasi institusi anda\./);
-  assert.match(institutionSettingsSource, /Identiti QR Staf/);
+  assert.match(institutionSettingsSource, /Institution Settings/);
+  assert.match(institutionSettingsSource, /Manage core operational settings for your institution\./);
+  assert.match(institutionSettingsSource, /Staff QR Identity/);
   assert.match(institutionSettingsSource, /\|ST001/);
-  assert.match(institutionSettingsSource, /Polisi Kehadiran/);
-  assert.match(institutionSettingsSource, /Benarkan Rekod Kehadiran Manual/);
+  assert.match(institutionSettingsSource, /Attendance Policy/);
+  assert.match(institutionSettingsSource, /Allow Manual Attendance Override/);
   assert.match(institutionSettingsSource, /role="switch"/);
-  assert.match(institutionSettingsSource, /Simpan Tetapan/);
+  assert.match(institutionSettingsSource, /Save Changes/);
 
   // Removed unnecessary technical/kiosk fields from Admin UI
   assert.doesNotMatch(institutionSettingsSource, /defaultEmailDomain|Domain Emel Lalai/);
@@ -72,12 +72,12 @@ test('CSV import preserves actual email values, flags missing/invalid emails, an
     defaultEmailDomain: 'mara.gov.my'
   });
   assert.equal(missingColumnResult.errors.length, 1);
-  assert.match(missingColumnResult.errors[0], /Emel/);
+  assert.match(missingColumnResult.errors[0], /Email/);
 
   // CSV export and sample template remain operational
   const exported = exportStaffToCSV(validResult.added);
   assert.match(exported, /ali\.abu@kpmbp\.edu\.my/);
-  assert.match(getSampleStaffCSV(), /ID Staf,Nama Penuh/);
+  assert.match(getSampleStaffCSV(), /Staff ID,Full Name/);
 
   // Modal blocks sync when errors exist and StaffDirectoryView does not fabricate staff@domain emails
   assert.match(csvModalSource, /importResult\.errors\.length > 0/);

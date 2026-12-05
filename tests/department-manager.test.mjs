@@ -177,13 +177,13 @@ test('DEPARTMENT_MANAGER invitations work with Google and Microsoft 365 accounts
 test('InstitutionSettingsView exposes DEPARTMENT_MANAGER option with department scope selector and excludes INSTITUTION_ADMIN', () => {
   assert.match(institutionSettingsSource, /<option value="DEPARTMENT_MANAGER">/);
   assert.match(institutionSettingsSource, /id="institution-member-departments-box"/);
-  assert.match(institutionSettingsSource, /Jabatan Seliaan \*/);
+  assert.match(institutionSettingsSource, /Managed Departments \*/);
   assert.doesNotMatch(institutionSettingsSource, /<option value="INSTITUTION_ADMIN">/);
 });
 
 test('EventManagementView allows DEPARTMENT_MANAGER to create department-scoped sessions without "Semua Bahagian"', () => {
   assert.match(eventManagementSource, /isDepartmentManager\?: boolean/);
-  assert.match(eventManagementSource, /\{isInstitutionAdmin && \([\s\S]*?Semua Bahagian/);
+  assert.match(eventManagementSource, /\{isInstitutionAdmin && \([\s\S]*?All Departments/);
   assert.match(eventManagementSource, /canActorManageSession/);
 });
 

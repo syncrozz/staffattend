@@ -89,10 +89,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 text-white">
         <div className="space-y-1">
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-            Pusat Operasi Kehadiran
+            Attendance Operations Dashboard
           </h2>
           <p className="text-slate-400 text-xs sm:text-sm">
-            Fokus pada acara aktif semasa, imbasan masa nyata, dan akses pantas laporan.
+            Focus on the current active event, real-time scans, and quick access to reports.
           </p>
         </div>
 
@@ -104,7 +104,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-3.5 py-2.5 rounded-xl transition-colors border border-slate-700 flex items-center justify-center gap-1.5 cursor-pointer flex-1 sm:flex-none whitespace-nowrap shrink-0"
           >
             <Calendar className="w-4 h-4 text-indigo-400 flex-shrink-0" />
-            <span>Urus Acara</span>
+            <span>Manage Events</span>
           </button>
           {canScan && (
             <button
@@ -114,7 +114,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer flex-1 sm:flex-none whitespace-nowrap shrink-0"
             >
               <QrCode className="w-4 h-4 flex-shrink-0" />
-              <span>Scanner QR</span>
+              <span>QR Scanner</span>
             </button>
           )}
         </div>
@@ -130,11 +130,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <div className="text-sm font-bold text-white">
-                Acara berjaya ditutup: {recentlyClosedEvent.name}
+                Event closed successfully: {recentlyClosedEvent.name}
               </div>
               <p className="text-xs text-emerald-200/80 font-mono tabular-nums">
                 {formatShortDisplayDate(resolveEventDate(recentlyClosedEvent, institutionTimezone).date)} ·{' '}
-                {attendanceRecords.filter((r) => r.eventId === recentlyClosedEvent.id).length} rekod hadir dimuktamadkan
+                {attendanceRecords.filter((r) => r.eventId === recentlyClosedEvent.id).length} attendance records finalized
               </p>
             </div>
           </div>
@@ -147,13 +147,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Lihat Laporan</span>
+              <span>View Report</span>
             </button>
             {onDismissRecentlyClosed && (
               <button
                 type="button"
                 onClick={onDismissRecentlyClosed}
-                aria-label="Tutup notis"
+                aria-label="Dismiss notice"
                 className="p-2 text-slate-400 hover:text-white rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -170,7 +170,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="space-y-2 max-w-2xl">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-emerald-400 font-bold tracking-wide">
-                  OPEN · SEDANG BERLANGSUNG
+                  OPEN · IN PROGRESS
                 </span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
                 <span className="text-slate-400 font-mono tabular-nums">
@@ -183,7 +183,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </h3>
 
               <p className="text-xs text-slate-400 font-mono tabular-nums">
-                {activeCount} / {targetCount || '-'} hadir ({attendancePercentage}%)
+                {activeCount} / {targetCount || '-'} present ({attendancePercentage}%)
               </p>
             </div>
 
@@ -195,7 +195,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onClick={() => onCloseActiveEvent(activeEvent.id)}
                   className="text-xs text-rose-300 hover:text-white bg-slate-800 hover:bg-rose-950/70 border border-slate-700 px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Tutup Acara
+                  Close Session
                 </button>
               )}
               {canScan && (
@@ -205,7 +205,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onClick={onOpenScanner}
                   className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 py-2.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span>Mula Imbas QR</span>
+                  <span>Start QR Scan</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -223,21 +223,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-amber-300">
-              Tiada Acara Aktif (OPEN)
+              No Active Event (OPEN)
             </div>
             {lastClosedEvent && !recentlyClosedEvent ? (
               <>
                 <h3 className="text-base font-bold text-white">
-                  Acara ditutup terkini: {lastClosedEvent.name}
+                  Most recently closed event: {lastClosedEvent.name}
                 </h3>
                 <p className="text-xs text-slate-400 font-mono tabular-nums">
                   {formatShortDisplayDate(resolveEventDate(lastClosedEvent, institutionTimezone).date)} ·{' '}
-                  {attendanceRecords.filter((r) => r.eventId === lastClosedEvent.id).length} rekod hadir
+                  {attendanceRecords.filter((r) => r.eventId === lastClosedEvent.id).length} present
                 </p>
               </>
             ) : (
               <p className="text-xs text-slate-400">
-                Aktifkan atau cipta acara baharu di Pengurusan Acara untuk memulakan imbasan QR.
+                Activate or create a new event in Events to begin QR scanning.
               </p>
             )}
           </div>
@@ -250,7 +250,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>Lihat Laporan</span>
+                <span>View Report</span>
               </button>
             )}
             <button
@@ -263,7 +263,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   : 'bg-indigo-600 hover:bg-indigo-500 text-white'
               }`}
             >
-              Urus & Aktifkan Acara
+              Manage &amp; Activate Events
             </button>
           </div>
         </div>
@@ -273,13 +273,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between">
           <div>
-            <div className="text-xs text-slate-400">Hadir Acara Aktif</div>
+            <div className="text-xs text-slate-400">Active Event Attendance</div>
             <div className="text-lg font-bold text-white font-mono tabular-nums mt-0.5">
               {activeEvent ? `${activeCount} / ${targetCount}` : '—'}
             </div>
           </div>
           <span className="text-xs font-mono tabular-nums text-emerald-400 font-semibold">
-            {activeEvent ? `${attendancePercentage}%` : 'Tiada sesi'}
+            {activeEvent ? `${attendancePercentage}%` : 'No session'}
           </span>
         </div>
 
@@ -289,23 +289,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl px-4 py-3 flex items-center justify-between text-left cursor-pointer transition-colors"
         >
           <div>
-            <div className="text-xs text-slate-400">Staf Berdaftar</div>
+            <div className="text-xs text-slate-400">Registered Staff</div>
             <div className="text-lg font-bold text-white font-mono tabular-nums mt-0.5">
               {staffList.length}
             </div>
           </div>
-          <span className="text-xs text-indigo-400 font-medium">Direktori &rarr;</span>
+          <span className="text-xs text-indigo-400 font-medium">Directory &rarr;</span>
         </button>
 
         <div className="bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between">
           <div>
-            <div className="text-xs text-slate-400">Jumlah Rekod Imbasan</div>
+            <div className="text-xs text-slate-400">Total Scan Records</div>
             <div className="text-lg font-bold text-white font-mono tabular-nums mt-0.5">
               {attendanceRecords.length}
             </div>
           </div>
           <span className="text-xs text-slate-400 font-mono tabular-nums">
-            {events.length} acara
+            {events.length} events
           </span>
         </div>
       </div>
@@ -320,10 +320,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
               <Zap className="w-4 h-4 text-amber-400" />
-              <span>Ujian Imbasan Pantas (Admin Sahaja)</span>
+              <span>Quick Scan Simulator (Admin Only)</span>
             </div>
             <div className="flex items-center gap-1.5 text-xs text-slate-400">
-              <span>{showSimulator ? 'Sembunyi' : 'Buka'}</span>
+              <span>{showSimulator ? 'Hide' : 'Open'}</span>
               {showSimulator ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </div>
           </button>
@@ -331,7 +331,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {showSimulator && (
             <div className="px-5 pb-5 pt-2 border-t border-slate-800 space-y-3">
               <p className="text-xs text-slate-400">
-                Klik kad staf untuk menguji transaksi atomik Firestore bagi acara aktif semasa:
+                Click a staff card to test atomic Firestore transactions for the current active event:
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {staffList.slice(0, 8).map((staf) => {
@@ -353,7 +353,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {formatDisplayName(`${staf.name.split(' ')[0]} ${staf.name.split(' ')[1] || ''}`)}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono tabular-nums">
-                          {staf.id} {isHadir ? '· Hadir' : ''}
+                          {staf.id} {isHadir ? '· Present' : ''}
                         </div>
                       </div>
                       <Play className="w-3 h-3 text-indigo-400 shrink-0" />
@@ -371,7 +371,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 lg:col-span-2 space-y-3">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <Building2 className="w-4 h-4 text-indigo-400" />
-            <span>Kehadiran Mengikut Jabatan ({activeEvent?.name || 'Keseluruhan'})</span>
+            <span>Attendance by Department ({activeEvent?.name || 'All'})</span>
           </h3>
 
           {departmentChartData.length > 0 ? (
@@ -383,13 +383,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <Tooltip
                     contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '8px', color: '#fff' }}
                   />
-                  <Bar dataKey="hadir" fill="#6366f1" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="hadir" name="Present" fill="#6366f1" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           ) : (
             <div className="h-48 flex items-center justify-center text-slate-500 text-xs">
-              Belum ada rekod imbasan bagi paparan ini.
+              No scan records available for this view yet.
             </div>
           )}
         </div>
@@ -398,9 +398,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Clock className="w-4 h-4 text-emerald-400" />
-              <span>Imbasan Terkini</span>
+              <span>Recent Scans</span>
             </h3>
-            <span className="text-[11px] text-slate-400 font-mono">Masa Nyata</span>
+            <span className="text-[11px] text-slate-400 font-mono">Real-Time</span>
           </div>
 
           <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
@@ -423,7 +423,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ))
             ) : (
               <div className="p-8 text-center text-slate-500 text-xs">
-                Tiada rekod imbasan.
+                No scan records.
               </div>
             )}
           </div>

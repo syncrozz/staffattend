@@ -76,8 +76,8 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
       (error) => {
         setMemberError(
           error instanceof Error
-            ? `Gagal memuatkan senarai ahli institusi: ${error.message}`
-            : 'Gagal memuatkan senarai ahli institusi.'
+            ? `Failed to load institution members: ${error.message}`
+            : 'Failed to load institution members.'
         );
       }
     );
@@ -89,7 +89,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
       })
       .catch((error) => {
         if (isCurrentInstitution) {
-          setMemberError(error instanceof Error ? error.message : 'Gagal memuatkan jemputan.');
+          setMemberError(error instanceof Error ? error.message : 'Failed to load invitations.');
         }
       });
     return () => {
@@ -101,7 +101,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
   if (!activeInstitutionId || !activeInstitution) {
     return (
       <div className="p-6 bg-slate-900 border border-slate-800 rounded-2xl text-xs text-slate-400">
-        Tiada institusi aktif dipilih.
+        No active institution selected.
       </div>
     );
   }
@@ -109,7 +109,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
   if (!isInstitutionAdmin && !isPlatformOwner) {
     return (
       <div className="p-6 bg-rose-950/40 border border-rose-500/40 rounded-2xl text-xs text-rose-200">
-        Hanya Pentadbir Institusi (`INSTITUTION_ADMIN`) boleh mengubah tetapan dan pengurusan ahli institusi.
+        Only Institution Admins (`INSTITUTION_ADMIN`) can modify Institution Settings and manage institution members.
       </div>
     );
   }
@@ -120,7 +120,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
     e.preventDefault();
     const cleanPrefix = settingsForm.qrPrefix.trim().toUpperCase();
     if (!cleanPrefix || cleanPrefix.length > 32) {
-      setSettingsError('Awalan QR Staf diperlukan (1 hingga 32 aksara).');
+      setSettingsError('Staff QR prefix is required (1 to 32 characters).');
       setNotice(null);
       return;
     }
@@ -134,9 +134,9 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
         allowManualOverride: settingsForm.allowManualOverride
       });
       setSettingsForm((prev) => ({ ...prev, qrPrefix: cleanPrefix }));
-      setNotice('Tetapan institusi berjaya disimpan.');
+      setNotice('Institution settings saved successfully.');
     } catch (error) {
-      setSettingsError(error instanceof Error ? error.message : 'Gagal menyimpan tetapan institusi.');
+      setSettingsError(error instanceof Error ? error.message : 'Failed to save institution settings.');
     } finally {
       setSettingsSaving(false);
     }
@@ -185,7 +185,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
         ? normalizeManagedDepartments(memberForm.managedDepartments)
         : [];
     if (memberForm.role === 'DEPARTMENT_MANAGER' && normalizedDepartments.length === 0) {
-      setMemberError('Pilih atau masukkan sekurang-kurangnya satu jabatan untuk Pengurus Jabatan.');
+      setMemberError('Select or enter at least one department for Department Manager.');
       return;
     }
 
@@ -203,13 +203,13 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
       setMemberForm({ email: '', displayName: '', role: 'OPERATOR', managedDepartments: [] });
       setCustomDepartmentInput('');
       if (result.status === 'ACTIVE') {
-        setNotice(`${result.email} kini ahli aktif dengan peranan ${result.role}.`);
+        setNotice(`${result.email} is now an active member with role ${result.role}.`);
       } else {
-        setNotice(`Jemputan untuk ${result.email} disimpan. Minta penerima log masuk dengan Microsoft 365 atau Google untuk mengaktifkan akses.`);
+        setNotice(`Invitation for ${result.email} saved. Ask the recipient to sign in with Microsoft 365 or Google to activate access.`);
       }
       await listInstitutionInvitations(activeInstitutionId).then(setInvitations).catch(() => {});
     } catch (error) {
-      setMemberError(error instanceof Error ? error.message : 'Jemputan ahli tidak dapat diproses.');
+      setMemberError(error instanceof Error ? error.message : 'Unable to process member invitation.');
     } finally {
       setMemberBusy(false);
     }
@@ -220,9 +220,9 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
     try {
       await cancelInstitutionInvitation(activeInstitutionId, invitationId);
       setInvitations((current) => current.filter((invitation) => invitation.id !== invitationId));
-      setNotice('Jemputan berjaya dibatalkan.');
+      setNotice('Invitation cancelled successfully.');
     } catch (error) {
-      setMemberError(error instanceof Error ? error.message : 'Jemputan tidak dapat dibatalkan.');
+      setMemberError(error instanceof Error ? error.message : 'Unable to cancel invitation.');
     }
   };
 
@@ -233,10 +233,10 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
     setRevokingMemberUid(member.uid);
     try {
       await revokeInstitutionMember(activeInstitutionId, member.uid);
-      setNotice(`Akses keahlian untuk ${member.email} telah ditarik balik.`);
+      setNotice(`Membership access for ${member.email} has been revoked.`);
     } catch (error) {
       setMemberError(
-        error instanceof Error ? error.message : 'Gagal menarik balik akses ahli institusi.'
+        error instanceof Error ? error.message : 'Failed to revoke institution member access.'
       );
     } finally {
       setRevokingMemberUid(null);
@@ -250,9 +250,9 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
     <div id="institution-settings-view" className="space-y-6">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white">Tetapan Institusi</h2>
+          <h2 className="text-xl font-bold text-white">Institution Settings</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Urus tetapan asas operasi institusi anda.
+            Manage core operational settings for your institution.
           </p>
         </div>
         <div className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-indigo-950/60 border border-indigo-500/30 text-xs">
@@ -286,16 +286,16 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
         className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5 text-xs shadow-lg"
       >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Section 1: Identiti QR Staf */}
+          {/* Section 1: Staff QR Identity */}
           <section className="p-4 rounded-xl bg-slate-950/50 border border-slate-800 space-y-3">
             <h3 className="text-sm font-bold text-white flex items-center space-x-2">
               <QrCode className="w-4 h-4 text-indigo-400" />
-              <span>Identiti QR Staf</span>
+              <span>Staff QR Identity</span>
             </h3>
 
             <div>
               <label htmlFor="institution-qr-prefix-input" className="block text-slate-300 font-semibold mb-1.5">
-                Awalan Kod QR Staf
+                Staff QR Code Prefix
               </label>
               <input
                 id="institution-qr-prefix-input"
@@ -310,23 +310,23 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
             </div>
 
             <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-500/20 flex items-center justify-between gap-2">
-              <span className="text-slate-400">Contoh ID QR:</span>
+              <span className="text-slate-400">Sample QR ID:</span>
               <code className="font-mono font-bold text-indigo-300 text-xs">
                 {normalizedPrefixPreview}|ST001
               </code>
             </div>
 
             <p className="text-[11px] leading-relaxed text-slate-400">
-              Kad QR yang telah dicetak sebelum ini kekal serasi dan masih boleh diimbas walaupun awalan ditukar.
+              Previously printed QR cards remain compatible and can still be scanned even after changing the prefix.
             </p>
           </section>
 
-          {/* Section 2: Polisi Kehadiran */}
+          {/* Section 2: Attendance Policy */}
           <section className="p-4 rounded-xl bg-slate-950/50 border border-slate-800 space-y-3 flex flex-col justify-between">
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-white flex items-center space-x-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Polisi Kehadiran</span>
+                <span>Attendance Policy</span>
               </h3>
 
               <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-start justify-between gap-4">
@@ -335,10 +335,10 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                     htmlFor="institution-manual-override-toggle"
                     className="font-semibold text-white block cursor-pointer"
                   >
-                    Benarkan Rekod Kehadiran Manual
+                    Allow Manual Attendance Override
                   </label>
                   <p className="text-[11px] leading-relaxed text-slate-400">
-                    Pentadbir Institusi boleh merekod kehadiran secara manual tanpa mengimbas QR. Pengguna <code className="font-mono text-slate-300">OPERATOR</code> biasa kekal hanya boleh mengimbas melalui kamera, dan semua tindakan manual direkodkan.
+                    Institution Admins can record attendance manually without scanning a QR code. Regular <code className="font-mono text-slate-300">OPERATOR</code> users remain restricted to camera scanning, and all manual actions are logged.
                   </p>
                 </div>
 
@@ -359,7 +359,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                       : 'bg-slate-700 border-slate-600'
                   }`}
                 >
-                  <span className="sr-only">Benarkan Rekod Kehadiran Manual</span>
+                  <span className="sr-only">Allow Manual Attendance Override</span>
                   <span
                     className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
                       settingsForm.allowManualOverride ? 'translate-x-6' : 'translate-x-1'
@@ -370,9 +370,9 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
             </div>
 
             <div className="text-[11px] text-slate-400">
-              Status semasa:{' '}
+              Current status:{' '}
               <span className={settingsForm.allowManualOverride ? 'text-emerald-400 font-semibold' : 'text-slate-300 font-semibold'}>
-                {settingsForm.allowManualOverride ? 'Aktif untuk Pentadbir Institusi' : 'Dimatikan (Imbasan QR sahaja)'}
+                {settingsForm.allowManualOverride ? 'Active for Institution Admins' : 'Disabled (QR scan only)'}
               </span>
             </div>
           </section>
@@ -381,7 +381,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
         {/* Footer */}
         <div className="pt-4 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-[11px] text-slate-400">
-            Tetapan ini hanya terpakai untuk institusi aktif: <strong className="text-slate-200">{activeInstitution.name}</strong>.
+            These settings apply only to the active institution: <strong className="text-slate-200">{activeInstitution.name}</strong>.
           </p>
           <button
             id="institution-save-settings-btn"
@@ -389,7 +389,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
             disabled={settingsSaving}
             className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-xl cursor-pointer transition-colors self-start sm:self-auto"
           >
-            {settingsSaving ? 'Menyimpan...' : 'Simpan Tetapan'}
+            {settingsSaving ? 'Saving...' : 'Save Changes'}
           </button>
         </div>
       </form>
@@ -409,29 +409,29 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-white flex items-center space-x-2">
             <Users className="w-4 h-4 text-emerald-400" />
-            <span>Ahli & Peranan Institusi ({members.length})</span>
+            <span>Institution Members & Roles ({members.length})</span>
           </h3>
           <span className="text-[11px] text-slate-400">
-            Pengendali (`OPERATOR`) mengimbas menggunakan telefon pintar masing-masing melalui akaun yang aktif.
+            Operators (`OPERATOR`) scan attendance using their own smartphones via an active account.
           </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <form onSubmit={handleAddMember} className="space-y-2.5 p-3.5 bg-slate-800/50 rounded-xl border border-slate-700/60 self-start">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="sr-only" htmlFor="institution-member-email">Emel Akaun (Microsoft 365 / Google) *</label>
+              <label className="sr-only" htmlFor="institution-member-email">Account Email (Microsoft 365 / Google) *</label>
               <input
                 id="institution-member-email"
                 type="email"
                 required
-                placeholder="nama@mara.gov.my"
+                placeholder="name@institution.edu"
                 value={memberForm.email}
                 onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white"
               />
               <select
                 id="institution-member-role-select"
-                aria-label="Peranan ahli institusi"
+                aria-label="Institution member role"
                 value={memberForm.role}
                 onChange={(e) => {
                   const nextRole = e.target.value as InstitutionRole;
@@ -444,13 +444,13 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                 className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white"
               >
                 <option value="OPERATOR">OPERATOR</option>
-                <option value="DEPARTMENT_MANAGER">DEPARTMENT_MANAGER (Pengurus Jabatan)</option>
+                <option value="DEPARTMENT_MANAGER">DEPARTMENT_MANAGER (Department Manager)</option>
               </select>
             </div>
             <div>
               <input
                 type="text"
-                placeholder="Nama paparan (pilihan)"
+                placeholder="Display name (optional)"
                 value={memberForm.displayName}
                 onChange={(e) => setMemberForm({ ...memberForm, displayName: e.target.value })}
                 className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-white"
@@ -463,10 +463,10 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-indigo-200 text-[11px]">
-                    Jabatan Seliaan *
+                    Managed Departments *
                   </span>
                   <span className="text-[10px] text-slate-400">
-                    {memberForm.managedDepartments.length} dipilih
+                    {memberForm.managedDepartments.length} selected
                   </span>
                 </div>
                 {availableDepartments.length > 0 && (
@@ -496,7 +496,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                     id="institution-member-custom-dept-input"
                     type="text"
                     maxLength={120}
-                    placeholder="Tambah nama jabatan (cth: Akademik)"
+                    placeholder="Add department name (e.g., Academic)"
                     value={customDepartmentInput}
                     onChange={(e) => setCustomDepartmentInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -514,16 +514,16 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                     disabled={!customDepartmentInput.trim()}
                     className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-[11px] font-semibold text-indigo-300 border border-slate-700 cursor-pointer"
                   >
-                    Tambah
+                    Add
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-400 leading-relaxed">
-                  Pengurus Jabatan boleh mewujudkan dan mengurus sesi serta imbasan QR untuk jabatan yang dipilih sahaja.
+                  Department Managers can create and manage sessions and QR scans for their selected departments only.
                 </p>
               </div>
             )}
             <p className="text-[10px] leading-relaxed text-slate-400">
-              UID dipadankan secara automatik apabila pemilik emel log masuk dengan Microsoft 365 atau Google. Pelantikan <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> dikawal dan hanya boleh dibuat oleh Platform Owner.
+              UID is matched automatically when the email owner signs in with Microsoft 365 or Google. <code className="font-mono text-amber-300">INSTITUTION_ADMIN</code> appointments are restricted and can only be made by the Platform Owner.
             </p>
             <button
               type="submit"
@@ -531,14 +531,14 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
               className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2 rounded-lg flex items-center justify-center space-x-1.5 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>{memberBusy ? 'Memproses...' : 'Jemput / Tetapkan Peranan'}</span>
+              <span>{memberBusy ? 'Processing...' : 'Invite / Assign Role'}</span>
             </button>
           </form>
 
           <div className="space-y-3">
             {invitations.length > 0 && (
               <div className="space-y-2">
-                <h4 className="font-bold text-amber-200">Jemputan Menunggu ({invitations.length})</h4>
+                <h4 className="font-bold text-amber-200">Pending Invitations ({invitations.length})</h4>
                 {invitations.map((invitation) => (
                   <div key={invitation.id} className="p-2.5 rounded-xl bg-amber-950/20 border border-amber-500/20 flex items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -547,7 +547,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                       <div className="text-[10px] font-mono text-amber-200">{invitation.role}</div>
                       {invitation.role === 'DEPARTMENT_MANAGER' && invitation.managedDepartments && invitation.managedDepartments.length > 0 && (
                         <div className="text-[10px] text-indigo-300 truncate">
-                          Jabatan: {invitation.managedDepartments.join(', ')}
+                          Departments: {invitation.managedDepartments.join(', ')}
                         </div>
                       )}
                     </div>
@@ -556,7 +556,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                         type="button"
                         onClick={() => void handleCancelInvitation(invitation.id)}
                         className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg cursor-pointer"
-                        title="Batalkan jemputan"
+                        title="Cancel invitation"
                       >
                         <Ban className="w-3.5 h-3.5" />
                       </button>
@@ -568,11 +568,11 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
 
             <div className="space-y-2 max-h-72 overflow-y-auto">
               <div className="flex items-center justify-between">
-                <h4 className="font-bold text-emerald-300">Ahli Aktif ({activeMembers.length})</h4>
+                <h4 className="font-bold text-emerald-300">Active Members ({activeMembers.length})</h4>
               </div>
               {activeMembers.length === 0 ? (
                 <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-400 text-[11px]">
-                  Belum ada ahli aktif dalam institusi ini.
+                  No active members in this institution yet.
                 </div>
               ) : (
                 activeMembers.map((m) => (
@@ -583,12 +583,12 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                       <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                         <span className="text-[10px] font-mono font-semibold text-indigo-300">{m.role}</span>
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/30">
-                          AKTIF
+                          ACTIVE
                         </span>
                       </div>
                       {m.role === 'DEPARTMENT_MANAGER' && m.managedDepartments && m.managedDepartments.length > 0 && (
                         <div className="mt-1 text-[10px] text-slate-300 truncate">
-                          Jabatan: {m.managedDepartments.join(', ')}
+                          Departments: {m.managedDepartments.join(', ')}
                         </div>
                       )}
                     </div>
@@ -598,7 +598,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
                         disabled={revokingMemberUid === m.uid}
                         onClick={() => void handleRevokeMember(m)}
                         className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-400 rounded-lg cursor-pointer"
-                        title="Tarik balik akses"
+                        title="Revoke access"
                       >
                         <Ban className="w-3.5 h-3.5" />
                       </button>
@@ -610,7 +610,7 @@ export const InstitutionSettingsView: React.FC<InstitutionSettingsViewProps> = (
 
             {inactiveMembers.length > 0 && (
               <div className="space-y-2 max-h-40 overflow-y-auto pt-1 border-t border-slate-800">
-                <h4 className="font-bold text-slate-400">Akses Ditarik Balik ({inactiveMembers.length})</h4>
+                <h4 className="font-bold text-slate-400">Revoked Access ({inactiveMembers.length})</h4>
                 {inactiveMembers.map((m) => (
                   <div key={m.uid} className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between gap-2 opacity-75">
                     <div className="overflow-hidden min-w-0">

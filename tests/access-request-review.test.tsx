@@ -71,14 +71,14 @@ test('Admin Access Requests Dashboard renders pending count, status filters (PEN
 
   assert.match(html, /id="institution-access-requests-section"/);
   assert.match(html, /id="access-requests-pending-count"/);
-  assert.match(html, /2 Menunggu/);
+  assert.match(html, /2 Pending/);
   assert.match(html, /id="access-requests-filter-pending"/);
   assert.match(html, /id="access-requests-filter-approved"/);
   assert.match(html, /id="access-requests-filter-rejected"/);
   assert.match(html, /AISYAH BINTI ALI/);
   assert.match(html, /aisyah\.staf@gmail\.com/);
   assert.match(html, /PENDING/);
-  assert.match(html, /Semak Permintaan/);
+  assert.match(html, /Review Request/);
 });
 
 test('Review modal displays applicant identity, supports only DEPARTMENT_MANAGER/OPERATOR, and blocks INSTITUTION_ADMIN and legacy VIEWER options', () => {
@@ -258,7 +258,7 @@ test('User slug entry card displays approved confirmation with role/departments 
       accessRequest: APPROVED_REQ
     })
   );
-  assert.match(approvedHtml, /Permintaan Akses Diluluskan/);
+  assert.match(approvedHtml, /Access Request Approved/);
   assert.match(approvedHtml, /APPROVED/);
   assert.match(approvedHtml, /DEPARTMENT_MANAGER/);
   assert.match(approvedHtml, /Akademik, HEP/);

@@ -118,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({
       await onCloseActiveEvent(activeEvent.id);
       setIsCloseSessionModalOpen(false);
     } catch (error) {
-      setCloseSessionError(error instanceof Error ? error.message : 'Gagal menutup sesi aktif.');
+      setCloseSessionError(error instanceof Error ? error.message : 'Failed to close active session.');
     } finally {
       setIsClosingSession(false);
     }
@@ -150,10 +150,10 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     onClick={handleInstallClick}
                     className="inline-flex items-center space-x-1 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 text-[10px] sm:text-xs px-2 py-0.5 rounded-full font-sans font-semibold transition-all cursor-pointer animate-pulse"
-                    title="Pasang aplikasi ini ke peranti anda (PWA)"
+                    title="Install this app on your device (PWA)"
                   >
                     <Download className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-indigo-400" />
-                    <span>Pasang App</span>
+                    <span>Install App</span>
                   </button>
                 )}
                 {isInstalled && (
@@ -189,22 +189,22 @@ export const Header: React.FC<HeaderProps> = ({
               title={
                 microsoftAuthEnabled
                   ? hasMicrosoftLinked
-                    ? `Identiti aktif: ${activeSignInProvider === 'microsoft.com' ? 'Microsoft 365' : 'Google'}`
-                    : 'Pautkan akaun Microsoft 365 ke UID ini'
-                  : 'Maklumat identiti akaun'
+                    ? `Active identity: ${activeSignInProvider === 'microsoft.com' ? 'Microsoft 365' : 'Google'}`
+                    : 'Link Microsoft 365 account to this UID'
+                  : 'Account identity details'
               }
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{showMicrosoftLinkPrompt ? 'Pautkan M365' : 'Identiti'}</span>
+              <span className="hidden sm:inline">{showMicrosoftLinkPrompt ? 'Link M365' : 'Identity'}</span>
             </button>
             <button
               id="header-signout-btn"
               onClick={onSignOut}
               className="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white border border-rose-500/60 transition-colors flex items-center space-x-1 cursor-pointer"
-              title="Log keluar daripada sesi semasa"
+              title="Sign out of current session"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Log Keluar</span>
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </div>
@@ -216,10 +216,10 @@ export const Header: React.FC<HeaderProps> = ({
               <Building2 className="w-3.5 h-3.5 text-indigo-400 mr-1.5 flex-shrink-0" />
               <select
                 id="header-institution-select"
-                aria-label="Pilih Institusi"
+                aria-label="Select Institution"
                 value={activeInstitutionId || ''}
                 onChange={(e) => onSelectInstitution(e.target.value)}
-                title={institutions.find((inst) => inst.id === activeInstitutionId)?.name || 'Pilih Institusi'}
+                title={institutions.find((inst) => inst.id === activeInstitutionId)?.name || 'Select Institution'}
                 className="bg-slate-800 text-white font-semibold focus:outline-none cursor-pointer max-w-[140px] truncate"
               >
                 {institutions.map((inst) => (
@@ -252,7 +252,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 rounded-xl transition-all shadow-sm flex items-center space-x-1 cursor-pointer"
               >
                 <QrCode className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Pengimbas</span>
+                <span className="hidden xs:inline">QR Scanner</span>
               </button>
             )}
 
@@ -263,7 +263,7 @@ export const Header: React.FC<HeaderProps> = ({
                 soundService.setEnabled(next);
                 onToggleSound(next);
               }}
-              title={soundEnabled ? 'Matikan Bunyi Feedback' : 'Hidupkan Bunyi Feedback'}
+              title={soundEnabled ? 'Mute Feedback Sound' : 'Enable Feedback Sound'}
               className={`p-1.5 sm:p-2 rounded-xl border text-xs transition-colors cursor-pointer ${
                 soundEnabled
                   ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
@@ -310,7 +310,7 @@ export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
     return (
       <div className="flex items-center bg-amber-950/60 border border-amber-500/30 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-amber-300 min-w-0">
         <Radio className="w-3 h-3 mr-1 text-amber-400 animate-pulse flex-shrink-0" />
-        <span className="truncate">TIADA EVENT AKTIF</span>
+        <span className="truncate">NO ACTIVE EVENT</span>
       </div>
     );
   }
@@ -330,7 +330,7 @@ export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
       {canQuickClose && (
         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300/90 flex-shrink-0 ml-2">
           <Lock className="w-3 h-3" />
-          <span className="hidden sm:inline">Tutup Sesi</span>
+          <span className="hidden sm:inline">Close Session</span>
         </span>
       )}
     </>
@@ -342,8 +342,8 @@ export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
         id="header-active-event-close-btn"
         type="button"
         onClick={onRequestClose}
-        title={`Klik untuk tutup sesi "${activeEvent.name}"`}
-        aria-label={`Tutup sesi aktif ${activeEvent.name}`}
+        title={`Click to close session "${activeEvent.name}"`}
+        aria-label={`Close active session ${activeEvent.name}`}
         className="w-full flex items-center justify-between gap-2 bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-500/40 hover:border-emerald-400/60 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-emerald-200 transition-colors cursor-pointer text-left min-w-0"
       >
         {content}
@@ -396,10 +396,10 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
             </div>
             <div className="space-y-1">
               <h3 id="header-close-session-title" className="text-base font-bold text-white">
-                Tutup Sesi Aktif?
+                Close Active Session?
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Adakah anda pasti mahu menutup sesi <strong className="text-white">{activeEvent.name}</strong>? Status sesi akan ditukar kepada <span className="font-mono text-slate-200">CLOSED</span> dan imbasan kehadiran bagi sesi ini akan dihentikan.
+                Are you sure you want to close the session <strong className="text-white">{activeEvent.name}</strong>? The session status will be changed to <span className="font-mono text-slate-200">CLOSED</span> and attendance scanning for this session will stop.
               </p>
             </div>
           </div>
@@ -407,7 +407,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
             type="button"
             disabled={isClosing}
             onClick={onCancel}
-            aria-label="Tutup dialog"
+            aria-label="Close dialog"
             className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -431,7 +431,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
             onClick={onCancel}
             className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
           >
-            Batal
+            Cancel
           </button>
           <button
             id="header-close-session-confirm-btn"
@@ -440,7 +440,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
             onClick={onConfirm}
             className="bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
           >
-            {isClosing ? 'Menutup Sesi...' : 'Ya, Tutup Sesi'}
+            {isClosing ? 'Closing Session...' : 'Yes, Close Session'}
           </button>
         </div>
       </div>

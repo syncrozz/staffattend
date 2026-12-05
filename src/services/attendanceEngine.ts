@@ -582,7 +582,7 @@ class AttendanceEngine {
       const result = await createSession({ ...newEventData, institutionId });
       return result.data.eventId;
     } catch (error) {
-      throw error instanceof Error ? error : new Error('Gagal mencipta sesi DRAFT.');
+      throw error instanceof Error ? error : new Error('Failed to create DRAFT session.');
     }
   }
 
@@ -591,7 +591,7 @@ class AttendanceEngine {
       const activate = httpsCallable<{ institutionId: string; eventId: string }, { eventId: string; status: 'OPEN'; targetCount: number }>(functions, 'activateSession');
       await activate({ institutionId, eventId });
     } catch (error) {
-      throw error instanceof Error ? error : new Error('Gagal mengaktifkan sesi.');
+      throw error instanceof Error ? error : new Error('Failed to activate session.');
     }
   }
 
@@ -607,7 +607,7 @@ class AttendanceEngine {
       >(functions, 'setSessionStatus');
       await setStatus({ institutionId, eventId, status: newStatus });
     } catch (error) {
-      throw error instanceof Error ? error : new Error('Gagal mengubah status sesi.');
+      throw error instanceof Error ? error : new Error('Failed to update session status.');
     }
   }
 
@@ -618,7 +618,7 @@ class AttendanceEngine {
   ): Promise<string> {
     const trimmed = name.trim();
     if (!trimmed || trimmed.length > 200) {
-      throw new Error('Tajuk acara diperlukan (maksimum 200 aksara).');
+      throw new Error('Event title is required (maximum 200 characters).');
     }
 
     try {
@@ -641,7 +641,7 @@ class AttendanceEngine {
       ) {
         throw callableError instanceof Error
           ? callableError
-          : new Error('Gagal mengemas kini tajuk acara.');
+          : new Error('Failed to update event title.');
       }
 
       try {
@@ -656,9 +656,9 @@ class AttendanceEngine {
             ? String((fallbackError as { code?: unknown }).code || '')
             : '';
         if (fbCode === 'permission-denied') {
-          throw new Error('Hanya pentadbir institusi atau pengurus jabatan yang sah boleh mengubah tajuk acara.');
+          throw new Error('Only an authorized institution admin or department manager can rename this event.');
         }
-        throw new Error('Gagal mengemas kini tajuk acara. Sila cuba lagi sebentar.');
+        throw new Error('Failed to update event title. Please try again shortly.');
       }
     }
   }
@@ -671,7 +671,7 @@ class AttendanceEngine {
       >(functions, 'deleteSession');
       await deleteSession({ institutionId, eventId });
     } catch (error) {
-      throw error instanceof Error ? error : new Error('Gagal memadam sesi.');
+      throw error instanceof Error ? error : new Error('Failed to delete session.');
     }
   }
 
@@ -704,8 +704,8 @@ class AttendanceEngine {
       soundService.triggerVibrate([200, 100, 200]);
       return {
         status: 'PERMISSION_DENIED',
-        title: '✕ AKSES DITOLAK',
-        message: 'Peranan VIEWER telah ditamatkan dan tidak dibenarkan merekod kehadiran.'
+        title: '✕ ACCESS DENIED',
+        message: 'The VIEWER role has been deprecated and is not permitted to record attendance.'
       };
     }
 
@@ -716,8 +716,8 @@ class AttendanceEngine {
       soundService.triggerVibrate([200, 100, 200]);
       return {
         status: 'INVALID_QR',
-        title: '✕ QR TIDAK SAH',
-        message: 'Format QR tidak dikenali. Sila imbas QR Kad Identiti Staf yang sah.'
+        title: '✕ INVALID QR',
+        message: 'Unrecognized QR format. Please scan a valid Staff Identity QR card.'
       };
     }
 
@@ -730,8 +730,8 @@ class AttendanceEngine {
         soundService.triggerVibrate([300, 100, 300]);
         return {
           status: 'NO_ACTIVE_EVENT',
-          title: '✕ TIADA EVENT AKTIF',
-          message: 'Tiada acara/program yang sedang dibuka (OPEN). Sila buka event di Pengurusan Event terlebih dahulu.'
+          title: '✕ NO ACTIVE EVENT',
+          message: 'No event or session is currently open (OPEN). Please open an event in Events first.'
         };
       }
 
@@ -758,8 +758,8 @@ class AttendanceEngine {
         if (!staffSnap.exists()) {
           return {
             status: 'STAFF_NOT_FOUND',
-            title: '✕ STAF TIDAK DIJUMPAI',
-            message: `ID Staf "${staffId}" tidak wujud dalam direktori staf institusi ini.`
+            title: '✕ STAFF NOT FOUND',
+            message: `Staff ID "${staffId}" does not exist in this institution's staff directory.`
           };
         }
 
@@ -767,8 +767,8 @@ class AttendanceEngine {
         if (staffData.status !== 'ACTIVE') {
           return {
             status: 'STAFF_INACTIVE',
-            title: '✕ STAF TIDAK AKTIF',
-            message: `Status staf ${formatDisplayName(staffData.name)} (${staffId}) adalah INACTIVE.`,
+            title: '✕ STAFF INACTIVE',
+            message: `Staff status for ${formatDisplayName(staffData.name)} (${staffId}) is INACTIVE.`,
             staff: staffData
           };
         }
@@ -776,8 +776,8 @@ class AttendanceEngine {
         if (!eventSnap.exists() || eventSnap.data().status !== 'OPEN') {
           return {
             status: 'NO_ACTIVE_EVENT',
-            title: '✕ TIADA EVENT AKTIF',
-            message: 'Acara yang dipilih bukan lagi berstatus OPEN.',
+            title: '✕ NO ACTIVE EVENT',
+            message: 'The selected event is no longer OPEN.',
             staff: staffData
           };
         }
@@ -787,8 +787,8 @@ class AttendanceEngine {
         if (!isStaffDepartmentEligibleForEvent(staffData.department, eventData)) {
           return {
             status: 'PERMISSION_DENIED',
-            title: '✕ LUAR SASARAN JABATAN',
-            message: `Staf ${formatDisplayName(staffData.name)} (${staffData.department}) tidak berada dalam jabatan sasaran bagi sesi "${eventData.name}".`,
+            title: '✕ OUTSIDE TARGET DEPARTMENT',
+            message: `${formatDisplayName(staffData.name)} (${staffData.department}) is not in the target department for session "${eventData.name}".`,
             staff: staffData,
             event: eventData
           };
@@ -801,8 +801,8 @@ class AttendanceEngine {
         ) {
           return {
             status: 'PERMISSION_DENIED',
-            title: '✕ LUAR SKOP JABATAN',
-            message: `Pengurus Jabatan tidak dibenarkan mengimbas staf atau sesi di luar jabatan seliaan (${staffData.department}).`,
+            title: '✕ OUTSIDE DEPARTMENT SCOPE',
+            message: `Department Managers are not permitted to scan staff or sessions outside their managed departments (${staffData.department}).`,
             staff: staffData,
             event: eventData
           };
@@ -826,8 +826,8 @@ class AttendanceEngine {
           };
           return {
             status: 'DUPLICATE',
-            title: '⚠ SUDAH DIREKOD',
-            message: `Kehadiran ${formatDisplayName(staffData.name)} bagi "${eventData.name}" telahpun direkodkan sebelum ini.`,
+            title: '⚠ ALREADY RECORDED',
+            message: `Attendance for ${formatDisplayName(staffData.name)} in "${eventData.name}" has already been recorded.`,
             staff: staffData,
             event: eventData,
             existingRecord
@@ -854,8 +854,8 @@ class AttendanceEngine {
 
         return {
           status: 'SUCCESS',
-          title: '✓ KEHADIRAN DIREKOD',
-          message: `Kehadiran berjaya direkodkan dan disahkan oleh pelayan untuk ${formatDisplayName(staffData.name)}.`,
+          title: '✓ ATTENDANCE RECORDED',
+          message: `Attendance successfully recorded and server-confirmed for ${formatDisplayName(staffData.name)}.`,
           staff: staffData,
           event: eventData,
           timestamp: formattedTime
@@ -881,14 +881,14 @@ class AttendanceEngine {
       if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
         return {
           status: 'PERMISSION_DENIED',
-          title: '✕ AKSES DITOLAK',
-          message: 'Operasi ditolak oleh Firestore Security Rules. Pastikan akaun anda mempunyai peranan Operator atau Admin institusi yang aktif.'
+          title: '✕ ACCESS DENIED',
+          message: 'Operation rejected by Firestore Security Rules. Ensure your account has an active Operator or Institution Admin role.'
         };
       }
       return {
         status: 'NETWORK_ERROR',
-        title: '✕ RALAT SAMBUNGAN',
-        message: `Rekod gagal disahkan oleh Firestore: ${msg}`
+        title: '✕ CONNECTION ERROR',
+        message: `Record could not be confirmed by Firestore: ${msg}`
       };
     }
   }

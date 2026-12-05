@@ -8,7 +8,7 @@ const scannerSource = fs.readFileSync('src/components/ScannerView.tsx', 'utf8');
 test('classifyCameraError maps NotAllowedError and Permission denied cleanly', () => {
   const err = classifyCameraError('Error getting userMedia, error = NotAllowedError: Permission denied');
   assert.equal(err.code, 'PERMISSION_DENIED');
-  assert.match(err.message, /kebenaran kamera/i);
+  assert.match(err.message, /camera permissions/i);
 });
 
 test('classifyCameraError maps missing camera and in-use hardware errors cleanly', () => {
@@ -19,5 +19,5 @@ test('classifyCameraError maps missing camera and in-use hardware errors cleanly
 test('ScannerView handles camera permission denial without console.error and supports retry', () => {
   assert.doesNotMatch(scannerSource, /console\.error\(/);
   assert.match(scannerSource, /getCameraPermissionState/);
-  assert.match(scannerSource, /Cuba Semula Kamera/);
+  assert.match(scannerSource, /Retry Camera/);
 });

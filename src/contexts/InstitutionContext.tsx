@@ -357,13 +357,13 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       defaultEmailDomain?: string;
     }): Promise<string> => {
       if (!user || !isPlatformOwner) {
-        throw new Error('Hanya Platform Owner yang disahkan boleh mencipta institusi.');
+        throw new Error('Only a verified Platform Owner can create institutions.');
       }
 
       const cleanCode = input.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
       const instId = cleanCode.toLowerCase();
       if (!instId || instId.length < 2) {
-        throw new Error('Kod institusi mestilah sekurang-kurangnya 2 aksara alfanumerik.');
+        throw new Error('Institution code must be at least 2 alphanumeric characters.');
       }
 
       const instRef = doc(db, 'institutions', instId);
@@ -371,12 +371,12 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (instSnap.exists()) {
         const existingStatus = instSnap.data().status || 'UNKNOWN';
         throw new Error(
-          `Institusi dengan kod "${cleanCode}" sudah wujud (status: ${existingStatus}). Pilih institusi sedia ada untuk mengurus statusnya.`
+          `An institution with code "${cleanCode}" already exists (status: ${existingStatus}). Select the existing institution to manage its status.`
         );
       }
 
       if (allInstitutions.some((inst) => (inst.slug || inst.id).toLowerCase() === instId)) {
-        throw new Error(`Slug institusi "${instId}" sudah digunakan oleh institusi lain.`);
+        throw new Error(`Institution slug "${instId}" is already in use by another institution.`);
       }
 
       const batch = writeBatch(db);
@@ -448,7 +448,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const toggleInstitutionStatus = useCallback(
     async (institutionId: string, status: 'ACTIVE' | 'SUSPENDED') => {
-      if (!user || !isPlatformOwner) throw new Error('Akses Platform Owner diperlukan.');
+      if (!user || !isPlatformOwner) throw new Error('Platform Owner access is required.');
       try {
         await updateDoc(doc(db, 'institutions', institutionId), {
           status,
@@ -469,7 +469,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       role: InstitutionRole;
       managedDepartments?: string[] | null;
     }): Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: InstitutionRole }> => {
-      if (!user) throw new Error('Sila log masuk dahulu.');
+      if (!user) throw new Error('Please sign in first.');
       try {
         const invite = httpsCallable<
           {
@@ -484,7 +484,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         const result = await invite(input);
         return result.data;
       } catch (error) {
-        throw error instanceof Error ? error : new Error('Jemputan ahli tidak dapat diproses.');
+        throw error instanceof Error ? error : new Error('Unable to process member invitation.');
       }
     },
     [user]
@@ -497,7 +497,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
       displayName?: string;
     }): Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: 'INSTITUTION_ADMIN'; acceptedUid: string | null }> => {
       if (!user || !isPlatformOwner) {
-        throw new Error('Hanya Platform Owner yang disahkan boleh melantik Institution Admin.');
+        throw new Error('Only a verified Platform Owner can appoint an Institution Admin.');
       }
       const appoint = httpsCallable<
         { institutionId: string; email: string; displayName?: string },
@@ -512,7 +512,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const listInstitutionAdminAppointments = useCallback(
     async (institutionId?: string): Promise<InstitutionAdminAppointment[]> => {
       if (!user || !isPlatformOwner) {
-        throw new Error('Hanya Platform Owner yang disahkan boleh menyemak senarai pelantikan.');
+        throw new Error('Only a verified Platform Owner can view the appointments list.');
       }
       const list = httpsCallable<
         { institutionId?: string },
@@ -527,7 +527,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const revokeInstitutionAdminAppointment = useCallback(
     async (institutionId: string, appointmentId: string): Promise<{ status: 'REVOKED'; revokedUid: string | null }> => {
       if (!user || !isPlatformOwner) {
-        throw new Error('Hanya Platform Owner yang disahkan boleh membatalkan pelantikan.');
+        throw new Error('Only a verified Platform Owner can revoke appointments.');
       }
       const revoke = httpsCallable<
         { institutionId: string; appointmentId: string },
@@ -558,7 +558,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const revokeInstitutionMember = useCallback(
     async (institutionId: string, uid: string) => {
-      if (!user) throw new Error('Sila log masuk dahulu.');
+      if (!user) throw new Error('Please sign in first.');
       try {
         const revoke = httpsCallable<
           { institutionId: string; uid: string },
@@ -573,7 +573,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         await revoke({ institutionId, uid });
       } catch (error) {
         throw new Error(
-          extractCallableErrorMessage(error, 'Gagal menarik balik akses ahli institusi.')
+          extractCallableErrorMessage(error, 'Failed to revoke institution member access.')
         );
       }
     },
@@ -582,7 +582,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const updateInstitutionSettings = useCallback(
     async (settingsPatch: Partial<InstitutionSettings>) => {
-      if (!user || !activeInstitutionId) throw new Error('Tiada institusi aktif.');
+      if (!user || !activeInstitutionId) throw new Error('No active institution.');
       const ref = doc(db, 'institutions', activeInstitutionId, 'settings', 'general');
       const resolvedTimezone = resolveInstitutionTimezone({
         institution: activeInstitution,

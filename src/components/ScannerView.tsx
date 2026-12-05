@@ -29,6 +29,7 @@ import {
   noteCameraFrameMiss
 } from '../utils/scannerPace';
 import { resolveScannerViewState } from '../utils/scannerState';
+import { getEventCategoryLabel } from '../utils/eventCategory';
 
 interface ScannerViewProps {
   activeEvent: EventItem | null;
@@ -149,11 +150,11 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         const updated = events.find((ev) => ev.id === prev.id);
         if (updated && updated.status !== 'OPEN') {
           setClosedSessionNotice(
-            `Sesi "${updated.name}" telah ditutup. Pengimbasan dihentikan secara automatik.`
+            `Session "${updated.name}" has been closed. Scanning stopped automatically.`
           );
         } else if (!updated && events.length > 0) {
           setClosedSessionNotice(
-            `Sesi "${prev.name}" tidak lagi aktif. Pengimbasan dihentikan.`
+            `Session "${prev.name}" is no longer active. Scanning stopped.`
           );
         }
       }
@@ -410,7 +411,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           <Lock className="w-4 h-4 text-rose-400 shrink-0" />
           <span>
             {authorizationError ||
-              'Akaun anda tidak mempunyai kebenaran operasi untuk merekod imbasan kehadiran.'}
+              'Your account does not have operational permission to record attendance scans.'}
           </span>
         </div>
       </div>
@@ -426,12 +427,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                Pengimbas QR Kehadiran
+                Attendance QR Scanner
               </span>
               <span className="text-slate-400 text-xs">Server-Confirmed Transaction</span>
             </div>
             <h2 className="text-xl font-bold tracking-tight text-white">
-              Pengimbas Identiti Staf (Staff QR Scanner)
+              Staff QR Scanner
             </h2>
           </div>
 
@@ -441,7 +442,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 htmlFor="scanner-pause-select"
                 className="bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-300 flex items-center gap-1.5"
               >
-                <span>Jeda imbasan:</span>
+                <span>Scan pause:</span>
                 <select
                   id="scanner-pause-select"
                   value={pauseSeconds}
@@ -466,7 +467,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 }`}
               >
                 {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-                <span>{soundEnabled ? 'Bunyi Aktif' : 'Bunyi Bisu'}</span>
+                <span>{soundEnabled ? 'Sound On' : 'Sound Muted'}</span>
               </button>
             </div>
           )}
@@ -490,7 +491,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         {(uiState === 'SELECT_REQUIRED' || uiState === 'SESSION_SELECTED') && (
           <div id="scanner-session-selector-panel" className="space-y-1.5">
             <label htmlFor="scanner-session-select" className="block text-xs font-semibold text-slate-200">
-              Pilih Sesi untuk Peranti Ini
+              Select Session for This Device
             </label>
             <select
               id="scanner-session-select"
@@ -498,7 +499,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               onChange={(event) => handleSessionSelectionChange(event.target.value)}
               className="w-full min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
             >
-              <option value="">Pilih sesi aktif...</option>
+              <option value="">Select active session...</option>
               {eligibleOpenEvents.map((event) => (
                 <option key={event.id} value={event.id}>
                   {event.name}
@@ -507,8 +508,8 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             </select>
             <p className="text-[11px] text-slate-400">
               {uiState === 'SELECT_REQUIRED'
-                ? 'Pilih sesi OPEN sebelum memulakan pengimbasan.'
-                : 'Pilihan disimpan pada pelayar ini. Anda boleh menukar sesi aktif pada bila-bila masa.'}
+                ? 'Select an OPEN session before starting to scan.'
+                : 'Selection is saved in this browser. You can switch the active session at any time.'}
             </p>
           </div>
         )}
@@ -521,10 +522,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
               </span>
               <div className="min-w-0">
-                <span className="text-emerald-400 font-bold uppercase tracking-wider">KONTEKS EVENT AKTIF: </span>
+                <span className="text-emerald-400 font-bold uppercase tracking-wider">ACTIVE EVENT CONTEXT: </span>
                 <span className="text-white font-semibold break-words">{authorizedActiveEvent.name}</span>
                 {authorizedActiveEvent.category && (
-                  <span className="text-slate-400 ml-2 font-mono">({authorizedActiveEvent.category})</span>
+                  <span className="text-slate-400 ml-2 font-mono">({getEventCategoryLabel(authorizedActiveEvent)})</span>
                 )}
               </div>
             </div>
@@ -545,12 +546,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           </div>
 
           <div className="max-w-md mx-auto space-y-2">
-            <h3 className="text-lg font-bold text-white tracking-tight">Tiada Sesi Aktif</h3>
+            <h3 className="text-lg font-bold text-white tracking-tight">No Active Session</h3>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Buat masa ini tiada sesi kehadiran yang dibuka untuk pengimbasan.
+              There is currently no open attendance session available for scanning.
             </p>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Sesi kehadiran perlu diwujudkan dan diaktifkan oleh pentadbir sebelum proses imbasan boleh dimulakan.
+              An attendance session must be created and activated by an administrator before scanning can begin.
             </p>
           </div>
 
@@ -562,7 +563,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={onGoToEvents}
                 className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-5 py-2.5 rounded-xl shadow-md transition-colors cursor-pointer"
               >
-                <span>Lihat Pengurusan Sesi</span>
+                <span>Go to Events</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : onGoToDashboard ? (
@@ -572,7 +573,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 onClick={onGoToDashboard}
                 className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-5 py-2.5 rounded-xl shadow-md transition-colors cursor-pointer"
               >
-                <span>Lihat Status Operasi</span>
+                <span>View Operational Status</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
@@ -581,7 +582,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-slate-300"
               >
                 <Info className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span>Peranti pengimbas sedia. Sesi terbuka akan muncul secara automatik apabila diaktifkan pentadbir.</span>
+                <span>Scanner device is ready. Open sessions will appear automatically once activated by an administrator.</span>
               </div>
             )}
           </div>
@@ -603,12 +604,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 }`}
               >
                 <Keyboard className="w-4 h-4" />
-                <span>Simulasi & Carian Kad</span>
+                <span>Simulator & Card Lookup</span>
               </button>
             ) : (
               <div className="flex-1 py-2 text-xs font-semibold rounded-lg text-slate-500 flex items-center justify-center space-x-1.5">
                 <Lock className="w-3.5 h-3.5" />
-                <span>Simulasi (Admin Sahaja)</span>
+                <span>Simulator (Admin Only)</span>
               </div>
             )}
 
@@ -623,7 +624,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               }`}
             >
               <Camera className="w-4 h-4" />
-              <span>Kamera Live QR</span>
+              <span>Live QR Camera</span>
             </button>
           </div>
 
@@ -636,16 +637,16 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-2 z-20 px-4 text-center">
                     <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin" />
                     <span className="font-bold text-sm">
-                      {isSubmitting ? 'Mengesahkan transaksi Firestore...' : 'Imbasan direkod. Sila alihkan kod QR...'}
+                      {isSubmitting ? 'Confirming Firestore transaction...' : 'Scan recorded. Please move the QR code away...'}
                     </span>
-                    {!isSubmitting && <span className="text-xs text-slate-400">Jeda automatik ({pauseCountdown}s)</span>}
+                    {!isSubmitting && <span className="text-xs text-slate-400">Auto-pause ({pauseCountdown}s)</span>}
                   </div>
                 )}
               </div>
 
               {holdingSameQrHint && !isPaused && !isSubmitting && (
                 <div className="bg-amber-950/50 border border-amber-500/40 rounded-xl px-3.5 py-2 text-xs text-amber-200 text-center">
-                  Kod QR yang sama masih di hadapan kamera. Sila alihkan kad seketika sebelum imbasan seterusnya.
+                  The same QR code is still in front of the camera. Please move the card away briefly before the next scan.
                 </div>
               )}
 
@@ -662,7 +663,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                       className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white px-3 py-1.5 rounded-lg font-medium cursor-pointer inline-flex items-center gap-1.5"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Cuba Semula Kamera</span>
+                      <span>Retry Camera</span>
                     </button>
                     {canUseSimulator && (
                       <button
@@ -670,7 +671,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                         onClick={() => setScanMode('SIMULATOR')}
                         className="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg font-medium cursor-pointer"
                       >
-                        Guna Mod Simulasi / Manual Admin
+                        Use Admin Simulator / Manual Mode
                       </button>
                     )}
                   </div>
@@ -683,7 +684,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
             <div className="space-y-6">
               <div className="max-w-md mx-auto space-y-2">
                 <label className="text-xs font-semibold text-slate-300 block">
-                  Masukkan / Tampal Kod QR Staf (Contoh: <code className="text-indigo-400">{qrPrefix}|ST001</code>)
+                  Enter / Paste Staff QR Code (Example: <code className="text-indigo-400">{qrPrefix}|ST001</code>)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -712,15 +713,15 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                     disabled={!manualCode.trim() || isPaused || isSubmitting}
                     className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer shrink-0"
                   >
-                    Imbas
+                    Scan
                   </button>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-300">Pilih Staf Untuk Diimbas (Permanent QR Identity):</span>
-                  <span className="text-slate-400">Klik kad staf untuk imbas QR</span>
+                  <span className="font-bold text-slate-300">Select Staff to Scan (Permanent QR Identity):</span>
+                  <span className="text-slate-400">Click a staff card to scan QR</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -787,7 +788,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                   {scanResult.staff && (
                     <div className="pt-2 flex flex-wrap items-center gap-3 border-t border-white/10 mt-2">
                       <div className="text-xs">
-                        <span className="opacity-70">Nama Staf: </span>
+                        <span className="opacity-70">Staff Name: </span>
                         <span className="font-bold">{formatDisplayName(scanResult.staff.name)}</span>
                       </div>
                       <span className="opacity-40">•</span>

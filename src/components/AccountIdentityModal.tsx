@@ -40,12 +40,12 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
             </div>
             <div>
               <h2 id="account-identity-title" className="text-sm font-bold text-white">
-                Identiti Akaun & Pautan Pembekal
+                Account Identity &amp; Linked Providers
               </h2>
               <p className="text-[11px] text-slate-400">
                 {microsoftAuthEnabled || hasMicrosoft
-                  ? 'Pengurusan pautan Microsoft 365 dan Google pada UID yang sama'
-                  : 'Maklumat identiti pengesahan Google pada UID semasa'}
+                  ? 'Manage Microsoft 365 and Google links on the same UID'
+                  : 'Google authentication identity details for the current UID'}
               </p>
             </div>
           </div>
@@ -56,7 +56,7 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
               onClose();
             }}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
-            aria-label="Tutup dialog identiti"
+            aria-label="Close identity dialog"
           >
             <X className="w-4 h-4" />
           </button>
@@ -64,23 +64,23 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
 
         <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-400">Emel Disahkan:</span>
+            <span className="text-slate-400">Verified Email:</span>
             <span className="text-white font-semibold truncate">{user.email}</span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-400">Sesi Aktif Melalui:</span>
+            <span className="text-slate-400">Active Session Via:</span>
             <span className="font-semibold text-indigo-300">
               {activeSignInProvider === 'microsoft.com' ? 'Microsoft 365' : 'Google'}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-400">UID Firebase:</span>
+            <span className="text-slate-400">Firebase UID:</span>
             <span className="font-mono text-[11px] text-slate-300 truncate max-w-[210px]">{user.uid}</span>
           </div>
         </div>
 
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-slate-300">Pembekal Dipautkan:</div>
+          <div className="text-[11px] font-semibold text-slate-300">Linked Providers:</div>
           <div className={`grid gap-2 ${microsoftAuthEnabled || hasMicrosoft ? 'grid-cols-2' : 'grid-cols-1'}`}>
             {(microsoftAuthEnabled || hasMicrosoft) && (
               <div
@@ -91,7 +91,7 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
                 }`}
               >
                 <span className="font-semibold">Microsoft 365</span>
-                <span>{hasMicrosoft ? 'Aktif' : 'Belum'}</span>
+                <span>{hasMicrosoft ? 'Active' : 'Not linked'}</span>
               </div>
             )}
             <div
@@ -102,7 +102,7 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
               }`}
             >
               <span className="font-semibold">Google</span>
-              <span>{hasGoogle ? 'Aktif' : 'Belum'}</span>
+              <span>{hasGoogle ? 'Active' : 'Not linked'}</span>
             </div>
           </div>
         </div>
@@ -132,7 +132,7 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
         {microsoftAuthEnabled && !hasMicrosoft && (
           <div className="space-y-2.5 pt-1">
             <p className="text-[11px] leading-relaxed text-slate-400">
-              Pautkan akaun rasmi Microsoft 365 MARA ke UID ini supaya semua keahlian dan peranan institusi sedia ada kekal tanpa menggabungkan akaun secara automatik.
+              Link your official Microsoft 365 MARA account to this UID so all existing institution memberships and roles remain intact without automatically merging accounts.
             </p>
             <button
               type="button"
@@ -141,7 +141,7 @@ export const AccountIdentityModal: React.FC<AccountIdentityModalProps> = ({ isOp
               className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold py-2.5 px-4 rounded-xl flex items-center justify-center space-x-2 cursor-pointer"
             >
               <Link2 className="w-4 h-4" />
-              <span>{isLinkingMicrosoft ? 'Sedang Memautkan Microsoft 365...' : 'Pautkan Microsoft 365'}</span>
+              <span>{isLinkingMicrosoft ? 'Linking Microsoft 365...' : 'Link Microsoft 365'}</span>
             </button>
           </div>
         )}

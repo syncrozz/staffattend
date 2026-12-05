@@ -151,7 +151,7 @@ test('Account conflict and popup cancellation errors map to clear recovery guida
     'signin'
   );
   assert.equal(conflictSignIn.isAccountConflict, true);
-  assert.match(conflictSignIn.message, /Pautkan Microsoft 365/);
+  assert.match(conflictSignIn.message, /Link Microsoft 365/);
 
   const conflictLink = mapAuthError(
     { code: 'auth/credential-already-in-use' },
@@ -159,7 +159,7 @@ test('Account conflict and popup cancellation errors map to clear recovery guida
     'link'
   );
   assert.equal(conflictLink.isAccountConflict, true);
-  assert.match(conflictLink.message, /UID Firebase yang berbeza/);
+  assert.match(conflictLink.message, /different Firebase UID/);
 
   const popupClosed = mapAuthError({ code: 'auth/popup-closed-by-user' }, 'microsoft.com', 'signin');
   assert.equal(popupClosed.isCancellation, true);
@@ -197,7 +197,7 @@ test('AuthContext preserves Microsoft implementation behind gate and LoginView s
   assert.match(authContext, /if\s*\(!getMicrosoftAuthEnabled\(\)\)/);
 
   assert.match(loginView, /id="login-google-btn"/);
-  assert.match(loginView, /Log Masuk dengan Google/);
+  assert.match(loginView, /Sign In with Google/);
   assert.match(loginView, /\{microsoftAuthEnabled && \(/);
   assert.match(loginView, /id="login-microsoft-btn"/);
   assert.match(loginView, /Default Deny \+ Tenant Isolated/);

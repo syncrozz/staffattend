@@ -61,7 +61,7 @@ export function resolveScannerViewState(params: {
       eligibleOpenEvents: [],
       authorizedActiveEvent: null,
       authorizationError:
-        'Peranan anda tidak mempunyai kebenaran untuk mengimbas atau merekod kehadiran.'
+        'Your role does not have permission to scan or record attendance.'
     };
   }
 
@@ -71,7 +71,7 @@ export function resolveScannerViewState(params: {
       eligibleOpenEvents: [],
       authorizedActiveEvent: null,
       authorizationError:
-        'Institusi ini sedang digantung. Pengimbasan kehadiran tidak dibenarkan.'
+        'This institution is currently suspended. Attendance scanning is not permitted.'
     };
   }
 
@@ -102,12 +102,12 @@ export function resolveScannerViewState(params: {
     }
 
     const authorizationError = !matchesInstitution
-      ? 'Sesi yang dipilih tidak tergolong dalam institusi aktif ini dan telah dinyahaktifkan.'
+      ? 'The selected session does not belong to this active institution and has been deselected.'
       : candidate.status !== 'OPEN'
       ? null
       : isDepartmentManager
-      ? 'Sesi yang dipilih berada di luar skop jabatan seliaan anda dan telah dinyahaktifkan.'
-      : 'Anda tidak mempunyai kebenaran untuk mengimbas bagi sesi ini.';
+      ? 'The selected session is outside your managed department scope and has been deselected.'
+      : 'You do not have permission to scan for this session.';
 
     return {
       uiState: eligibleOpenEvents.length === 0 ? 'NO_ACTIVE_SESSION' : 'SELECT_REQUIRED',
@@ -123,7 +123,7 @@ export function resolveScannerViewState(params: {
       eligibleOpenEvents,
       authorizedActiveEvent: null,
       authorizationError:
-        'Sesi yang dipilih tidak sah atau tidak lagi tersedia untuk institusi ini.'
+        'The selected session is invalid or no longer available for this institution.'
     };
   }
 

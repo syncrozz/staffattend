@@ -76,19 +76,19 @@ test('STATE A: No OPEN session displays clean Empty State for Admin and hides sc
   });
 
   // Page title & Empty State requirements
-  assert.match(html, /Pengimbas Identiti Staf \(Staff QR Scanner\)/);
+  assert.match(html, /Staff QR Scanner/);
   assert.match(html, /id="scanner-empty-state"/);
-  assert.match(html, /Tiada Sesi Aktif/);
+  assert.match(html, /No Active Session/);
   assert.match(
     html,
-    /Buat masa ini tiada sesi kehadiran yang dibuka untuk pengimbasan\./
+    /There is currently no open attendance session available for scanning\./
   );
   assert.match(
     html,
-    /Sesi kehadiran perlu diwujudkan dan diaktifkan oleh pentadbir sebelum proses imbasan boleh dimulakan\./
+    /An attendance session must be created and activated by an administrator before scanning can begin\./
   );
   assert.match(html, /id="scanner-empty-action-btn"/);
-  assert.match(html, /Lihat Pengurusan Sesi/);
+  assert.match(html, /Go to Events/);
 
   // Hidden irrelevant controls & no alarming red error banner
   assert.doesNotMatch(html, /id="scanner-session-select"/);
@@ -96,7 +96,7 @@ test('STATE A: No OPEN session displays clean Empty State for Admin and hides sc
   assert.doesNotMatch(html, /id="scanner-mode-sim-btn"/);
   assert.doesNotMatch(html, /id="scanner-mode-camera-btn"/);
   assert.doesNotMatch(html, /id="scanner-pause-select"/);
-  assert.doesNotMatch(html, /Bunyi Aktif|Bunyi Bisu/);
+  assert.doesNotMatch(html, /Sound On|Sound Muted/);
   assert.doesNotMatch(html, /bg-rose-950/);
 });
 
@@ -109,9 +109,9 @@ test('STATE A: Ordinary Operator sees safe navigation button instead of admin se
   });
 
   assert.match(html, /id="scanner-empty-state"/);
-  assert.match(html, /Tiada Sesi Aktif/);
-  assert.match(html, /Lihat Status Operasi/);
-  assert.doesNotMatch(html, /Lihat Pengurusan Sesi/);
+  assert.match(html, /No Active Session/);
+  assert.match(html, /View Operational Status/);
+  assert.doesNotMatch(html, /Go to Events/);
   assert.doesNotMatch(html, /id="scanner-session-select"/);
   assert.doesNotMatch(html, /id="html5qr-code-full-region"/);
 });
@@ -137,9 +137,9 @@ test('STATE B: Single OPEN session does NOT auto-select and keeps camera/control
     activeEvent: null
   });
 
-  assert.match(html, /Pilih Sesi untuk Peranti Ini/);
+  assert.match(html, /Select Session for This Device/);
   assert.match(html, /id="scanner-session-select"/);
-  assert.match(html, /Pilih sesi OPEN sebelum memulakan pengimbasan\./);
+  assert.match(html, /Select an OPEN session before starting to scan\./);
   assert.match(html, /Taklimat Pagi/);
   // Must not auto-select the option
   assert.doesNotMatch(html, /<option value="ev-1" selected=""/);
@@ -147,7 +147,7 @@ test('STATE B: Single OPEN session does NOT auto-select and keeps camera/control
   assert.doesNotMatch(html, /id="html5qr-code-full-region"/);
   assert.doesNotMatch(html, /id="scanner-mode-sim-btn"/);
   assert.doesNotMatch(html, /id="scanner-pause-select"/);
-  assert.doesNotMatch(html, /KONTEKS EVENT AKTIF/);
+  assert.doesNotMatch(html, /ACTIVE EVENT CONTEXT/);
 });
 
 test('STATE B: Multiple OPEN sessions lists only eligible OPEN sessions for the active institution', () => {
@@ -195,11 +195,11 @@ test('STATE C: Selected OPEN session displays active banner, switch dropdown, pa
   assert.match(htmlAdmin, /OPEN/);
   assert.match(htmlAdmin, /id="scanner-session-select"/);
   assert.match(htmlAdmin, /id="scanner-pause-select"/);
-  assert.match(htmlAdmin, /Bunyi Aktif/);
+  assert.match(htmlAdmin, /Sound On/);
   assert.match(htmlAdmin, /id="scanner-mode-camera-btn"/);
-  assert.match(htmlAdmin, /Kamera Live QR/);
+  assert.match(htmlAdmin, /Live QR Camera/);
   assert.match(htmlAdmin, /id="scanner-mode-sim-btn"/);
-  assert.match(htmlAdmin, /Simulasi &amp; Carian Kad/);
+  assert.match(htmlAdmin, /Simulator &amp; Card Lookup/);
   assert.match(htmlAdmin, /id="html5qr-code-full-region"/);
 
   // Operator must not get simulator controls even when session is selected
@@ -211,7 +211,7 @@ test('STATE C: Selected OPEN session displays active banner, switch dropdown, pa
     allowManualOverride: true
   });
   assert.doesNotMatch(htmlOperator, /id="scanner-mode-sim-btn"/);
-  assert.match(htmlOperator, /Simulasi \(Admin Sahaja\)/);
+  assert.match(htmlOperator, /Simulator \(Admin Only\)/);
   assert.match(htmlOperator, /id="html5qr-code-full-region"/);
 });
 
@@ -261,7 +261,7 @@ test('State transitions safely reject CLOSED sessions, invalid selections, and c
   });
   assert.equal(crossInst.uiState, 'SELECT_REQUIRED');
   assert.equal(crossInst.authorizedActiveEvent, null);
-  assert.match(crossInst.authorizationError || '', /tidak tergolong dalam institusi aktif ini/);
+  assert.match(crossInst.authorizationError || '', /does not belong to this active institution/);
 
   // Case 4: Unauthorized operator / suspended institution blocks all scanning
   const unauthorized = resolveScannerViewState({
@@ -281,7 +281,7 @@ test('State transitions safely reject CLOSED sessions, invalid selections, and c
     isInstitutionActive: false
   });
   assert.match(suspendedHtml, /role="alert"/);
-  assert.match(suspendedHtml, /digantung/);
+  assert.match(suspendedHtml, /suspended/);
   assert.doesNotMatch(suspendedHtml, /id="html5qr-code-full-region"/);
 });
 

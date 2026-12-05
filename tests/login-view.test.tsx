@@ -19,9 +19,9 @@ test('TEST A — Microsoft Disabled: renders Google primary login without Micros
   );
 
   assert.match(html, /STAFF.*ATTEND/);
-  assert.match(html, /Platform Kehadiran Multi-Institusi \(SES v4\.5\)/);
+  assert.match(html, /Multi-Institution Attendance Platform \(SES v4\.5\)/);
   assert.match(html, /id="login-google-btn"/);
-  assert.match(html, /Log Masuk dengan Google/);
+  assert.match(html, /Sign In with Google/);
   assert.match(html, /Default Deny \+ Tenant Isolated/);
   assert.match(html, /syncrozzstaffattend/);
 
@@ -46,9 +46,9 @@ test('TEST B — Microsoft Enabled: renders Microsoft login alongside Google log
   );
 
   assert.match(html, /id="login-google-btn"/);
-  assert.match(html, /Log Masuk dengan Google/);
+  assert.match(html, /Sign In with Google/);
   assert.match(html, /id="login-microsoft-btn"/);
-  assert.match(html, /Log Masuk dengan Microsoft/);
+  assert.match(html, /Sign In with Microsoft/);
   assert.match(html, /Sambungan rangkaian ke pelayan Microsoft 365 gagal\./);
   assert.doesNotMatch(html, /login\.microsoftonline\.com/i);
   assert.doesNotMatch(html, /Authorized Domains/i);

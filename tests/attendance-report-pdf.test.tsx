@@ -88,7 +88,7 @@ test('generateAttendanceReportPdf creates a genuine standalone PDF in MATRIX mod
   assert.equal(result.totalPages, 1);
   assert.equal(result.totalStaff, 2);
   assert.equal(result.totalEvents, 1);
-  assert.match(result.filename, /^staffattend-kpmbp-matriks-kehadiran-akademik-2026-11-01_hingga_2026-11-30\.pdf$/);
+  assert.match(result.filename, /^staffattend-kpmbp-attendance-matrix-akademik-2026-11-01_to_2026-11-30\.pdf$/);
 
   const bytes = new Uint8Array(result.buffer);
   const rawPdfText = new TextDecoder('latin1').decode(bytes);
@@ -99,10 +99,10 @@ test('generateAttendanceReportPdf creates a genuine standalone PDF in MATRIX mod
 
   // Institution & report metadata present
   assert.ok(pdfText.includes('Kolej Profesional MARA Beranang (KPMBP)'));
-  assert.ok(pdfText.includes('LAPORAN KEHADIRAN STAF - MATRIKS KEHADIRAN'));
-  assert.ok(pdfText.includes('Pengurus Jabatan'));
-  assert.ok(pdfText.includes('Skop Dibenarkan: Jabatan Akademik'));
-  assert.ok(pdfText.includes('boleh dibaca tanpa log masuk'));
+  assert.ok(pdfText.includes('STAFF ATTENDANCE REPORT - ATTENDANCE MATRIX'));
+  assert.ok(pdfText.includes('Department Manager'));
+  assert.ok(pdfText.includes('Authorized Scope: Department Akademik'));
+  assert.ok(pdfText.includes('readable without sign-in'));
 
   // Authorized department data present
   assert.ok(pdfText.includes('ST001'));
@@ -192,16 +192,16 @@ test('generateAttendanceReportPdf creates a genuine standalone PDF in DEPARTMENT
 
   assert.ok(result.buffer instanceof ArrayBuffer);
   assert.ok(result.totalPages >= 1);
-  assert.match(result.filename, /^staffattend-kpmbp-ringkasan-jabatan-2026-11-29\.pdf$/);
+  assert.match(result.filename, /^staffattend-kpmbp-department-summary-2026-11-29\.pdf$/);
 
   const pdfText = new TextDecoder('latin1').decode(new Uint8Array(result.buffer));
   assert.ok(pdfText.startsWith('%PDF-'));
   assert.ok(pdfText.includes('%%EOF'));
-  assert.ok(pdfText.includes('RINGKASAN MENGIKUT JABATAN'));
-  assert.ok(pdfText.includes('Pentadbir Institusi'));
-  assert.ok(pdfText.includes('Skop Dibenarkan: Seluruh Institusi'));
-  assert.ok(pdfText.includes('Jabatan: Akademik'));
-  assert.ok(pdfText.includes('Jabatan: Kewangan'));
+  assert.ok(pdfText.includes('SUMMARY BY DEPARTMENT'));
+  assert.ok(pdfText.includes('Institution Admin'));
+  assert.ok(pdfText.includes('Authorized Scope: Entire Institution'));
+  assert.ok(pdfText.includes('Department: Akademik'));
+  assert.ok(pdfText.includes('Department: Kewangan'));
 });
 
 test('generateAttendanceReportPdf paginates cleanly across multiple event column chunks and many staff rows', () => {
@@ -257,9 +257,9 @@ test('generateAttendanceReportPdf paginates cleanly across multiple event column
 
   assert.ok(result.totalPages >= 4, `Expected multi-page PDF, got ${result.totalPages}`);
   const pdfText = new TextDecoder('latin1').decode(new Uint8Array(result.buffer!));
-  assert.ok(pdfText.includes(`Halaman 1 / ${result.totalPages}`));
-  assert.ok(pdfText.includes(`Halaman ${result.totalPages} / ${result.totalPages}`));
-  assert.ok(pdfText.includes('Bahagian Sesi 2 daripada 2'));
+  assert.ok(pdfText.includes(`Page 1 / ${result.totalPages}`));
+  assert.ok(pdfText.includes(`Page ${result.totalPages} / ${result.totalPages}`));
+  assert.ok(pdfText.includes('Session Section 2 of 2'));
 });
 
 test('buildAttendanceReportPdfFilename sanitizes institution code and department safely', () => {
@@ -274,7 +274,7 @@ test('buildAttendanceReportPdfFilename sanitizes institution code and department
 
   assert.equal(
     filename,
-    'staffattend-kpm-bp-1-matriks-kehadiran-jabatan-sains-matematik-2026-11-01_hingga_2026-11-30.pdf'
+    'staffattend-kpm-bp-1-attendance-matrix-jabatan-sains-matematik-2026-11-01_to_2026-11-30.pdf'
   );
 });
 
@@ -294,7 +294,7 @@ test('Stage 3 wiring enforces backend authorization on all exports with no publi
 
   // ReportsView exposes PDF download button and error alert
   assert.match(reportsViewSource, /id="reports-export-pdf-btn"/);
-  assert.match(reportsViewSource, /Muat Turun PDF/);
+  assert.match(reportsViewSource, /Download PDF/);
   assert.match(reportsViewSource, /id="reports-export-error-banner"/);
 
   // Every export handler calls fetchAuthorizedAttendanceReport

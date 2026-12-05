@@ -39,7 +39,7 @@ export async function fetchAuthorizedAttendanceReport(
     throw new Error(
       extractCallableErrorMessage(
         error,
-        'Gagal mendapatkan data laporan yang dibenarkan daripada pelayan.'
+        'Failed to retrieve authorized report data from the server.'
       )
     );
   }

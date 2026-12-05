@@ -182,12 +182,12 @@ test('workflow optimization enforces contextual report navigation, progressive d
   assert.match(appSource, /setActiveTab\('reports'\)/);
 
   // 2. EventManagementView: clean cards + contextual Lihat Laporan + secondary ID inside detail modal
-  assert.match(eventMgmtSource, /Aktifkan Acara/);
-  assert.match(eventMgmtSource, /Tutup Acara/);
-  assert.match(eventMgmtSource, /Lihat Laporan/);
-  assert.match(eventMgmtSource, /Buka Semula/);
-  assert.match(eventMgmtSource, /Arkibkan/);
-  assert.match(eventMgmtSource, /Padam Acara/);
+  assert.match(eventMgmtSource, /Activate Session/);
+  assert.match(eventMgmtSource, /Close Session/);
+  assert.match(eventMgmtSource, /View Report/);
+  assert.match(eventMgmtSource, /Reopen/);
+  assert.match(eventMgmtSource, /Archive/);
+  assert.match(eventMgmtSource, /Delete Event/);
   const gridStart = eventMgmtSource.indexOf('{/* Events List Grid */}');
   const createModalStart = eventMgmtSource.indexOf('{/* Modal: Create New Event */}', gridStart);
   const gridMarkup = eventMgmtSource.slice(gridStart, createModalStart);
@@ -195,21 +195,21 @@ test('workflow optimization enforces contextual report navigation, progressive d
   assert.match(eventMgmtSource.slice(createModalStart), /ID:\s*\{selectedEventForDetail\.id\}/);
 
   // 3. DashboardView: contextual Lihat Laporan + progressive disclosure simulator
-  assert.match(dashboardSource, /Lihat Laporan/);
-  assert.match(dashboardSource, /Ujian Imbasan Pantas \(Admin Sahaja\)/);
+  assert.match(dashboardSource, /View Report/);
+  assert.match(dashboardSource, /Quick Scan Simulator \(Admin Only\)/);
   assert.match(dashboardSource, /showSimulator/);
 
   // 4. ReportsView: Default spotlight + single-event compact summary + progressive disclosure triggers
-  assert.match(reportsSource, /LAPORAN KEHADIRAN/);
+  assert.match(reportsSource, /ATTENDANCE REPORT/);
   assert.match(reportsSource, /Backup Data/);
-  assert.match(reportsSource, /Penapis/);
+  assert.match(reportsSource, /Filters/);
   assert.match(reportsSource, /reports-search-toggle-btn/);
-  assert.match(reportsSource, /Cetak/);
-  assert.match(reportsSource, /Eksport/);
-  assert.match(reportsSource, /Jumlah Layak/);
-  assert.match(reportsSource, /Jumlah Hadir/);
-  assert.match(reportsSource, /Jumlah Tidak Hadir/);
-  assert.match(reportsSource, /Peratus Kehadiran/);
+  assert.match(reportsSource, /Print/);
+  assert.match(reportsSource, /Export/);
+  assert.match(reportsSource, /Total Eligible/);
+  assert.match(reportsSource, /Total Present/);
+  assert.match(reportsSource, /Total Absent/);
+  assert.match(reportsSource, /Attendance Rate/);
   assert.match(reportsSource, /reports-last-closed-card/);
   assert.match(reportsSource, /reports-no-closed-event-empty/);
 });
@@ -234,9 +234,9 @@ test('admin can rename event titles via Pencil trigger backed by updateSessionNa
 
   assert.match(eventMgmtSource, /Pencil/);
   assert.match(eventMgmtSource, /onRenameEvent/);
-  assert.match(eventMgmtSource, /Ubah tajuk acara/);
+  assert.match(eventMgmtSource, /Rename event/);
   assert.match(eventMgmtSource, /handleSubmitRename/);
-  assert.match(eventMgmtSource, /Tutup mesej ralat/);
+  assert.match(eventMgmtSource, /Dismiss error message/);
 
   assert.match(reportsSource, /eventNameMap\.get\(rec\.eventId\)\s*\|\|\s*rec\.eventName/);
 });

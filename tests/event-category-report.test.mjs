@@ -67,16 +67,16 @@ const filters = {
 
 test('category helpers resolve labels and legacy uncategorised sessions', () => {
   assert.deepEqual([...EVENT_CATEGORIES], ['Mesyuarat', 'Program', 'Kursus', 'Taklimat', 'Aktiviti', 'Lain-lain']);
-  assert.equal(getEventCategoryLabel(events[0]), 'Mesyuarat');
-  assert.equal(getEventCategoryLabel(events[2]), 'Tidak Dikategorikan');
-  assert.equal(getEventCategoryLabel({ category: 'Bogus' }), 'Tidak Dikategorikan');
+  assert.equal(getEventCategoryLabel(events[0]), 'Meeting');
+  assert.equal(getEventCategoryLabel(events[2]), 'Uncategorized');
+  assert.equal(getEventCategoryLabel({ category: 'Bogus' }), 'Uncategorized');
   assert.equal(eventMatchesCategoryFilter(events[2], UNCATEGORIZED_FILTER), true);
   assert.equal(eventMatchesCategoryFilter(events[0], UNCATEGORIZED_FILTER), false);
   assert.equal(eventMatchesCategoryFilter(events[1], 'ALL'), true);
-  assert.equal(getCategoryFilterLabel('ALL'), 'Semua Jenis Aktiviti');
+  assert.equal(getCategoryFilterLabel('ALL'), 'All Activity Types');
   assert.equal(toFilenameSegment('ALL'), '');
-  assert.equal(toFilenameSegment('Kursus'), '_Kursus');
-  assert.equal(toFilenameSegment(UNCATEGORIZED_FILTER), '_Tidak_Dikategorikan');
+  assert.equal(toFilenameSegment('Kursus'), '_Course');
+  assert.equal(toFilenameSegment(UNCATEGORIZED_FILTER), '_Uncategorized');
 });
 
 test('filterByEventCategory narrows both events and attendance records', () => {
@@ -99,7 +99,7 @@ test('summarizeMatrixByCategory computes attendance % per activity type', () => 
   assert.equal(byKey.Kursus.totalPresent, 1);
   assert.equal(byKey.Kursus.totalEligible, 2);
   assert.equal(byKey.Kursus.attendancePercentage, 50);
-  assert.equal(byKey[UNCATEGORIZED_FILTER].label, 'Tidak Dikategorikan');
+  assert.equal(byKey[UNCATEGORIZED_FILTER].label, 'Uncategorized');
 });
 
 test('backend draft builder stores only valid categories', () => {
@@ -129,7 +129,7 @@ test('reports UI and session form wire up the activity type filter', () => {
   assert.match(reports, /id="reports-filter-category"/);
   assert.match(reports, /id="reports-category-breakdown"/);
   assert.match(reports, /applyCategoryToReportData/);
-  assert.match(eventMgmt, /Jenis Aktiviti \*/);
+  assert.match(eventMgmt, /Activity Type \*/);
   assert.match(eventMgmt, /category: formData\.category/);
   assert.match(fnIndex, /normalizeEventCategory\(rawCategory\)/);
 });

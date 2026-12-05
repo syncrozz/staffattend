@@ -68,52 +68,52 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   }[] = [
     {
       id: 'dashboard',
-      label: 'Pusat Operasi',
+      label: 'Dashboard',
       icon: LayoutDashboard,
       visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'scanner',
-      label: 'Pengimbas QR',
+      label: 'QR Scanner',
       icon: QrCode,
-      badge: activeEventName ? 'AKTIF' : undefined,
+      badge: activeEventName ? 'ACTIVE' : undefined,
       visible: hasActiveInstitution && canScan
     },
     {
       id: 'events',
-      label: 'Pengurusan Event',
+      label: 'Events',
       icon: Calendar,
       visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'staff',
-      label: 'Direktori Staf & QR',
+      label: 'Staff Directory',
       icon: Users,
       visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'reports',
-      label: 'Laporan Kehadiran',
+      label: 'Attendance Reports',
       icon: FileText,
       badge: todayCount > 0 ? todayCount : undefined,
       visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
       id: 'institution',
-      label: 'Tetapan Institusi',
+      label: 'Institution Settings',
       icon: Settings,
       visible: hasActiveInstitution && canManageInstitution
     },
     {
       id: 'platform',
-      label: 'Konsol Platform',
+      label: 'Platform Admin',
       icon: ShieldCheck,
       badge: 'OWNER',
       visible: isPlatformOwner
     },
     {
       id: 'concept',
-      label: 'Panduan Konsep',
+      label: 'Concept Guide',
       icon: BookOpen,
       visible: true
     }
@@ -125,7 +125,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     <nav
       ref={navRef}
       id="main-sidebar-nav"
-      aria-label="Navigasi Utama"
+      aria-label="Main Navigation"
       data-captions-visible={isExpanded ? 'true' : 'false'}
       onMouseEnter={() => setIsExpanded(true)}
       onMouseLeave={() => setIsExpanded(false)}
@@ -187,7 +187,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                     {item.badge !== undefined && (
                       <span
                         className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold shrink-0 ${
-                          item.badge === 'AKTIF'
+                          item.badge === 'ACTIVE'
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                             : item.badge === 'OWNER'
                             ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
@@ -201,7 +201,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                     )}
                   </span>
 
-                  {!isExpanded && item.badge === 'AKTIF' && (
+                  {!isExpanded && item.badge === 'ACTIVE' && (
                     <span
                       aria-hidden="true"
                       className="hidden md:block absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-slate-900"

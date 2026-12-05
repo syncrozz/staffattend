@@ -26,9 +26,9 @@ test('SidebarNav renders horizontally scrollable icon and caption bar on mobile 
   assert.match(html, /flex-nowrap/);
   assert.match(html, /overflow-x-auto/);
   assert.match(html, /id="nav-tab-dashboard"/);
-  assert.match(html, /aria-label="Pusat Operasi"/);
-  assert.match(html, /aria-label="Pengimbas QR"/);
-  assert.match(html, /aria-label="Tetapan Institusi"/);
+  assert.match(html, /aria-label="Dashboard"/);
+  assert.match(html, /aria-label="QR Scanner"/);
+  assert.match(html, /aria-label="Institution Settings"/);
   // Mobile captions are visible (< md) while hidden on desktop (md:hidden) by default
   assert.match(html, /id="nav-caption-dashboard"[^>]*class="flex md:hidden/);
   assert.match(html, /data-captions-visible="false"/);
