@@ -226,3 +226,45 @@ test('Department manager sees Activate Session primary action on their own depar
   assert.match(eventMgmtSource, /onCreateAndActivateEvent\?:/);
 });
 
+test('Department manager can activate another owner’s DRAFT session within managed departments', () => {
+  const delegatedDraft = makeEvent({
+    id: 'EV-DEPT-DRAFT-OTHER-OWNER',
+    name: 'Taklimat Akademik',
+    status: 'DRAFT',
+    targetDepartments: ['Akademik'],
+    ownerUid: 'uid-institution-admin',
+    createdByUid: 'uid-institution-admin'
+  });
+
+  const html = renderEventsView({
+    events: [delegatedDraft],
+    isInstitutionAdmin: false,
+    isDepartmentManager: true,
+    managedDepartments: ['Akademik'],
+    currentUserUid: 'uid-akademik-mgr'
+  });
+
+  assert.match(html, /Activate Session/);
+});
+
+test('Department manager cannot activate a session that includes an unmanaged department', () => {
+  const outOfScopeDraft = makeEvent({
+    id: 'EV-DEPT-DRAFT-OUT-OF-SCOPE',
+    name: 'Mesyuarat Bersama',
+    status: 'DRAFT',
+    targetDepartments: ['Akademik', 'Kewangan'],
+    ownerUid: 'uid-institution-admin',
+    createdByUid: 'uid-institution-admin'
+  });
+
+  const html = renderEventsView({
+    events: [outOfScopeDraft],
+    isInstitutionAdmin: false,
+    isDepartmentManager: true,
+    managedDepartments: ['Akademik'],
+    currentUserUid: 'uid-akademik-mgr'
+  });
+
+  assert.doesNotMatch(html, /Activate Session/);
+});
+

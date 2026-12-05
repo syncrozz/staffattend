@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
+  canActorActivateSession,
   canActorManageSession,
   isDepartmentSelectionAllowedForManager,
   normalizeManagedDepartments
 } from '../src/utils/departmentManager.ts';
 import {
+  canDepartmentManagerActivateEvent,
   canDepartmentManagerManageEvent,
   isDepartmentSelectionAllowedForManager as isBackendDeptSelectionAllowed,
   normalizeManagedDepartments as normalizeBackendManagedDepartments
@@ -152,6 +154,37 @@ test('canActorManageSession & canDepartmentManagerManageEvent enforce owner and 
   );
   assert.equal(
     canDepartmentManagerManageEvent({ actorUid: managerUid, managedDepartments: managed, eventData: outsideDeptSession }),
+    false
+  );
+
+  assert.equal(
+    canActorActivateSession({
+      role: 'DEPARTMENT_MANAGER',
+      managedDepartments: managed,
+      event: otherOwnerSession
+    }),
+    true
+  );
+  assert.equal(
+    canActorActivateSession({
+      role: 'DEPARTMENT_MANAGER',
+      managedDepartments: managed,
+      event: outsideDeptSession
+    }),
+    false
+  );
+  assert.equal(
+    canDepartmentManagerActivateEvent({
+      managedDepartments: managed,
+      eventData: otherOwnerSession
+    }),
+    true
+  );
+  assert.equal(
+    canDepartmentManagerActivateEvent({
+      managedDepartments: managed,
+      eventData: outsideDeptSession
+    }),
     false
   );
 });

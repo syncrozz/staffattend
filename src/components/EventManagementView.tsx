@@ -23,6 +23,7 @@ import { formatDisplayName } from '../utils/staffUtils';
 import { selectAudienceStaff } from '../utils/sessionAudience';
 import { formatShortDisplayDate, resolveEventDate } from '../utils/eventDate';
 import {
+  canActorActivateSession,
   canActorManageSession,
   isDepartmentSelectionAllowedForManager,
   normalizeManagedDepartments
@@ -116,6 +117,12 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     canActorManageSession({
       role: isInstitutionAdmin ? 'INSTITUTION_ADMIN' : isDepartmentManager ? 'DEPARTMENT_MANAGER' : null,
       actorUid: currentUserUid,
+      managedDepartments: normalizedManagedDepartments,
+      event
+    });
+  const canActivateThisEvent = (event: EventItem) =>
+    canActorActivateSession({
+      role: isInstitutionAdmin ? 'INSTITUTION_ADMIN' : isDepartmentManager ? 'DEPARTMENT_MANAGER' : null,
       managedDepartments: normalizedManagedDepartments,
       event
     });
@@ -728,7 +735,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
                 {/* D. Primary Action — One Card = One Contextual Full-Width Action */}
                 <div className="pt-3 border-t border-slate-800">
-                  {event.status === 'DRAFT' && canEditEvent ? (
+                  {event.status === 'DRAFT' && canActivateThisEvent(event) ? (
                     <button
                       type="button"
                       disabled={isSubmitting}

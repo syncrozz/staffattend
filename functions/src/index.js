@@ -33,6 +33,7 @@ import {
   normalizeAuthEmail
 } from './institutionAdminAuth.js';
 import {
+  canDepartmentManagerActivateEvent,
   canDepartmentManagerManageEvent,
   isDepartmentSelectionAllowedForManager,
   normalizeManagedDepartments
@@ -319,6 +320,20 @@ function assertCanManageExistingEvent(actor, uid, eventData) {
   throw new HttpsError('permission-denied', 'Anda hanya dibenarkan mengurus sesi jabatan anda sendiri.');
 }
 
+function assertCanActivateSession(actor, eventData) {
+  if (actor.role === 'INSTITUTION_ADMIN') return;
+  if (
+    actor.role === 'DEPARTMENT_MANAGER' &&
+    canDepartmentManagerActivateEvent({
+      managedDepartments: actor.managedDepartments,
+      eventData
+    })
+  ) {
+    return;
+  }
+  throw new HttpsError('permission-denied', 'Anda hanya dibenarkan mengaktifkan sesi untuk jabatan di bawah pengurusan anda.');
+}
+
 function normalizeDepartments(value) {
   if (value === null) return null;
   if (!Array.isArray(value) || value.length === 0 || value.length > 100) {
@@ -485,7 +500,7 @@ async function executeActivateSession({ uid, email, signInProvider, institutionI
     ]);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
     const event = eventSnapshot.data();
-    assertCanManageExistingEvent(actor, uid, event);
+    assertCanActivateSession(actor, event);
     if (event.status === 'OPEN' && event.openedAt && event.openedByUid) {
       return { state: 'already-open', targetDepartments: event.targetDepartments ?? null };
     }
@@ -532,7 +547,7 @@ async function executeActivateSession({ uid, email, signInProvider, institutionI
     if (!currentEvent.exists || currentEvent.data()?.status !== 'DRAFT') {
       throw new HttpsError('failed-precondition', 'Sesi telah berubah dan tidak boleh diaktifkan.');
     }
-    assertCanManageExistingEvent(latestActor, uid, currentEvent.data());
+    assertCanActivateSession(latestActor, currentEvent.data());
     if (currentLock.data()?.token !== lockToken) {
       throw new HttpsError('aborted', 'Aktivasi sesi telah diambil alih oleh permintaan lain.');
     }

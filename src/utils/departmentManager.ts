@@ -40,6 +40,17 @@ export function canActorManageSession(params: {
   });
 }
 
+export function canActorActivateSession(params: {
+  role: InstitutionRole | null;
+  managedDepartments?: string[] | null;
+  event: Pick<EventItem, 'targetDepartments'>;
+}): boolean {
+  const { role, managedDepartments, event } = params;
+  if (role === 'INSTITUTION_ADMIN') return true;
+  return role === 'DEPARTMENT_MANAGER' &&
+    isDepartmentSelectionAllowedForManager(managedDepartments, event.targetDepartments);
+}
+
 export function isDepartmentSelectionAllowedForManager(
   managedDepartments: string[] | null | undefined,
   targetDepartments: string[] | null | undefined

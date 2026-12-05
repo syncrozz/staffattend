@@ -45,7 +45,7 @@ test('manageSessionLifecycle enforces auth-first ordering and consolidates WARMU
   assert.match(indexSource, /async function commitParallelBatches\([\s\S]*Promise\.all\(commits\)/);
 });
 
-test('executeActivateSession and executeStartNewSession allow concurrent open sessions while preserving ownership and department scope', () => {
+test('executeActivateSession and executeStartNewSession allow concurrent open sessions while preserving department scope', () => {
   const actStart = indexSource.indexOf('async function executeActivateSession(');
   const actEnd = indexSource.indexOf('async function executeStartNewSession(', actStart);
   const startNewEnd = indexSource.indexOf('export const setSessionStatus = onCall(', actEnd);
@@ -56,7 +56,7 @@ test('executeActivateSession and executeStartNewSession allow concurrent open se
 
   assert.doesNotMatch(actBody, /openSessionsQuery|otherOpenSession|Close active session/);
   assert.doesNotMatch(startNewBody, /openSessionsQuery|latestOpenSnapshot|Close active session/);
-  assert.match(actBody, /assertCanManageExistingEvent\(/);
+  assert.match(actBody, /assertCanActivateSession\(/);
   assert.match(startNewBody, /isDepartmentSelectionAllowedForManager\(/);
 });
 

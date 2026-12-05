@@ -38,6 +38,14 @@ export function canDepartmentManagerManageEvent({
   );
 }
 
+export function canDepartmentManagerActivateEvent({ managedDepartments, eventData }) {
+  if (!eventData) return false;
+  return isDepartmentSelectionAllowedForManager(
+    managedDepartments,
+    eventData.targetDepartments
+  );
+}
+
 export function isDepartmentInManagedScope(managedDepartments, department) {
   if (typeof department !== 'string') return false;
   const trimmed = department.trim();

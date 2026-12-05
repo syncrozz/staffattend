@@ -32,7 +32,7 @@ import { ConceptGuideView } from './components/ConceptGuideView';
 import { InstitutionSettingsView } from './components/InstitutionSettingsView';
 import { PlatformAdminView } from './components/PlatformAdminView';
 import { CSVImportModal } from './components/CSVImportModal';
-import { canActorManageSession } from './utils/departmentManager';
+import { canActorActivateSession, canActorManageSession } from './utils/departmentManager';
 import {
   extractRequestedTabFromLocation,
   getDefaultTabForRole,
@@ -738,7 +738,16 @@ export default function App() {
   };
 
   const handleActivateEvent = async (eventId: string): Promise<void> => {
-    if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
+    const targetEvent = events.find((event) => event.id === eventId);
+    if (
+      !activeInstitutionId ||
+      !targetEvent ||
+      !canActorActivateSession({
+        role: isInstitutionAdmin ? 'INSTITUTION_ADMIN' : isDepartmentManager ? 'DEPARTMENT_MANAGER' : null,
+        managedDepartments,
+        event: targetEvent
+      })
+    ) return;
     await attendanceEngine.activateEvent(activeInstitutionId, eventId);
     setPendingOpenEventSelection({ eventId, institutionId: activeInstitutionId });
     if (recentlyClosedEventId === eventId) setRecentlyClosedEventId(null);
