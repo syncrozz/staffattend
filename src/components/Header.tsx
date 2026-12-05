@@ -58,7 +58,6 @@ export const Header: React.FC<HeaderProps> = ({
   const [isIdentityModalOpen, setIsIdentityModalOpen] = useState<boolean>(false);
   const [isCloseSessionModalOpen, setIsCloseSessionModalOpen] = useState<boolean>(false);
   const [isClosingSession, setIsClosingSession] = useState<boolean>(false);
-  const [closeSessionRemark, setCloseSessionRemark] = useState<string>('');
   const [closeSessionError, setCloseSessionError] = useState<string | null>(null);
   const hasMicrosoftLinked = linkedProviders.includes('microsoft.com');
   const microsoftAuthEnabled = getMicrosoftAuthEnabled();
@@ -117,13 +116,11 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const handleConfirmCloseSession = async () => {
-    const remark = closeSessionRemark.trim();
     if (!activeEvent || !canQuickCloseActiveEvent || !onCloseActiveEvent || isClosingSession) return;
     setIsClosingSession(true);
     setCloseSessionError(null);
     try {
-      await onCloseActiveEvent(activeEvent.id, remark || undefined);
-      setCloseSessionRemark('');
+      await onCloseActiveEvent(activeEvent.id);
       setIsCloseSessionModalOpen(false);
     } catch (error) {
       setCloseSessionError(error instanceof Error ? error.message : 'Failed to close active session.');
@@ -256,7 +253,6 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-quick-close-session-btn"
                 type="button"
                 onClick={() => {
-                  setCloseSessionRemark('');
                   setCloseSessionError(null);
                   setIsCloseSessionModalOpen(true);
                 }}
@@ -291,14 +287,8 @@ export const Header: React.FC<HeaderProps> = ({
         activeEvent={activeEvent}
         isClosing={isClosingSession}
         errorMessage={closeSessionError}
-        closingRemark={closeSessionRemark}
-        onClosingRemarkChange={(remark) => {
-          setCloseSessionRemark(remark);
-          if (closeSessionError) setCloseSessionError(null);
-        }}
         onCancel={() => {
           if (!isClosingSession) {
-            setCloseSessionRemark('');
             setCloseSessionError(null);
             setIsCloseSessionModalOpen(false);
           }
@@ -403,8 +393,6 @@ interface CloseActiveSessionModalProps {
   activeEvent: EventItem | null;
   isClosing: boolean;
   errorMessage: string | null;
-  closingRemark?: string;
-  onClosingRemarkChange?: (remark: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -414,8 +402,6 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
   activeEvent,
   isClosing,
   errorMessage,
-  closingRemark = '',
-  onClosingRemarkChange,
   onCancel,
   onConfirm
 }) => {
@@ -458,23 +444,6 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
           </button>
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="header-close-session-remark" className="block text-xs font-semibold text-slate-200">
-            Closing Remark <span className="text-slate-400 font-normal">(Optional)</span>
-          </label>
-          <textarea
-            id="header-close-session-remark"
-            value={closingRemark}
-            disabled={isClosing}
-            maxLength={500}
-            rows={3}
-            onChange={(event) => onClosingRemarkChange?.(event.target.value)}
-            placeholder="Contoh: Sesi telah selesai; semua kehadiran telah disahkan."
-            className="w-full resize-none bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-rose-500 disabled:opacity-50"
-          />
-          <p className="text-[11px] text-slate-500 text-right">{closingRemark.length}/500</p>
-        </div>
-
         {errorMessage && (
           <p
             role="alert"
@@ -484,7 +453,7 @@ export const CloseActiveSessionModal: React.FC<CloseActiveSessionModalProps> = (
           </p>
         )}
 
-        <div className="pt-2 flex items-center justify-end gap-2">
+        <div className="pt-2 flex items-center justify-center gap-2">
           <button
             id="header-close-session-cancel-btn"
             type="button"

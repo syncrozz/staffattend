@@ -92,4 +92,5 @@ test('CloseActiveSessionModal renders confirmation dialog with Ya, Tutup Sesi an
   assert.match(html, /Yes, Close Session/);
   assert.match(html, /id="header-close-session-cancel-btn"/);
   assert.match(html, /Gagal menutup sesi aktif\./);
+  assert.doesNotMatch(html, /Closing Remark|header-close-session-remark/);
 });
