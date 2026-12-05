@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { parseInstitutionPath } from '../src/utils/institutionSlug.ts';
@@ -171,3 +173,27 @@ test('Step C — PENDING, REJECTED, REVOKED, and ACTIVE_MEMBER states render cle
   assert.match(activeHtml, /id="enter-institution-btn"/);
   assert.match(activeHtml, /OPERATOR/);
 });
+
+test('Hosting configs (vercel.json and firebase.json) rewrite direct slug URLs like /kpmbp to /index.html', () => {
+  const rootDir = path.resolve(import.meta.dirname, '..');
+  const vercelConfig = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  assert.ok(
+    Array.isArray(vercelConfig.rewrites) &&
+      vercelConfig.rewrites.some(
+        (rule: { source?: string; destination?: string }) =>
+          rule.source === '/(.*)' && rule.destination === '/index.html'
+      ),
+    'vercel.json must rewrite SPA routes like /kpmbp to /index.html'
+  );
+
+  const firebaseConfig = JSON.parse(fs.readFileSync(path.join(rootDir, 'firebase.json'), 'utf8'));
+  assert.ok(
+    Array.isArray(firebaseConfig.hosting?.rewrites) &&
+      firebaseConfig.hosting.rewrites.some(
+        (rule: { source?: string; destination?: string }) =>
+          rule.source === '**' && rule.destination === '/index.html'
+      ),
+    'firebase.json must rewrite SPA routes to /index.html'
+  );
+});
+
