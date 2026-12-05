@@ -371,7 +371,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       )}
 
       {/* Filters & Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900/70 px-3 py-2 rounded-xl border border-slate-800">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {(['ALL', 'OPEN', 'DRAFT', 'CLOSED', 'ARCHIVED'] as const).map((st) => (
             <button
@@ -387,17 +387,17 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
               {st === 'ALL'
                 ? 'All'
                 : st === 'OPEN'
-                ? 'Active (OPEN)'
+                ? 'Active'
                 : st === 'DRAFT'
-                ? 'Draft (DRAFT)'
+                ? 'Draft'
                 : st === 'CLOSED'
-                ? 'Closed (CLOSED)'
-                : 'Archived (ARCHIVED)'}
+                ? 'Closed'
+                : 'Archived'}
             </button>
           ))}
         </div>
 
-        <div className="relative min-w-[220px]">
+        <div className="relative w-full sm:w-[220px]">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
           <input
             type="text"
