@@ -396,6 +396,19 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   const lockRef = eventRef.collection('_system').doc('activation');
   const lockToken = randomUUID();
+  const openSessionsSnapshot = await db.collection(`institutions/${institutionId}/events`)
+    .where('status', '==', 'OPEN')
+    .get();
+  const otherOpenSession = openSessionsSnapshot.docs.find((document) => document.id !== eventId);
+  if (otherOpenSession) {
+    const openName = typeof otherOpenSession.data()?.name === 'string'
+      ? otherOpenSession.data().name
+      : 'Active session';
+    throw new HttpsError(
+      'failed-precondition',
+      `Close active session "${openName}" before starting a new session.`
+    );
+  }
   const lockResult = await db.runTransaction(async (transaction) => {
     const [eventSnapshot, lockSnapshot] = await Promise.all([transaction.get(eventRef), transaction.get(lockRef)]);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
@@ -449,10 +462,25 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
   }
 
   const latestActor = await requireSessionActor(uid, institutionId, signInProvider);
+  const openSessionsQuery = db.collection(`institutions/${institutionId}/events`).where('status', '==', 'OPEN');
   await db.runTransaction(async (transaction) => {
-    const [currentEvent, currentLock] = await Promise.all([transaction.get(eventRef), transaction.get(lockRef)]);
+    const [currentEvent, currentLock, openSessionsSnapshot] = await Promise.all([
+      transaction.get(eventRef),
+      transaction.get(lockRef),
+      transaction.get(openSessionsQuery)
+    ]);
     if (!currentEvent.exists || currentEvent.data()?.status !== 'DRAFT') {
       throw new HttpsError('failed-precondition', 'Sesi telah berubah dan tidak boleh diaktifkan.');
+    }
+    const otherOpenSession = openSessionsSnapshot.docs.find((document) => document.id !== eventId);
+    if (otherOpenSession) {
+      const openName = typeof otherOpenSession.data()?.name === 'string'
+        ? otherOpenSession.data().name
+        : 'Active session';
+      throw new HttpsError(
+        'failed-precondition',
+        `Close active session "${openName}" before starting a new session.`
+      );
     }
     assertCanManageExistingEvent(latestActor, uid, currentEvent.data());
     if (currentLock.data()?.token !== lockToken) {

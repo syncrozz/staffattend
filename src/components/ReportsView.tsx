@@ -1484,7 +1484,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <button
                 id="reports-start-new-session-btn"
                 type="button"
-                disabled={isStartingNewSession}
+                disabled={isStartingNewSession || events.some((event) => event.status === 'OPEN')}
+                title={events.some((event) => event.status === 'OPEN')
+                  ? 'Close the current active session before starting a new one'
+                  : 'Start a new session for this activity'}
                 onClick={() => void handleStartNewSessionClick()}
                 className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
@@ -1493,7 +1496,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 ) : (
                   <Plus className="w-3.5 h-3.5" />
                 )}
-                <span>{isStartingNewSession ? 'Starting Session...' : 'Start New Session'}</span>
+                <span>
+                  {isStartingNewSession
+                    ? 'Starting Session...'
+                    : events.some((event) => event.status === 'OPEN')
+                      ? 'Close Active Session First'
+                      : 'Start New Session'}
+                </span>
               </button>
             )}
           </div>

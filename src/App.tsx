@@ -537,6 +537,12 @@ export default function App() {
     if (!activeInstitutionId || (!isInstitutionAdmin && (!isDepartmentManager || managedDepartments.length === 0))) {
       return;
     }
+    const openSession = events.find((event) =>
+      event.institutionId === activeInstitutionId && event.status === 'OPEN'
+    );
+    if (openSession) {
+      throw new Error(`Close active session "${openSession.name}" before starting a new session.`);
+    }
     const newEventId = await attendanceEngine.createEvent(activeInstitutionId, {
       name: sourceEvent.name,
       ...(sourceEvent.category ? { category: sourceEvent.category } : {}),
