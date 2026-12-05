@@ -242,17 +242,6 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Quick Controls */}
           <div className="flex items-center space-x-1.5 flex-shrink-0">
-            {canScan && (
-              <button
-                id="header-quick-scanner-btn"
-                onClick={onOpenScanner}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 rounded-xl transition-all shadow-sm flex items-center space-x-1 cursor-pointer"
-              >
-                <QrCode className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">QR Scanner</span>
-              </button>
-            )}
-
             <button
               id="header-sound-toggle-btn"
               onClick={() => {
