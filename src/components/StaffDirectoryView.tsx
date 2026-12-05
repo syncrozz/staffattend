@@ -105,6 +105,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   const [pdfActiveOnly, setPdfActiveOnly] = useState(true);
   const [pdfSeparateByDepartment, setPdfSeparateByDepartment] = useState(true);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [pdfExportFeedback, setPdfExportFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -310,8 +311,21 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
     separatePagesByDepartment: pdfSeparateByDepartment
   });
 
+  const clearPdfPreview = () => {
+    if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+    setPdfPreviewUrl(null);
+  };
+
+  const handleCloseQrPdfModal = () => {
+    if (isExportingPdf) return;
+    clearPdfPreview();
+    setPdfExportFeedback(null);
+    setIsQrPdfModalOpen(false);
+  };
+
   const handleOpenQrPdfModal = () => {
     setPdfDepartment(departmentFilter);
+    clearPdfPreview();
     setPdfExportFeedback(null);
     setIsQrPdfModalOpen(true);
   };
@@ -330,12 +344,24 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
         department: pdfDepartment,
         activeOnly: pdfActiveOnly,
         separatePagesByDepartment: pdfSeparateByDepartment,
-        download: true
+        download: pdfPreviewUrl !== null
       });
-      setPdfExportFeedback({
-        type: 'success',
-        message: `PDF ${result.filename} (${result.totalCards} QR ${result.totalCards === 1 ? 'card' : 'cards'}, ${result.totalPages} A4 ${result.totalPages === 1 ? 'page' : 'pages'}) generated successfully.`
-      });
+
+      if (!pdfPreviewUrl) {
+        if (!result.buffer) throw new Error('PDF preview could not be generated.');
+        const previewBlob = new Blob([result.buffer], { type: 'application/pdf' });
+        const previewUrl = URL.createObjectURL(previewBlob);
+        setPdfPreviewUrl(previewUrl);
+        setPdfExportFeedback({
+          type: 'success',
+          message: `Preview ready: ${result.totalCards} QR ${result.totalCards === 1 ? 'card' : 'cards'} across ${result.totalPages} A4 ${result.totalPages === 1 ? 'page' : 'pages'}.`
+        });
+      } else {
+        setPdfExportFeedback({
+          type: 'success',
+          message: `PDF ${result.filename} (${result.totalCards} QR ${result.totalCards === 1 ? 'card' : 'cards'}, ${result.totalPages} A4 ${result.totalPages === 1 ? 'page' : 'pages'}) downloaded successfully.`
+        });
+      }
     } catch (error) {
       setPdfExportFeedback({
         type: 'error',
@@ -724,15 +750,13 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
       {isQrPdfModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => {
-            if (!isExportingPdf) setIsQrPdfModalOpen(false);
-          }}
+          onClick={handleCloseQrPdfModal}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="qr-pdf-modal-title"
-            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-white"
+            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-5xl w-full p-6 shadow-2xl space-y-4 text-white max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
@@ -748,7 +772,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               <button
                 type="button"
                 disabled={isExportingPdf}
-                onClick={() => setIsQrPdfModalOpen(false)}
+                onClick={handleCloseQrPdfModal}
                 aria-label="Close QR PDF export dialog"
                 className="p-1 text-slate-400 hover:text-white disabled:opacity-50 rounded-lg cursor-pointer shrink-0"
               >
@@ -756,7 +780,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleExportDepartmentQrPdf(e)} className="space-y-3.5 text-xs">
+            <form onSubmit={(e) => void handleExportDepartmentQrPdf(e)} className="space-y-3.5 text-xs overflow-y-auto pr-1">
               <div>
                 <label htmlFor="qr-pdf-department-select" className="block text-slate-400 mb-1.5 font-semibold">
                   Select Department / Unit
@@ -766,6 +790,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   value={pdfDepartment}
                   disabled={isExportingPdf}
                   onChange={(e) => {
+                    clearPdfPreview();
                     setPdfDepartment(e.target.value);
                     setPdfExportFeedback(null);
                   }}
@@ -796,6 +821,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                     checked={pdfActiveOnly}
                     disabled={isExportingPdf}
                     onChange={(e) => {
+                      clearPdfPreview();
                       setPdfActiveOnly(e.target.checked);
                       setPdfExportFeedback(null);
                     }}
@@ -811,6 +837,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                       checked={pdfSeparateByDepartment}
                       disabled={isExportingPdf}
                       onChange={(e) => {
+                        clearPdfPreview();
                         setPdfSeparateByDepartment(e.target.checked);
                         setPdfExportFeedback(null);
                       }}
@@ -836,6 +863,20 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                 </div>
               </div>
 
+              {pdfPreviewUrl ? (
+                <div className="rounded-xl border border-slate-700 bg-slate-950 p-2">
+                  <iframe
+                    title="A4 QR cards PDF preview"
+                    src={pdfPreviewUrl}
+                    className="w-full h-[58vh] rounded-lg bg-white"
+                  />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/50 h-32 flex items-center justify-center text-slate-500 text-center px-4">
+                  Select options, then press Preview A4 PDF to view the document first.
+                </div>
+              )}
+
               {pdfExportFeedback && (
                 <div
                   role={pdfExportFeedback.type === 'error' ? 'alert' : 'status'}
@@ -856,11 +897,21 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                 <button
                   type="button"
                   disabled={isExportingPdf}
-                  onClick={() => setIsQrPdfModalOpen(false)}
+                  onClick={handleCloseQrPdfModal}
                   className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium px-4 py-2 rounded-xl transition-colors cursor-pointer"
                 >
                   Close
                 </button>
+                {pdfPreviewUrl && (
+                  <button
+                    type="button"
+                    onClick={() => window.open(pdfPreviewUrl, '_blank', 'noopener,noreferrer')}
+                    disabled={isExportingPdf}
+                    className="bg-slate-700 hover:bg-slate-600 disabled:opacity-50 text-white font-semibold px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                  >
+                    Open / Print
+                  </button>
+                )}
                 <button
                   id="qr-pdf-download-confirm-btn"
                   type="submit"
@@ -868,7 +919,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold px-4 py-2 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileDown className="w-3.5 h-3.5" />
-                  <span>{isExportingPdf ? 'Generating PDF...' : 'Download A4 PDF'}</span>
+                  <span>{isExportingPdf ? 'Generating PDF...' : pdfPreviewUrl ? 'Download A4 PDF' : 'Preview A4 PDF'}</span>
                 </button>
               </div>
             </form>
