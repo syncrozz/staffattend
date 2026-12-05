@@ -70,6 +70,7 @@ interface InstitutionContextValue {
   }) => Promise<{ status: 'ACTIVE' | 'PENDING'; email: string; role: 'INSTITUTION_ADMIN'; acceptedUid: string | null }>;
   listInstitutionAdminAppointments: (institutionId?: string) => Promise<InstitutionAdminAppointment[]>;
   revokeInstitutionAdminAppointment: (institutionId: string, appointmentId: string) => Promise<{ status: 'REVOKED'; revokedUid: string | null }>;
+  deleteInstitutionAdminAppointment: (institutionId: string, appointmentId: string) => Promise<void>;
   listInstitutionInvitations: (institutionId: string) => Promise<InstitutionInvitation[]>;
   cancelInstitutionInvitation: (institutionId: string, invitationId: string) => Promise<void>;
   revokeInstitutionMember: (institutionId: string, uid: string) => Promise<void>;
@@ -571,6 +572,20 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [user, isPlatformOwner]
   );
 
+  const deleteInstitutionAdminAppointment = useCallback(
+    async (institutionId: string, appointmentId: string): Promise<void> => {
+      if (!user || !isPlatformOwner) {
+        throw new Error('Only a verified Platform Owner can delete appointments.');
+      }
+      const remove = httpsCallable<{ institutionId: string; appointmentId: string }, { status: 'DELETED' }>(
+        functions,
+        'deleteInstitutionAdminAppointment'
+      );
+      await remove({ institutionId, appointmentId });
+    },
+    [user, isPlatformOwner]
+  );
+
   const listInstitutionInvitations = useCallback(async (institutionId: string) => {
     const list = httpsCallable<{ institutionId: string }, { invitations: InstitutionInvitation[] }>(
       functions,
@@ -710,6 +725,7 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
         appointInstitutionAdmin,
         listInstitutionAdminAppointments,
         revokeInstitutionAdminAppointment,
+        deleteInstitutionAdminAppointment,
         listInstitutionInvitations,
         cancelInstitutionInvitation,
         revokeInstitutionMember,

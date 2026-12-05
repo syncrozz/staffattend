@@ -8,6 +8,7 @@ import {
   Ban,
   ArrowRight,
   KeyRound,
+  Trash2,
   RefreshCw,
   ShieldAlert,
   X
@@ -46,7 +47,8 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     assignInstitutionMember,
     appointInstitutionAdmin,
     listInstitutionAdminAppointments,
-    revokeInstitutionAdminAppointment
+    revokeInstitutionAdminAppointment,
+    deleteInstitutionAdminAppointment
   } = useInstitution();
 
   const [instForm, setInstForm] = useState({
@@ -70,6 +72,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingStatusToggle, setPendingStatusToggle] = useState<{
     id: string;
     name: string;
@@ -179,6 +182,22 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Failed to appoint Institution Admin.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDeleteAppointment = async (appointment: InstitutionAdminAppointment) => {
+    if (!window.confirm(`Delete appointment record permanently for ${appointment.email}?`)) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setDeletingId(appointment.id);
+    try {
+      await deleteInstitutionAdminAppointment(appointment.institutionId, appointment.id);
+      setStatusMsg(`Institution Admin appointment record for ${appointment.email} was permanently deleted.`);
+      await refreshAppointments();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete appointment.');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -454,7 +473,15 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               <span>{revokingId === appt.id ? 'Revoking...' : 'Revoke'}</span>
                             </button>
                           ) : (
-                            <span className="text-[10px] text-slate-500">—</span>
+                            <button
+                              type="button"
+                              disabled={deletingId === appt.id}
+                              onClick={() => void handleDeleteAppointment(appt)}
+                              className="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-300 border border-rose-500/30 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>{deletingId === appt.id ? 'Deleting...' : 'Delete'}</span>
+                            </button>
                           )}
                         </td>
                       </tr>

@@ -1253,6 +1253,35 @@ export const revokeInstitutionAdminAppointment = onCall({ region: REGION }, asyn
   return { status: 'REVOKED', revokedUid };
 });
 
+export const deleteInstitutionAdminAppointment = onCall({ region: REGION }, async (request) => {
+  const actorAuth = requireSignedIn(request);
+  await requirePlatformOwner(actorAuth.uid, actorAuth);
+
+  const { institutionId, appointmentId } = request.data || {};
+  if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
+    throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
+  }
+  if (typeof appointmentId !== 'string' || !/^[a-f0-9]{64}$/.test(appointmentId)) {
+    throw new HttpsError('invalid-argument', 'ID pelantikan tidak sah.');
+  }
+
+  const appointmentRef = db.doc(`institutionInvitations/${appointmentId}`);
+  const snapshot = await appointmentRef.get();
+  if (
+    !snapshot.exists ||
+    snapshot.data()?.institutionId !== institutionId ||
+    snapshot.data()?.role !== 'INSTITUTION_ADMIN'
+  ) {
+    throw new HttpsError('not-found', 'Pelantikan Institution Admin tidak ditemui.');
+  }
+  if (snapshot.data()?.status !== 'REVOKED') {
+    throw new HttpsError('failed-precondition', 'Hanya rekod yang telah dibatalkan boleh dipadam kekal.');
+  }
+
+  await appointmentRef.delete();
+  return { status: 'DELETED' };
+});
+
 export const claimInstitutionInvitations = onCall({ region: REGION }, async (request) => {
   const { uid, email: tokenEmail, signInProvider } = requireSignedIn(request);
   const userRecord = await auth.getUser(uid);
