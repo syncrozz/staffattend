@@ -46,6 +46,10 @@ interface EventManagementViewProps {
     name: string;
     targetDepartments: string[] | null;
   }) => Promise<void>;
+  onCreateAndActivateEvent?: (newEvent: {
+    name: string;
+    targetDepartments: string[] | null;
+  }) => Promise<void>;
   onRenameEvent: (eventId: string, name: string) => Promise<void>;
   onDeleteEvent: (eventId: string) => Promise<void>;
   onOpenEventReport: (eventId: string) => void;
@@ -68,6 +72,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   onActivateEvent,
   onStartNewSessionForActivity,
   onCreateEvent,
+  onCreateAndActivateEvent,
   onRenameEvent,
   onDeleteEvent,
   onOpenEventReport,
@@ -172,8 +177,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     setIsCreateModalOpen(true);
   };
 
-  const handleSubmitNewEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitEventCreation = async (activateImmediately: boolean) => {
     if (!canCreateSessions || !formData.name.trim() || isSubmitting) return;
     if (
       !isInstitutionAdmin &&
@@ -185,10 +189,15 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      await onCreateEvent({
+      const payload = {
         name: formData.name.trim(),
         targetDepartments: formData.targetDepartments
-      });
+      };
+      if (activateImmediately && onCreateAndActivateEvent) {
+        await onCreateAndActivateEvent(payload);
+      } else {
+        await onCreateEvent(payload);
+      }
 
       setIsCreateModalOpen(false);
       setFormData({
@@ -201,6 +210,11 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmitNewEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitEventCreation(false);
   };
 
   const handleStartNewSession = async (event: EventItem) => {
@@ -875,15 +889,18 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   </p>
                 )}
                 <p className="mt-3 text-[11px] text-slate-500">
-                  Sessions are created as DRAFT. Activate when ready to start scanning; the actual date & time are recorded automatically.
+                  {onCreateAndActivateEvent
+                    ? 'Save as DRAFT to activate later, or click Create & Activate to open scanning immediately.'
+                    : 'Sessions are created as DRAFT. Activate when ready to start scanning; the actual date & time are recorded automatically.'}
                 </p>
               </div>
 
-              <div className="pt-3 flex items-center justify-end space-x-2">
+              <div className="pt-3 flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="bg-slate-800 text-slate-300 font-medium px-4 py-2 rounded-xl cursor-pointer"
+                  className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 font-medium px-4 py-2 rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -899,6 +916,23 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 >
                   Create Event
                 </button>
+                {onCreateAndActivateEvent && (
+                  <button
+                    id="event-create-and-activate-btn"
+                    type="button"
+                    disabled={
+                      isSubmitting ||
+                      !formData.name.trim() ||
+                      targetStaffCount === 0 ||
+                      (!isInstitutionAdmin && (!formData.targetDepartments || formData.targetDepartments.length === 0))
+                    }
+                    onClick={() => void submitEventCreation(true)}
+                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl shadow-md cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Create &amp; Activate</span>
+                  </button>
+                )}
               </div>
             </form>
           </div>

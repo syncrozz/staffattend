@@ -681,28 +681,35 @@ export default function App() {
     await attendanceEngine.createEvent(activeInstitutionId, newEventData);
   };
 
+  const handleCreateAndActivateEvent = async (
+    newEventData: { name: string; category?: EventCategory; targetDepartments: string[] | null }
+  ): Promise<void> => {
+    if (!activeInstitutionId || (!isInstitutionAdmin && (!isDepartmentManager || managedDepartments.length === 0))) {
+      return;
+    }
+    const newEventId = await attendanceEngine.startNewSession(activeInstitutionId, newEventData);
+    setPendingOpenEventSelection({ eventId: newEventId, institutionId: activeInstitutionId });
+    setRecentlyClosedEventId(null);
+  };
+
   const handleActivateEvent = async (eventId: string): Promise<void> => {
     if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
     await attendanceEngine.activateEvent(activeInstitutionId, eventId);
-    handleSelectEvent(eventId);
+    setPendingOpenEventSelection({ eventId, institutionId: activeInstitutionId });
+    if (recentlyClosedEventId === eventId) setRecentlyClosedEventId(null);
   };
 
   const handleStartNewSessionForActivity = async (sourceEvent: EventItem): Promise<void> => {
     if (!activeInstitutionId || (!isInstitutionAdmin && (!isDepartmentManager || managedDepartments.length === 0))) {
       return;
     }
-    const openSession = events.find((event) =>
-      event.institutionId === activeInstitutionId && event.status === 'OPEN'
-    );
-    if (openSession) {
-      throw new Error(`Close active session "${openSession.name}" before starting a new session.`);
-    }
     const newEventId = await attendanceEngine.startNewSession(activeInstitutionId, {
       name: sourceEvent.name,
       ...(sourceEvent.category ? { category: sourceEvent.category } : {}),
       targetDepartments: sourceEvent.targetDepartments ?? null
     });
-    handleSelectEvent(newEventId);
+    setPendingOpenEventSelection({ eventId: newEventId, institutionId: activeInstitutionId });
+    setRecentlyClosedEventId(null);
   };
 
   const handleDeleteEvent = async (eventId: string): Promise<void> => {
@@ -915,6 +922,7 @@ export default function App() {
               onActivateEvent={handleActivateEvent}
               onStartNewSessionForActivity={handleStartNewSessionForActivity}
               onCreateEvent={handleCreateEvent}
+              onCreateAndActivateEvent={handleCreateAndActivateEvent}
               onDeleteEvent={handleDeleteEvent}
               onRenameEvent={handleRenameEvent}
               onOpenEventReport={handleOpenEventReport}

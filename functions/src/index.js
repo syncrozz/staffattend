@@ -476,25 +476,13 @@ async function executeActivateSession({ uid, email, signInProvider, institutionI
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   const lockRef = eventRef.collection('_system').doc('activation');
   const memberRef = db.doc(`institutions/${institutionId}/members/${uid}`);
-  const openSessionsQuery = db.collection(`institutions/${institutionId}/events`).where('status', '==', 'OPEN');
   const lockToken = randomUUID();
 
   const lockResult = await db.runTransaction(async (transaction) => {
-    const [eventSnapshot, lockSnapshot, openSessionsSnapshot] = await Promise.all([
+    const [eventSnapshot, lockSnapshot] = await Promise.all([
       transaction.get(eventRef),
-      transaction.get(lockRef),
-      transaction.get(openSessionsQuery)
+      transaction.get(lockRef)
     ]);
-    const otherOpenSession = openSessionsSnapshot.docs.find((document) => document.id !== eventId);
-    if (otherOpenSession) {
-      const openName = typeof otherOpenSession.data()?.name === 'string'
-        ? otherOpenSession.data().name
-        : 'Active session';
-      throw new HttpsError(
-        'failed-precondition',
-        `Close active session "${openName}" before starting a new session.`
-      );
-    }
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
     const event = eventSnapshot.data();
     assertCanManageExistingEvent(actor, uid, event);
@@ -535,25 +523,14 @@ async function executeActivateSession({ uid, email, signInProvider, institutionI
   await writeParticipantSnapshot(participantCollection, eligibleStaff);
 
   await db.runTransaction(async (transaction) => {
-    const [currentEvent, currentLock, openSessionsSnapshot, memberSnapshot] = await Promise.all([
+    const [currentEvent, currentLock, memberSnapshot] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(lockRef),
-      transaction.get(openSessionsQuery),
       transaction.get(memberRef)
     ]);
     const latestActor = assertActorStillActiveInTransaction(actor, uid, memberSnapshot);
     if (!currentEvent.exists || currentEvent.data()?.status !== 'DRAFT') {
       throw new HttpsError('failed-precondition', 'Sesi telah berubah dan tidak boleh diaktifkan.');
-    }
-    const otherOpenSession = openSessionsSnapshot.docs.find((document) => document.id !== eventId);
-    if (otherOpenSession) {
-      const openName = typeof otherOpenSession.data()?.name === 'string'
-        ? otherOpenSession.data().name
-        : 'Active session';
-      throw new HttpsError(
-        'failed-precondition',
-        `Close active session "${openName}" before starting a new session.`
-      );
     }
     assertCanManageExistingEvent(latestActor, uid, currentEvent.data());
     if (currentLock.data()?.token !== lockToken) {
@@ -602,23 +579,10 @@ async function executeStartNewSession({
     );
   }
 
-  const openSessionsQuery = db.collection(`institutions/${institutionId}/events`).where('status', '==', 'OPEN');
-  const [settingsSnapshot, openSessionsSnapshot, staffSnapshot] = await Promise.all([
+  const [settingsSnapshot, staffSnapshot] = await Promise.all([
     db.doc(`institutions/${institutionId}/settings/general`).get(),
-    openSessionsQuery.get(),
     db.collection(`institutions/${institutionId}/staff`).where('status', '==', 'ACTIVE').get()
   ]);
-
-  if (!openSessionsSnapshot.empty) {
-    const existingOpen = openSessionsSnapshot.docs[0];
-    const openName = typeof existingOpen.data()?.name === 'string'
-      ? existingOpen.data().name
-      : 'Active session';
-    throw new HttpsError(
-      'failed-precondition',
-      `Close active session "${openName}" before starting a new session.`
-    );
-  }
 
   const eligibleStaff = selectEligibleAudienceMembers(
     staffSnapshot.docs.map((document) => ({ id: document.id, data: document.data() })),
@@ -651,10 +615,7 @@ async function executeStartNewSession({
 
   try {
     await db.runTransaction(async (transaction) => {
-      const [latestOpenSnapshot, memberSnapshot] = await Promise.all([
-        transaction.get(openSessionsQuery),
-        transaction.get(memberRef)
-      ]);
+      const memberSnapshot = await transaction.get(memberRef);
       const latestActor = assertActorStillActiveInTransaction(actor, uid, memberSnapshot);
       if (
         latestActor.role === 'DEPARTMENT_MANAGER' &&
@@ -663,16 +624,6 @@ async function executeStartNewSession({
         throw new HttpsError(
           'permission-denied',
           'Pengurus Jabatan hanya boleh mewujudkan sesi untuk jabatan yang ditetapkan.'
-        );
-      }
-      if (!latestOpenSnapshot.empty) {
-        const existingOpen = latestOpenSnapshot.docs[0];
-        const openName = typeof existingOpen.data()?.name === 'string'
-          ? existingOpen.data().name
-          : 'Active session';
-        throw new HttpsError(
-          'failed-precondition',
-          `Close active session "${openName}" before starting a new session.`
         );
       }
 

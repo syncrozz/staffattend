@@ -209,4 +209,9 @@ test('Firestore rules, blueprint, Cloud Functions, and InstitutionContext enforc
   // InstitutionContext exposes isDepartmentManager and managedDepartments
   assert.match(institutionContextSource, /isDepartmentManager:\s*boolean/);
   assert.match(institutionContextSource, /managedDepartments:\s*string\[\]/);
+
+  // Department managers can activate or create-and-activate their own sessions independently
+  assert.match(eventManagementSource, /id="event-create-and-activate-btn"/);
+  assert.doesNotMatch(functionsSource, /Close active session "/);
 });
+

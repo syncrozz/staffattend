@@ -201,3 +201,28 @@ test('Top-right three-dot menu consolidates all 5 required secondary actions wit
   // Never reopen closed historical sessions directly from card menu
   assert.doesNotMatch(menuMarkup, /Reopen/);
 });
+
+test('Department manager sees Activate Session primary action on their own department DRAFT event', () => {
+  const ownDeptDraft = makeEvent({
+    id: 'EV-DEPT-DRAFT-1',
+    name: 'Taklimat Jabatan Akademik',
+    status: 'DRAFT',
+    targetDepartments: ['Akademik'],
+    ownerUid: 'uid-akademik-mgr',
+    createdByUid: 'uid-akademik-mgr'
+  });
+
+  const html = renderEventsView({
+    events: [ownDeptDraft],
+    isInstitutionAdmin: false,
+    isDepartmentManager: true,
+    managedDepartments: ['Akademik'],
+    currentUserUid: 'uid-akademik-mgr'
+  });
+
+  assert.match(html, /Taklimat Jabatan Akademik/);
+  assert.match(html, /w-full bg-emerald-600[\s\S]*Activate Session/);
+  assert.match(eventMgmtSource, /id="event-create-and-activate-btn"/);
+  assert.match(eventMgmtSource, /onCreateAndActivateEvent\?:/);
+});
+
