@@ -15,6 +15,7 @@ import {
   HelpCircle,
   Loader2,
   Minus,
+  Plus,
   Printer,
   RotateCcw,
   Search,
@@ -58,6 +59,12 @@ import {
   toFilenameSegment,
   type EventCategoryFilter
 } from '../utils/eventCategory';
+import {
+  filterByActivityKey,
+  groupEventsByActivity,
+  normalizeActivityKey,
+  toActivityFilenameSegment
+} from '../utils/activityGroups';
 
 interface ReportsViewProps {
   attendanceRecords: AttendanceRecord[];
@@ -72,6 +79,7 @@ interface ReportsViewProps {
   contextualReportRequest?: { eventId: string; nonce: number } | null;
   onClearContextualReport?: () => void;
   onGoToEvents: () => void;
+  onStartNewSessionForActivity?: (sourceEvent: EventItem) => Promise<void>;
   onClearRecords: () => Promise<void>;
 }
 
@@ -147,6 +155,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   contextualReportRequest,
   onClearContextualReport,
   onGoToEvents,
+  onStartNewSessionForActivity,
   onClearRecords
 }) => {
   const tz = resolveValidTimezone(institutionTimezone);
@@ -188,6 +197,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [selectedDepartment, setSelectedDepartment] = useState<string>('ALL');
   const [selectedEventId, setSelectedEventId] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<EventCategoryFilter>('ALL');
+  const [selectedActivityKey, setSelectedActivityKey] = useState<string>('AUTO');
+  const [isStartingNewSession, setIsStartingNewSession] = useState<boolean>(false);
   const [customStartDate, setCustomStartDate] = useState<string | null>(null);
   const [customEndDate, setCustomEndDate] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -213,6 +224,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setSelectedDepartment('ALL');
     setSelectedEventId('ALL');
     setSelectedCategory('ALL');
+    setSelectedActivityKey('AUTO');
     setSearchTerm('');
     setExpandedDepartment(null);
     setExportError(null);
@@ -364,6 +376,48 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [scopedEvents, scopedAttendanceRecords, selectedCategory]
   );
 
+  // Recurring activity groups (e.g. "Perhimpunan Mingguan", "Mesyuarat Jabatan Pengajian Am")
+  const activityGroups = useMemo(
+    () =>
+      groupEventsByActivity({
+        events: categoryScoped.events,
+        attendanceRecords: categoryScoped.attendanceRecords,
+        timezone: tz
+      }),
+    [categoryScoped, tz]
+  );
+
+  const effectiveActivityKey = useMemo(() => {
+    if (selectedEventId !== 'ALL') {
+      const ev = scopedEvents.find((item) => item.id === selectedEventId);
+      return ev ? normalizeActivityKey(ev.name) : 'ALL';
+    }
+    if (selectedActivityKey === 'ALL') return 'ALL';
+    if (selectedActivityKey === 'AUTO') return activityGroups[0]?.key ?? 'ALL';
+    if (activityGroups.some((g) => g.key === selectedActivityKey)) {
+      return selectedActivityKey;
+    }
+    return activityGroups[0]?.key ?? 'ALL';
+  }, [selectedEventId, scopedEvents, selectedActivityKey, activityGroups]);
+
+  const activeActivityGroup = useMemo(
+    () =>
+      effectiveActivityKey !== 'ALL'
+        ? activityGroups.find((g) => g.key === effectiveActivityKey) ?? null
+        : null,
+    [activityGroups, effectiveActivityKey]
+  );
+
+  const activityScoped = useMemo(
+    () =>
+      filterByActivityKey({
+        events: categoryScoped.events,
+        attendanceRecords: categoryScoped.attendanceRecords,
+        activityKey: effectiveActivityKey
+      }),
+    [categoryScoped, effectiveActivityKey]
+  );
+
   // Drop a selected session that no longer belongs to the chosen activity type
   useEffect(() => {
     if (selectedEventId === 'ALL' || selectedCategory === 'ALL') return;
@@ -389,16 +443,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const matrix = useMemo(
     () =>
-      selectedCategory === 'ALL'
+      selectedCategory === 'ALL' && effectiveActivityKey === 'ALL'
         ? allCategoryMatrix
         : buildAttendanceMatrix({
             staffList: scopedStaffList,
-            events: categoryScoped.events,
-            attendanceRecords: categoryScoped.attendanceRecords,
+            events: activityScoped.events,
+            attendanceRecords: activityScoped.attendanceRecords,
             timezone: tz,
-            filters: matrixFilters
+            filters: {
+              ...matrixFilters,
+              hideIneligibleStaff: effectiveActivityKey !== 'ALL'
+            }
           }),
-    [selectedCategory, allCategoryMatrix, scopedStaffList, categoryScoped, tz, matrixFilters]
+    [
+      selectedCategory,
+      effectiveActivityKey,
+      allCategoryMatrix,
+      scopedStaffList,
+      activityScoped,
+      tz,
+      matrixFilters
+    ]
   );
 
   const categoryBreakdown = useMemo(
@@ -428,7 +493,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const filteredLogRecords = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
-    return categoryScoped.attendanceRecords.filter((rec) => {
+    return activityScoped.attendanceRecords.filter((rec) => {
       if (selectedEventId !== 'ALL' && rec.eventId !== selectedEventId) return false;
       if (selectedDepartment !== 'ALL' && rec.staffDepartment !== selectedDepartment) return false;
 
@@ -451,7 +516,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       return true;
     });
   }, [
-    categoryScoped,
+    activityScoped,
     eventNameMap,
     selectedEventId,
     selectedDepartment,
@@ -467,6 +532,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setSelectedDepartment('ALL');
     setSelectedEventId('ALL');
     setSelectedCategory('ALL');
+    setSelectedActivityKey('AUTO');
     setSearchTerm('');
     setDateContextAnchor(new Date());
     if (onClearContextualReport) onClearContextualReport();
@@ -484,13 +550,50 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const applyCategoryToReportData = <T extends { events: EventItem[]; attendanceRecords: AttendanceRecord[] }>(
     reportData: T
   ): T => {
-    if (selectedCategory === 'ALL') return reportData;
-    const scoped = filterByEventCategory({
-      events: reportData.events,
-      attendanceRecords: reportData.attendanceRecords,
-      category: selectedCategory
-    });
-    return { ...reportData, events: scoped.events, attendanceRecords: scoped.attendanceRecords };
+    const byCategory =
+      selectedCategory === 'ALL'
+        ? { events: reportData.events, attendanceRecords: reportData.attendanceRecords }
+        : filterByEventCategory({
+            events: reportData.events,
+            attendanceRecords: reportData.attendanceRecords,
+            category: selectedCategory
+          });
+    const byActivity =
+      effectiveActivityKey === 'ALL'
+        ? byCategory
+        : filterByActivityKey({
+            events: byCategory.events,
+            attendanceRecords: byCategory.attendanceRecords,
+            activityKey: effectiveActivityKey
+          });
+    return {
+      ...reportData,
+      events: byActivity.events,
+      attendanceRecords: byActivity.attendanceRecords
+    };
+  };
+
+  const handleStartNewSessionClick = async () => {
+    if (!activeActivityGroup || !onStartNewSessionForActivity || isStartingNewSession) return;
+    setExportError(null);
+    setExportSuccess(null);
+    setIsStartingNewSession(true);
+    try {
+      await onStartNewSessionForActivity(activeActivityGroup.latestEvent);
+      setSelectedEventId('ALL');
+      setSelectedActivityKey(activeActivityGroup.key);
+      setExportSuccess(
+        `Sesi baharu untuk "${activeActivityGroup.name}" telah dibuka. Lajur baharu kini sedia dalam laporan.`
+      );
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : 'Gagal membuka sesi baharu bagi aktiviti ini.'
+      );
+    } finally {
+      setIsStartingNewSession(false);
+    }
   };
 
   const handleExportPDF = async () => {
@@ -514,13 +617,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         mode: pdfMode,
         categoryLabel:
           selectedCategory === 'ALL' ? undefined : getCategoryFilterLabel(selectedCategory),
+        activityLabel: activeActivityGroup?.name,
         filters: {
           department: selectedDepartment,
           eventId: selectedEventId,
           startDate: isCustomDateRange ? effectiveStartDate : '',
           endDate: isCustomDateRange ? effectiveEndDate : '',
           searchTerm,
-          isCustomDateRange
+          isCustomDateRange,
+          hideIneligibleStaff: effectiveActivityKey !== 'ALL'
         },
         download: true
       });
@@ -631,7 +736,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           startDate: isCustomDateRange ? effectiveStartDate : '',
           endDate: isCustomDateRange ? effectiveEndDate : '',
           searchTerm,
-          isCustomDateRange
+          isCustomDateRange,
+          hideIneligibleStaff: effectiveActivityKey !== 'ALL'
         }
       });
       const csv = exportMatrixToCSV({
@@ -643,7 +749,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         selectedDepartment !== 'ALL'
           ? `_${selectedDepartment.replace(/[^a-zA-Z0-9_-]/g, '_')}`
           : '';
-      const filename = `Matriks_Kehadiran_${safeInst}${deptSuffix}${toFilenameSegment(selectedCategory)}_${effectiveStartDate}_ke_${effectiveEndDate}.csv`;
+      const filename = `Matriks_Kehadiran_${safeInst}${deptSuffix}${toFilenameSegment(selectedCategory)}${toActivityFilenameSegment(activeActivityGroup?.name)}_${effectiveStartDate}_ke_${effectiveEndDate}.csv`;
       triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
       setExportSuccess(`Fail matriks CSV ${filename} berjaya dimuat turun.`);
     } catch (error) {
@@ -1289,6 +1395,90 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
+      {/* Per-Activity Report Selector (each recurring activity gets its own attendance list + columns) */}
+      {selectedEventId === 'ALL' && activityGroups.length > 0 && (
+        <div
+          id="reports-activity-selector"
+          className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 no-print"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-bold text-white">Laporan Mengikut Aktiviti</h3>
+              <p className="text-[11px] text-slate-400">
+                {activeActivityGroup
+                  ? `Memaparkan senarai staf layak bagi "${activeActivityGroup.name}". Sesi baharu aktiviti ini akan ditambah sebagai lajur di sebelah kanan.`
+                  : 'Memaparkan gabungan semua aktiviti.'}
+              </p>
+            </div>
+            {activeActivityGroup && onStartNewSessionForActivity && (isInstitutionAdmin || isDepartmentManager) && (
+              <button
+                id="reports-start-new-session-btn"
+                type="button"
+                disabled={isStartingNewSession}
+                onClick={() => void handleStartNewSessionClick()}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {isStartingNewSession ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                <span>{isStartingNewSession ? 'Membuka Sesi...' : 'Buka Sesi Baharu'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {activityGroups.map((group) => {
+              const isActive = effectiveActivityKey === group.key;
+              return (
+                <button
+                  key={group.key}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setSelectedActivityKey(group.key)}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors inline-flex items-center gap-2 cursor-pointer ${
+                    isActive
+                      ? 'border-indigo-400 bg-indigo-600 text-white'
+                      : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500 hover:text-white'
+                  }`}
+                >
+                  {group.hasOpenSession && (
+                    <span
+                      className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                      title="Sesi sedang dibuka"
+                    />
+                  )}
+                  <span>{group.name}</span>
+                  <span
+                    className={`font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-md ${
+                      isActive ? 'bg-indigo-500/50 text-indigo-100' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {group.sessionCount} sesi
+                  </span>
+                </button>
+              );
+            })}
+
+            {activityGroups.length > 1 && (
+              <button
+                type="button"
+                aria-pressed={effectiveActivityKey === 'ALL'}
+                onClick={() => setSelectedActivityKey('ALL')}
+                className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  effectiveActivityKey === 'ALL'
+                    ? 'border-indigo-400 bg-indigo-600 text-white'
+                    : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500 hover:text-white'
+                }`}
+              >
+                Semua Aktiviti
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Printable Report Area */}
       <div id="printable-attendance-report" className="space-y-4">
         {/* Print-only Header */}
@@ -1310,6 +1500,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <p>
                 <strong>Jabatan:</strong> {selectedDepartment === 'ALL' ? 'Semua Jabatan' : selectedDepartment} ·{' '}
                 <strong>Jenis:</strong> {getCategoryFilterLabel(selectedCategory)} ·{' '}
+                {activeActivityGroup && (
+                  <>
+                    <strong>Aktiviti:</strong> {activeActivityGroup.name} ·{' '}
+                  </>
+                )}
                 <strong>Acara:</strong> {selectedEventLabel}
               </p>
             </div>

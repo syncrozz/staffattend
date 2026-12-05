@@ -74,6 +74,8 @@ export interface MatrixFilterOptions {
   endDate: string; // YYYY-MM-DD or ''
   searchTerm: string;
   isCustomDateRange?: boolean;
+  /** When true, hides staff who are NOT_ELIGIBLE across every column in the matrix. */
+  hideIneligibleStaff?: boolean;
 }
 
 export interface AttendanceMatrixResult {
@@ -369,7 +371,7 @@ export function buildAttendanceMatrix(params: {
     return a.staff.id.localeCompare(b.staff.id);
   });
 
-  const rows: MatrixStaffRow[] = filteredStaffEntries.map(({ staff, isHistoricalGhost }) => {
+  const computedRows: MatrixStaffRow[] = filteredStaffEntries.map(({ staff, isHistoricalGhost }) => {
     let totalPresent = 0;
     let totalAbsent = 0;
     let totalOpenEmpty = 0;
@@ -412,6 +414,11 @@ export function buildAttendanceMatrix(params: {
       attendancePercentage
     };
   });
+
+  const rows: MatrixStaffRow[] =
+    filters.hideIneligibleStaff && columns.length > 0
+      ? computedRows.filter((row) => row.cells.some((cell) => cell.status !== 'NOT_ELIGIBLE'))
+      : computedRows;
 
   // Department summaries & overall summary derived directly from the filtered rows
   const deptAcc = new Map<string, DepartmentSummary>();

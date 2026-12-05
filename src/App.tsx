@@ -510,6 +510,19 @@ export default function App() {
     handleSelectEvent(eventId);
   };
 
+  const handleStartNewSessionForActivity = async (sourceEvent: EventItem): Promise<void> => {
+    if (!activeInstitutionId || (!isInstitutionAdmin && (!isDepartmentManager || managedDepartments.length === 0))) {
+      return;
+    }
+    const newEventId = await attendanceEngine.createEvent(activeInstitutionId, {
+      name: sourceEvent.name,
+      ...(sourceEvent.category ? { category: sourceEvent.category } : {}),
+      targetDepartments: sourceEvent.targetDepartments ?? null
+    });
+    await attendanceEngine.activateEvent(activeInstitutionId, newEventId);
+    handleSelectEvent(newEventId);
+  };
+
   const handleDeleteEvent = async (eventId: string): Promise<void> => {
     if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
     await attendanceEngine.deleteEvent(activeInstitutionId, eventId);
@@ -699,6 +712,7 @@ export default function App() {
               canScan={isOperator}
               onSetEventStatus={handleSetEventStatus}
               onActivateEvent={handleActivateEvent}
+              onStartNewSessionForActivity={handleStartNewSessionForActivity}
               onCreateEvent={handleCreateEvent}
               onDeleteEvent={handleDeleteEvent}
               onRenameEvent={handleRenameEvent}
@@ -737,6 +751,7 @@ export default function App() {
               contextualReportRequest={reportContext}
               onClearContextualReport={() => setReportContext(null)}
               onGoToEvents={() => handleTabChange('events')}
+              onStartNewSessionForActivity={handleStartNewSessionForActivity}
               onClearRecords={handleClearRecords}
             />
           )}

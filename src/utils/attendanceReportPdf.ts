@@ -18,6 +18,8 @@ export interface AttendanceReportPdfOptions {
   filters?: Partial<MatrixFilterOptions>;
   /** Optional activity-type label shown in the filter summary (e.g. "Kursus"). */
   categoryLabel?: string;
+  /** Optional recurring activity name shown in the filter summary (e.g. "Perhimpunan Mingguan"). */
+  activityLabel?: string;
   download?: boolean;
   compress?: boolean;
 }
@@ -890,7 +892,7 @@ function stampPageFooters(doc: jsPDF, reportData: AuthorizedAttendanceReportPayl
 export function generateAttendanceReportPdf(
   options: AttendanceReportPdfOptions
 ): AttendanceReportPdfResult {
-  const { reportData, mode, filters = {}, categoryLabel, download = true, compress = true } = options;
+  const { reportData, mode, filters = {}, categoryLabel, activityLabel, download = true, compress = true } = options;
   const { metadata, staff, events, attendanceRecords } = reportData;
   const timezone = resolveValidTimezone(metadata.timezone);
 
@@ -901,7 +903,8 @@ export function generateAttendanceReportPdf(
     endDate: filters.endDate ?? metadata.endDate ?? '',
     searchTerm: filters.searchTerm || '',
     isCustomDateRange:
-      filters.isCustomDateRange ?? Boolean(metadata.startDate || metadata.endDate)
+      filters.isCustomDateRange ?? Boolean(metadata.startDate || metadata.endDate),
+    hideIneligibleStaff: filters.hideIneligibleStaff ?? false
   };
 
   const matrix = buildAttendanceMatrix({
@@ -931,7 +934,8 @@ export function generateAttendanceReportPdf(
       : 'Semua Tarikh';
 
   const categorySummary = categoryLabel ? ` | Jenis: ${categoryLabel}` : '';
-  const filterSummary = `Jabatan: ${deptFilterLabel}${categorySummary} | Sesi: ${eventFilterLabel} | Julat: ${dateFilterLabel}`;
+  const activitySummary = activityLabel ? ` | Aktiviti: ${activityLabel}` : '';
+  const filterSummary = `Jabatan: ${deptFilterLabel}${categorySummary}${activitySummary} | Sesi: ${eventFilterLabel} | Julat: ${dateFilterLabel}`;
 
   const doc = new jsPDF({
     orientation: 'landscape',

@@ -39,6 +39,7 @@ interface EventManagementViewProps {
   canScan: boolean;
   onSetEventStatus: (eventId: string, newStatus: 'OPEN' | 'CLOSED' | 'ARCHIVED') => Promise<void>;
   onActivateEvent: (eventId: string) => Promise<void>;
+  onStartNewSessionForActivity?: (sourceEvent: EventItem) => Promise<void>;
   onCreateEvent: (newEvent: {
     name: string;
     category: EventCategory;
@@ -62,6 +63,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   currentUserUid,
   onSetEventStatus,
   onActivateEvent,
+  onStartNewSessionForActivity,
   onCreateEvent,
   onRenameEvent,
   onDeleteEvent,
@@ -161,6 +163,20 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       setCreateError(null);
     } catch (error) {
       setCreateError(error instanceof Error ? error.message : 'Gagal mencipta sesi. Sila cuba lagi.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleStartNewSession = async (event: EventItem) => {
+    if (!canManageThisEvent(event) || !onStartNewSessionForActivity || isSubmitting) return;
+    setOpenActionMenuId(null);
+    setCreateError(null);
+    setIsSubmitting(true);
+    try {
+      await onStartNewSessionForActivity(event);
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi baharu.');
     } finally {
       setIsSubmitting(false);
     }
@@ -554,14 +570,28 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       Tutup Acara
                     </button>
                   ) : event.status === 'CLOSED' ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenEventReport(event.id)}
-                      className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>Lihat Laporan</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => onOpenEventReport(event.id)}
+                        className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Lihat Laporan</span>
+                      </button>
+                      {canEditEvent && onStartNewSessionForActivity && (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => void handleStartNewSession(event)}
+                          title="Cipta dan buka sesi baharu bagi aktiviti ini (lajur tarikh baharu dalam laporan)"
+                          className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Sesi Baharu</span>
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button
                       type="button"
