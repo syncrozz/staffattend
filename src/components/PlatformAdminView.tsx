@@ -55,8 +55,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
   });
   const [adminForm, setAdminForm] = useState({
     institutionId: activeInstitutionId || '',
-    email: '',
-    displayName: ''
+    email: ''
   });
   const [memberForm, setMemberForm] = useState({
     institutionId: activeInstitutionId || '',
@@ -167,15 +166,14 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
     try {
       const result = await appointInstitutionAdmin({
         institutionId: targetInstId,
-        email: adminForm.email,
-        displayName: adminForm.displayName
+        email: adminForm.email
       });
       setStatusMsg(
         result.status === 'ACTIVE'
           ? `Institution Admin appointment for ${result.email} at ${targetInstId} activated immediately for verified Google UID (${result.acceptedUid}).`
           : `Institution Admin appointment for ${result.email} at ${targetInstId} saved (PENDING). The recipient must sign in using the Google account with this email to activate access.`
       );
-      setAdminForm((prev) => ({ ...prev, email: '', displayName: '' }));
+      setAdminForm((prev) => ({ ...prev, email: '' }));
       await refreshAppointments();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to appoint Institution Admin.');
@@ -322,17 +320,6 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
               placeholder="admin@gmail.com"
               value={adminForm.email}
               onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block text-slate-400 mb-1">Display Name (Optional)</label>
-            <input
-              type="text"
-              placeholder="Administrator full name"
-              value={adminForm.displayName}
-              onChange={(e) => setAdminForm({ ...adminForm, displayName: e.target.value })}
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
             />
           </div>
