@@ -213,6 +213,14 @@ export interface EventItem {
   updatedAt?: string;
 }
 
+export interface OriginalScanMetadata {
+  timestamp: string;
+  formattedTime: string;
+  method: ScanMethod;
+  recordedByUid?: string;
+  scannerDeviceId?: string;
+}
+
 export interface AttendanceRecord {
   id: string; // Deterministic "{eventId}__{staffId}"
   institutionId: string;
@@ -229,6 +237,59 @@ export interface AttendanceRecord {
   attendanceStatus?: 'PRESENT' | 'EXCUSED';
   remark?: string;
   remarkUpdatedByUid?: string;
+  isManualOverride?: boolean;
+  manualOverrideByUid?: string;
+  manualOverrideAt?: string;
+  originalScan?: OriginalScanMetadata;
+}
+
+export interface AttendanceRemarkRecord {
+  id: string; // Deterministic "{eventId}__{staffId}"
+  institutionId: string;
+  eventId: string;
+  staffId: string;
+  staffDepartment: string;
+  remark: string;
+  updatedByUid: string;
+  updatedByEmail?: string;
+  updatedAt?: string;
+}
+
+export type AttendanceAuditActionType =
+  | 'MARK_PRESENT'
+  | 'MARK_EXCUSED'
+  | 'UPDATE_REMARK'
+  | 'CLEAR_REMARK'
+  | 'RESET_OVERRIDE';
+
+export interface AttendanceAuditEntry {
+  id: string;
+  institutionId: string;
+  eventId: string;
+  staffId: string;
+  previousStatus: string;
+  newStatus: string;
+  actionType: AttendanceAuditActionType;
+  previousRemark: string | null;
+  newRemark: string | null;
+  modifiedByUid: string;
+  modifiedByEmail: string;
+  modifiedByRole: 'INSTITUTION_ADMIN' | 'DEPARTMENT_MANAGER';
+  source: string;
+  timestamp: string | null;
+}
+
+export type ManageAttendanceAction =
+  | 'MARK_PRESENT'
+  | 'MARK_EXCUSED'
+  | 'SAVE_REMARK'
+  | 'RESET_OVERRIDE';
+
+export interface ManageAttendanceResult {
+  status: 'PRESENT' | 'EXCUSED' | 'ABSENT' | 'OPEN_EMPTY';
+  changed: boolean;
+  restoredOriginalScan?: boolean;
+  remark: string | null;
 }
 
 export type ScanStatus =

@@ -90,7 +90,7 @@ export function computeSingleEventSummary(params: {
   }
 
   for (const rec of eventRecords) {
-    if (!seenStaffIds.has(rec.staffId)) {
+    if (!seenStaffIds.has(rec.staffId) && rec.attendanceStatus !== 'EXCUSED') {
       present += 1;
     }
   }

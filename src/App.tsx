@@ -6,6 +6,7 @@ import {
   EventItem,
   Staff,
   AttendanceRecord,
+  AttendanceRemarkRecord,
   ScanResult,
   ScanMethod
 } from './types';
@@ -82,6 +83,7 @@ export default function App() {
   const [recentlyClosedEventId, setRecentlyClosedEventId] = useState<string | null>(null);
   const [reportContext, setReportContext] = useState<{ eventId: string; nonce: number } | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [attendanceRemarks, setAttendanceRemarks] = useState<AttendanceRemarkRecord[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isCSVModalOpen, setIsCSVModalOpen] = useState<boolean>(false);
   const [entryPath, setEntryPath] = useState<ParsedInstitutionPath>(() =>
@@ -179,6 +181,7 @@ export default function App() {
       setStaffList([]);
       setEvents([]);
       setAttendanceRecords([]);
+      setAttendanceRemarks([]);
       setSelectedEventId(null);
       setRecentlyClosedEventId(null);
       setReportContext(null);
@@ -195,6 +198,7 @@ export default function App() {
     setStaffList([]);
     setEvents([]);
     setAttendanceRecords([]);
+    setAttendanceRemarks([]);
     const unsubStaff = canViewOperationalData
       ? attendanceEngine.subscribeStaff(activeInstitutionId, setStaffList, undefined, scope)
       : () => {};
@@ -210,11 +214,20 @@ export default function App() {
       undefined,
       scope
     );
+    const unsubRemarks = canViewOperationalData
+      ? attendanceEngine.subscribeAttendanceRemarks(
+          activeInstitutionId,
+          setAttendanceRemarks,
+          undefined,
+          scope
+        )
+      : () => {};
 
     return () => {
       unsubStaff();
       unsubEvents();
       unsubRecords();
+      unsubRemarks();
     };
   }, [
     slugGateActive,
@@ -798,6 +811,7 @@ export default function App() {
           {activeInstitutionId && canViewOperationalData && activeTab === 'reports' && (
             <ReportsView
               attendanceRecords={attendanceRecords}
+              attendanceRemarks={attendanceRemarks}
               events={events}
               staffList={staffList}
               isInstitutionAdmin={isInstitutionAdmin}
@@ -813,6 +827,12 @@ export default function App() {
               onDeleteEvent={handleDeleteEvent}
               onUpdateAttendanceRemark={(eventId, staffId, remark) =>
                 attendanceEngine.updateAttendanceRemark(activeInstitutionId, eventId, staffId, remark)
+              }
+              onManageAttendanceRecord={(params) =>
+                attendanceEngine.manageAttendanceRecord(activeInstitutionId, params)
+              }
+              onLoadAttendanceAuditHistory={(eventId, staffId) =>
+                attendanceEngine.getAttendanceRecordAuditHistory(activeInstitutionId, eventId, staffId)
               }
               onClearRecords={handleClearRecords}
             />

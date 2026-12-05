@@ -25,6 +25,10 @@ import {
   Staff,
   EventItem,
   AttendanceRecord,
+  AttendanceRemarkRecord,
+  AttendanceAuditEntry,
+  ManageAttendanceAction,
+  ManageAttendanceResult,
   ScanResult,
   ScanMethod,
   ScannerDevice,
@@ -339,9 +343,33 @@ class AttendanceEngine {
         method: d.method,
         scannerDeviceId: d.scannerDeviceId,
         recordedByUid: d.recordedByUid,
-        attendanceStatus: d.attendanceStatus === 'EXCUSED' ? 'EXCUSED' : undefined,
+        attendanceStatus:
+          d.attendanceStatus === 'EXCUSED' || d.attendanceStatus === 'PRESENT'
+            ? d.attendanceStatus
+            : undefined,
         remark: typeof d.remark === 'string' ? d.remark : undefined,
-        remarkUpdatedByUid: d.remarkUpdatedByUid
+        remarkUpdatedByUid: d.remarkUpdatedByUid,
+        isManualOverride: d.isManualOverride === true ? true : undefined,
+        manualOverrideByUid:
+          typeof d.manualOverrideByUid === 'string' ? d.manualOverrideByUid : undefined,
+        manualOverrideAt: d.manualOverrideAt ? normalizeTimestamp(d.manualOverrideAt) : undefined,
+        originalScan:
+          d.originalScan && typeof d.originalScan === 'object'
+            ? {
+                timestamp: normalizeTimestamp(d.originalScan.timestamp),
+                formattedTime:
+                  typeof d.originalScan.formattedTime === 'string'
+                    ? d.originalScan.formattedTime
+                    : '',
+                method: d.originalScan.method,
+                ...(typeof d.originalScan.scannerDeviceId === 'string'
+                  ? { scannerDeviceId: d.originalScan.scannerDeviceId }
+                  : {}),
+                ...(typeof d.originalScan.recordedByUid === 'string'
+                  ? { recordedByUid: d.originalScan.recordedByUid }
+                  : {})
+              }
+            : undefined
       };
     };
 
@@ -432,6 +460,95 @@ class AttendanceEngine {
         onData([]);
         if (onError) onError(error);
         handleFirestoreError(error, OperationType.LIST, path);
+      }
+    );
+  }
+
+  public subscribeAttendanceRemarks(
+    institutionId: string,
+    onData: (remarks: AttendanceRemarkRecord[]) => void,
+    onError?: (err: unknown) => void,
+    scope: OperationalSubscriptionScope = { role: 'INSTITUTION_ADMIN' }
+  ): () => void {
+    if (!institutionId || scope.role === 'OPERATOR') {
+      onData([]);
+      return () => {};
+    }
+
+    const mapRemarkDoc = (docSnap: {
+      id: string;
+      data: () => Record<string, any>;
+    }): AttendanceRemarkRecord => {
+      const d = docSnap.data();
+      return {
+        id: d.id || docSnap.id,
+        institutionId: d.institutionId || institutionId,
+        eventId: d.eventId,
+        staffId: d.staffId,
+        staffDepartment: d.staffDepartment,
+        remark: typeof d.remark === 'string' ? d.remark : '',
+        updatedByUid: d.updatedByUid,
+        updatedByEmail: d.updatedByEmail,
+        updatedAt: d.updatedAt ? normalizeTimestamp(d.updatedAt) : undefined
+      };
+    };
+
+    if (scope.role === 'DEPARTMENT_MANAGER') {
+      const departments = normalizeManagedDepartments(scope.managedDepartments);
+      if (departments.length === 0) {
+        onData([]);
+        return () => {};
+      }
+      const chunks = chunkValues(departments);
+      const chunkResults = new Map<number, AttendanceRemarkRecord[]>();
+      const emitMerged = () => {
+        const merged = new Map<string, AttendanceRemarkRecord>();
+        chunkResults.forEach((items) => {
+          items.forEach((item) => merged.set(item.id, item));
+        });
+        onData(Array.from(merged.values()));
+      };
+
+      const unsubs = chunks.map((deptChunk, idx) =>
+        onSnapshot(
+          query(
+            collection(db, 'institutions', institutionId, 'attendanceRemarks'),
+            where('institutionId', '==', institutionId),
+            where('staffDepartment', 'in', deptChunk)
+          ),
+          (snapshot) => {
+            const items: AttendanceRemarkRecord[] = [];
+            snapshot.forEach((docSnap) => items.push(mapRemarkDoc(docSnap)));
+            chunkResults.set(idx, items);
+            emitMerged();
+          },
+          (error) => {
+            chunkResults.set(idx, []);
+            emitMerged();
+            if (onError) onError(error);
+            console.warn('Attendance remarks listener notice:', error);
+          }
+        )
+      );
+      return () => {
+        unsubs.forEach((unsub) => unsub());
+      };
+    }
+
+    return onSnapshot(
+      query(
+        collection(db, 'institutions', institutionId, 'attendanceRemarks'),
+        where('institutionId', '==', institutionId)
+      ),
+      (snapshot) => {
+        const list: AttendanceRemarkRecord[] = [];
+        snapshot.forEach((docSnap) => list.push(mapRemarkDoc(docSnap)));
+        onData(list);
+      },
+      (error) => {
+        onData([]);
+        if (onError) onError(error);
+        console.warn('Attendance remarks listener notice:', error);
       }
     );
   }
@@ -791,9 +908,63 @@ class AttendanceEngine {
   ): Promise<void> {
     const updateRemark = httpsCallable<
       { institutionId: string; eventId: string; staffId: string; remark: string },
-      { status: 'EXCUSED' | 'CLEARED' }
+      { status: 'EXCUSED' | 'CLEARED' | 'PRESENT' | 'ABSENT' | 'OPEN_EMPTY' }
     >(functions, 'updateAttendanceRemark');
     await updateRemark({ institutionId, eventId, staffId, remark });
+  }
+
+  public async manageAttendanceRecord(
+    institutionId: string,
+    params: {
+      action: ManageAttendanceAction;
+      eventId: string;
+      staffId: string;
+      remark?: string;
+    }
+  ): Promise<ManageAttendanceResult> {
+    const manageFn = httpsCallable<
+      {
+        action: ManageAttendanceAction;
+        institutionId: string;
+        eventId: string;
+        staffId: string;
+        remark?: string;
+        source: string;
+      },
+      ManageAttendanceResult
+    >(functions, 'manageAttendanceRecord');
+    const result = await manageFn({
+      action: params.action,
+      institutionId,
+      eventId: params.eventId,
+      staffId: params.staffId,
+      ...(typeof params.remark === 'string' ? { remark: params.remark } : {}),
+      source: 'ACTIVITY_REPORT_MODAL'
+    });
+    return result.data;
+  }
+
+  public async getAttendanceRecordAuditHistory(
+    institutionId: string,
+    eventId: string,
+    staffId: string
+  ): Promise<AttendanceAuditEntry[]> {
+    const historyFn = httpsCallable<
+      {
+        action: 'GET_HISTORY';
+        institutionId: string;
+        eventId: string;
+        staffId: string;
+      },
+      { entries: AttendanceAuditEntry[] }
+    >(functions, 'manageAttendanceRecord');
+    const result = await historyFn({
+      action: 'GET_HISTORY',
+      institutionId,
+      eventId,
+      staffId
+    });
+    return Array.isArray(result.data?.entries) ? result.data.entries : [];
   }
 
   public async deleteEvent(institutionId: string, eventId: string): Promise<void> {

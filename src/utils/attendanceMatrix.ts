@@ -1,4 +1,4 @@
-import type { AttendanceRecord, EventItem, Staff } from '../types.ts';
+import type { AttendanceRecord, AttendanceRemarkRecord, EventItem, Staff } from '../types.ts';
 import { sanitizeCSVCell } from './csvHelper.ts';
 import {
   formatDateInTimezone,
@@ -17,6 +17,25 @@ export type MatrixCellStatus =
   | 'NOT_ELIGIBLE'
   | 'UNKNOWN';
 
+export function isCellManageable(status: MatrixCellStatus): boolean {
+  return (
+    status === 'PRESENT' ||
+    status === 'EXCUSED' ||
+    status === 'ABSENT' ||
+    status === 'OPEN_EMPTY'
+  );
+}
+
+export function hasManualAttendanceOverride(record?: AttendanceRecord): boolean {
+  if (!record) return false;
+  return Boolean(
+    record.isManualOverride === true ||
+      record.method === 'MANUAL_OVERRIDE' ||
+      record.attendanceStatus === 'EXCUSED' ||
+      record.originalScan
+  );
+}
+
 export interface MatrixEventColumn {
   event: EventItem;
   resolvedDate: string | null;
@@ -30,6 +49,8 @@ export interface MatrixEventColumn {
 export interface MatrixCell {
   status: MatrixCellStatus;
   record?: AttendanceRecord;
+  remark?: string;
+  remarkRecord?: AttendanceRemarkRecord;
 }
 
 export interface MatrixStaffRow {
@@ -223,19 +244,39 @@ export function resolveCellStatus(params: {
   isHistoricalGhost: boolean;
   event: EventItem;
   record?: AttendanceRecord;
+  remarkRecord?: AttendanceRemarkRecord;
   currentEligibleCount?: number;
 }): MatrixCell {
-  const { staff, isHistoricalGhost, event, record, currentEligibleCount } = params;
+  const { staff, isHistoricalGhost, event, record, remarkRecord, currentEligibleCount } = params;
 
-  if (record?.attendanceStatus === 'EXCUSED') {
-    return { status: 'EXCUSED', record };
+  const resolvedRemark =
+    (typeof remarkRecord?.remark === 'string' && remarkRecord.remark.trim()) ||
+    (typeof record?.remark === 'string' && record.remark.trim()) ||
+    undefined;
+
+  const attachRemark = (cell: MatrixCell): MatrixCell => ({
+    ...cell,
+    ...(resolvedRemark ? { remark: resolvedRemark } : {}),
+    ...(remarkRecord ? { remarkRecord } : {})
+  });
+
+  // A remark-only record (without valid scan/override proof) must NEVER be interpreted as PRESENT.
+  const isValidAttendanceProof = Boolean(
+    record &&
+      (record.attendanceStatus === 'EXCUSED' ||
+        record.attendanceStatus === 'PRESENT' ||
+        Boolean(record.method))
+  );
+
+  if (isValidAttendanceProof && record?.attendanceStatus === 'EXCUSED') {
+    return attachRemark({ status: 'EXCUSED', record });
   }
-  if (record) {
-    return { status: 'PRESENT', record };
+  if (isValidAttendanceProof && record) {
+    return attachRemark({ status: 'PRESENT', record });
   }
 
   if (isHistoricalGhost) {
-    return { status: 'UNKNOWN' };
+    return attachRemark({ status: 'UNKNOWN' });
   }
 
   // Historical or DRAFT events without a reliable activation snapshot must never fabricate absence.
@@ -244,7 +285,7 @@ export function resolveCellStatus(params: {
     typeof event.audienceSnapshotCount !== 'number' ||
     !event.openedAt
   ) {
-    return { status: 'UNKNOWN' };
+    return attachRemark({ status: 'UNKNOWN' });
   }
 
   const openedMs = new Date(event.openedAt).getTime();
@@ -260,40 +301,41 @@ export function resolveCellStatus(params: {
   // if the active staff directory size still matches the exact snapshot count.
   if (event.targetDepartments === undefined) {
     if (!snapshotMatchesCurrentDirectory) {
-      return { status: 'UNKNOWN' };
+      return attachRemark({ status: 'UNKNOWN' });
     }
     if (staff.status !== 'ACTIVE') {
-      return { status: 'NOT_ELIGIBLE' };
+      return attachRemark({ status: 'NOT_ELIGIBLE' });
     }
-    return { status: event.status === 'OPEN' ? 'OPEN_EMPTY' : 'ABSENT' };
+    return attachRemark({ status: event.status === 'OPEN' ? 'OPEN_EMPTY' : 'ABSENT' });
   }
 
   if (!snapshotMatchesCurrentDirectory && !staffUnchangedSinceOpen) {
-    return { status: 'UNKNOWN' };
+    return attachRemark({ status: 'UNKNOWN' });
   }
 
   if (staff.status !== 'ACTIVE') {
-    return { status: 'NOT_ELIGIBLE' };
+    return attachRemark({ status: 'NOT_ELIGIBLE' });
   }
 
   if (Array.isArray(event.targetDepartments)) {
     const cleanDept = staff.department.trim();
     if (!event.targetDepartments.includes(cleanDept)) {
-      return { status: 'NOT_ELIGIBLE' };
+      return attachRemark({ status: 'NOT_ELIGIBLE' });
     }
   }
 
-  return { status: event.status === 'OPEN' ? 'OPEN_EMPTY' : 'ABSENT' };
+  return attachRemark({ status: event.status === 'OPEN' ? 'OPEN_EMPTY' : 'ABSENT' });
 }
 
 export function buildAttendanceMatrix(params: {
   staffList: Staff[];
   events: EventItem[];
   attendanceRecords: AttendanceRecord[];
+  attendanceRemarks?: AttendanceRemarkRecord[];
   timezone?: string | null;
   filters: MatrixFilterOptions;
 }): AttendanceMatrixResult {
-  const { staffList, events, attendanceRecords, timezone, filters } = params;
+  const { staffList, events, attendanceRecords, attendanceRemarks = [], timezone, filters } = params;
   const tz = resolveValidTimezone(timezone);
 
   const columns = buildMatrixEventColumns({
@@ -312,6 +354,15 @@ export function buildAttendanceMatrix(params: {
     const key = `${rec.eventId}__${rec.staffId}`;
     if (!recordLookup.has(key)) {
       recordLookup.set(key, rec);
+    }
+  }
+
+  // Independent remark lookup map: `${eventId}__${staffId}` -> AttendanceRemarkRecord
+  const remarkLookup = new Map<string, AttendanceRemarkRecord>();
+  for (const rem of attendanceRemarks) {
+    const key = `${rem.eventId}__${rem.staffId}`;
+    if (!remarkLookup.has(key)) {
+      remarkLookup.set(key, rem);
     }
   }
 
@@ -384,12 +435,15 @@ export function buildAttendanceMatrix(params: {
     let totalUnknown = 0;
 
     const cells: MatrixCell[] = columns.map((col) => {
-      const record = recordLookup.get(`${col.event.id}__${staff.id}`);
+      const cellKey = `${col.event.id}__${staff.id}`;
+      const record = recordLookup.get(cellKey);
+      const remarkRecord = remarkLookup.get(cellKey);
       const cell = resolveCellStatus({
         staff,
         isHistoricalGhost,
         event: col.event,
         record,
+        remarkRecord,
         currentEligibleCount: currentEligibleCountByEvent.get(col.event.id)
       });
 
@@ -517,6 +571,8 @@ export function formatMatrixCellExportValue(status: MatrixCellStatus): string {
   switch (status) {
     case 'PRESENT':
       return 'PRESENT';
+    case 'EXCUSED':
+      return 'EXCUSED';
     case 'ABSENT':
       return 'ABSENT';
     case 'OPEN_EMPTY':

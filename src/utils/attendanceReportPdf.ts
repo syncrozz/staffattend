@@ -127,10 +127,12 @@ function formatCellStyle(status: MatrixCellStatus): {
   switch (status) {
     case 'PRESENT':
       return { label: 'P', fill: [236, 253, 245], text: [4, 120, 87] };
+    case 'EXCUSED':
+      return { label: 'E', fill: [255, 251, 235], text: [180, 83, 9] };
     case 'ABSENT':
       return { label: 'A', fill: [255, 241, 242], text: [190, 18, 60] };
     case 'OPEN_EMPTY':
-      return { label: 'O', fill: [255, 251, 235], text: [180, 83, 9] };
+      return { label: 'O', fill: [240, 249, 255], text: [3, 105, 161] };
     case 'NOT_ELIGIBLE':
       return { label: '-', fill: [248, 250, 252], text: [148, 163, 184] };
     default:

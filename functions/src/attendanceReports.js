@@ -381,7 +381,17 @@ function serializeAttendanceDocument(docId, data, institutionId) {
     formattedTime: typeof data.formattedTime === 'string' ? data.formattedTime : '',
     method: typeof data.method === 'string' ? data.method : 'CAMERA_SCAN',
     ...(typeof data.scannerDeviceId === 'string' ? { scannerDeviceId: data.scannerDeviceId } : {}),
-    ...(typeof data.recordedByUid === 'string' ? { recordedByUid: data.recordedByUid } : {})
+    ...(typeof data.recordedByUid === 'string' ? { recordedByUid: data.recordedByUid } : {}),
+    ...(data.attendanceStatus === 'EXCUSED' || data.attendanceStatus === 'PRESENT'
+      ? { attendanceStatus: data.attendanceStatus }
+      : {}),
+    ...(typeof data.remark === 'string' && data.remark ? { remark: data.remark } : {}),
+    ...(typeof data.remarkUpdatedByUid === 'string' ? { remarkUpdatedByUid: data.remarkUpdatedByUid } : {}),
+    ...(data.isManualOverride === true ? { isManualOverride: true } : {}),
+    ...(typeof data.manualOverrideByUid === 'string' ? { manualOverrideByUid: data.manualOverrideByUid } : {}),
+    ...(serializeReportTimestamp(data.manualOverrideAt)
+      ? { manualOverrideAt: serializeReportTimestamp(data.manualOverrideAt) }
+      : {})
   };
 }
 

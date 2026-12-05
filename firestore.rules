@@ -677,6 +677,25 @@ service cloud.firestore {
         allow delete: if isValidId(institutionId) && isValidId(recordId) && isInstitutionAdmin(institutionId);
       }
 
+      // Independent Attendance Remarks (backend-written only; never interpreted as proof of attendance)
+      // INSTITUTION_ADMIN: institution-wide read; DEPARTMENT_MANAGER: strictly managedDepartments read;
+      // OPERATOR / VIEWER: denied; all client writes denied.
+      match /attendanceRemarks/{recordId} {
+        allow get: if isValidId(institutionId)
+          && isValidId(recordId)
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && (resource == null || isDepartmentInManagedScope(institutionId, existing().staffDepartment)))
+          );
+        allow list: if isValidId(institutionId)
+          && existing().institutionId == institutionId
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && isDepartmentInManagedScope(institutionId, existing().staffDepartment))
+          );
+        allow create, update, delete: if false;
+      }
+
       // Authorized Scanner Devices
       match /scannerDevices/{deviceId} {
         allow get: if isValidId(institutionId) && isValidId(deviceId) && isInstitutionOperator(institutionId);

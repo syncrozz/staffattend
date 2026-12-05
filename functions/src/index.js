@@ -61,6 +61,11 @@ import {
   executeAuthorizedAttendanceReport,
   validateAttendanceReportRequest
 } from './attendanceReports.js';
+import {
+  executeManageAttendanceRecord,
+  fetchAttendanceRecordAuditHistory,
+  validateManageAttendancePayload
+} from './attendanceManagement.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -864,68 +869,94 @@ export const updateSessionName = onCall({ region: REGION }, async (request) => {
   return { eventId, name: cleanName };
 });
 
-export const updateAttendanceRemark = onCall({ region: REGION }, async (request) => {
-  const { uid, signInProvider } = requireSignedIn(request);
-  const { institutionId, eventId, staffId, remark } = request.data || {};
-  if (typeof eventId !== 'string' || !validId.test(eventId)) {
-    throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
-  }
-  if (typeof staffId !== 'string' || !validId.test(staffId)) {
-    throw new HttpsError('invalid-argument', 'Staff tidak sah.');
-  }
+export const manageAttendanceRecord = onCall(
+  { region: REGION, invoker: 'public', memory: '512MiB', concurrency: 80 },
+  async (request) => {
+    const { uid, email, signInProvider } = requireSignedIn(request);
+    const validated = validateManageAttendancePayload(request.data, HttpsError);
+    const actor = await requireSessionActor(uid, validated.institutionId, signInProvider, email);
 
-  const cleanRemark = typeof remark === 'string' ? remark.trim().slice(0, 300) : '';
-  const actor = await requireSessionActor(uid, institutionId, signInProvider);
-  const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
-  const staffRef = db.doc(`institutions/${institutionId}/staff/${staffId}`);
-  const recordRef = db.doc(`institutions/${institutionId}/attendanceRecords/${eventId}__${staffId}`);
-
-  await db.runTransaction(async (transaction) => {
-    const [eventSnapshot, staffSnapshot, recordSnapshot] = await Promise.all([
-      transaction.get(eventRef),
-      transaction.get(staffRef),
-      transaction.get(recordRef)
-    ]);
-    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
-    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
-    if (!staffSnapshot.exists) throw new HttpsError('not-found', 'Staff tidak ditemui.');
-
-    const now = FieldValue.serverTimestamp();
-    if (!cleanRemark) {
-      if (recordSnapshot.exists && recordSnapshot.data()?.attendanceStatus === 'EXCUSED') {
-        transaction.delete(recordRef);
-      } else if (recordSnapshot.exists) {
-        transaction.update(recordRef, {
-          remark: FieldValue.delete(),
-          remarkUpdatedByUid: FieldValue.delete(),
-          attendanceStatus: FieldValue.delete(),
-          updatedAt: now
-        });
-      }
-    } else {
-      const staff = staffSnapshot.data();
-      transaction.set(recordRef, {
-        id: `${eventId}__${staffId}`,
-        institutionId,
-        eventId,
-        eventName: eventSnapshot.data()?.name || '',
-        staffId,
-        staffName: staff?.name || '',
-        staffDepartment: staff?.department || '',
-        timestamp: now,
-        formattedTime: 'Remark update',
-        method: 'MANUAL_OVERRIDE',
-        recordedByUid: uid,
-        attendanceStatus: 'EXCUSED',
-        remark: cleanRemark,
-        remarkUpdatedByUid: uid,
-        updatedAt: now
-      }, { merge: true });
+    if (validated.action === 'GET_HISTORY') {
+      return fetchAttendanceRecordAuditHistory({
+        db,
+        actor,
+        actorUid: uid,
+        assertCanManageEvent: assertCanManageExistingEvent,
+        institutionId: validated.institutionId,
+        eventId: validated.eventId,
+        staffId: validated.staffId,
+        HttpsErrorCtor: HttpsError
+      });
     }
-  });
 
-  return { status: cleanRemark ? 'EXCUSED' : 'CLEARED' };
-});
+    const settingsSnapshot = await db.doc(`institutions/${validated.institutionId}/settings/general`).get();
+    const timezone = resolveInstitutionTimezone({
+      institution: actor.institutionData,
+      settingsTimezone: settingsSnapshot.exists ? settingsSnapshot.data()?.timezone : undefined
+    });
+
+    return executeManageAttendanceRecord({
+      db,
+      actor,
+      actorUid: uid,
+      actorEmail: email,
+      assertCanManageEvent: assertCanManageExistingEvent,
+      institutionId: validated.institutionId,
+      eventId: validated.eventId,
+      staffId: validated.staffId,
+      action: validated.action,
+      remark: validated.remark,
+      source: validated.source,
+      timezone,
+      serverTimestamp: () => FieldValue.serverTimestamp(),
+      deleteField: () => FieldValue.delete(),
+      HttpsErrorCtor: HttpsError
+    });
+  }
+);
+
+export const updateAttendanceRemark = onCall(
+  { region: REGION, invoker: 'public', memory: '512MiB', concurrency: 80 },
+  async (request) => {
+    const { uid, email, signInProvider } = requireSignedIn(request);
+    const validated = validateManageAttendancePayload(
+      {
+        action: 'SAVE_REMARK',
+        institutionId: request.data?.institutionId,
+        eventId: request.data?.eventId,
+        staffId: request.data?.staffId,
+        remark: request.data?.remark,
+        source: 'LEGACY_REMARK_CALLABLE'
+      },
+      HttpsError
+    );
+    const actor = await requireSessionActor(uid, validated.institutionId, signInProvider, email);
+
+    const settingsSnapshot = await db.doc(`institutions/${validated.institutionId}/settings/general`).get();
+    const timezone = resolveInstitutionTimezone({
+      institution: actor.institutionData,
+      settingsTimezone: settingsSnapshot.exists ? settingsSnapshot.data()?.timezone : undefined
+    });
+
+    return executeManageAttendanceRecord({
+      db,
+      actor,
+      actorUid: uid,
+      actorEmail: email,
+      assertCanManageEvent: assertCanManageExistingEvent,
+      institutionId: validated.institutionId,
+      eventId: validated.eventId,
+      staffId: validated.staffId,
+      action: 'SAVE_REMARK',
+      remark: validated.remark,
+      source: validated.source,
+      timezone,
+      serverTimestamp: () => FieldValue.serverTimestamp(),
+      deleteField: () => FieldValue.delete(),
+      HttpsErrorCtor: HttpsError
+    });
+  }
+);
 
 export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
   const { uid, signInProvider } = requireSignedIn(request);
@@ -960,12 +991,18 @@ export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memor
     });
   });
 
-  const attendanceSnapshot = await db.collection(`institutions/${institutionId}/attendanceRecords`)
-    .where('eventId', '==', eventId)
-    .get();
-  for (let offset = 0; offset < attendanceSnapshot.docs.length; offset += BATCH_LIMIT) {
+  const [attendanceSnapshot, remarksSnapshot] = await Promise.all([
+    db.collection(`institutions/${institutionId}/attendanceRecords`)
+      .where('eventId', '==', eventId)
+      .get(),
+    db.collection(`institutions/${institutionId}/attendanceRemarks`)
+      .where('eventId', '==', eventId)
+      .get()
+  ]);
+  const docsToDelete = [...attendanceSnapshot.docs, ...remarksSnapshot.docs];
+  for (let offset = 0; offset < docsToDelete.length; offset += BATCH_LIMIT) {
     const batch = db.batch();
-    attendanceSnapshot.docs.slice(offset, offset + BATCH_LIMIT).forEach((document) => batch.delete(document.ref));
+    docsToDelete.slice(offset, offset + BATCH_LIMIT).forEach((document) => batch.delete(document.ref));
     await batch.commit();
   }
   await db.recursiveDelete(eventRef);

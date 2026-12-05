@@ -22,15 +22,25 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import type { AttendanceRecord, EventItem, Staff } from '../types';
+import type {
+  AttendanceAuditEntry,
+  AttendanceRecord,
+  AttendanceRemarkRecord,
+  EventItem,
+  ManageAttendanceAction,
+  ManageAttendanceResult,
+  Staff
+} from '../types';
 import {
   buildAttendanceMatrix,
   buildInstitutionJSONBackup,
   exportAllRecordsCSV,
   exportMatrixToCSV,
+  isCellManageable,
   resolveDateRangeBounds,
   type MatrixCellStatus
 } from '../utils/attendanceMatrix';
+import { AttendanceRecordModal } from './AttendanceRecordModal';
 import {
   formatDateInTimezone,
   formatShortDisplayDate,
@@ -56,6 +66,7 @@ import {
 
 interface ReportsViewProps {
   attendanceRecords: AttendanceRecord[];
+  attendanceRemarks?: AttendanceRemarkRecord[];
   events: EventItem[];
   staffList: Staff[];
   isInstitutionAdmin: boolean;
@@ -69,7 +80,17 @@ interface ReportsViewProps {
   onGoToEvents: () => void;
   onStartNewSessionForActivity?: (sourceEvent: EventItem) => Promise<void>;
   onDeleteEvent: (eventId: string) => Promise<void>;
-  onUpdateAttendanceRemark: (eventId: string, staffId: string, remark: string) => Promise<void>;
+  onUpdateAttendanceRemark?: (eventId: string, staffId: string, remark: string) => Promise<void>;
+  onManageAttendanceRecord?: (params: {
+    action: ManageAttendanceAction;
+    eventId: string;
+    staffId: string;
+    remark?: string;
+  }) => Promise<ManageAttendanceResult>;
+  onLoadAttendanceAuditHistory?: (
+    eventId: string,
+    staffId: string
+  ) => Promise<AttendanceAuditEntry[]>;
   onClearRecords: () => Promise<void>;
 }
 
@@ -141,6 +162,7 @@ function getStatusCellMeta(status: MatrixCellStatus): {
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   attendanceRecords,
+  attendanceRemarks = [],
   events,
   staffList,
   isInstitutionAdmin,
@@ -155,6 +177,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onStartNewSessionForActivity,
   onDeleteEvent,
   onUpdateAttendanceRemark,
+  onManageAttendanceRecord,
+  onLoadAttendanceAuditHistory,
   onClearRecords
 }) => {
   const tz = resolveValidTimezone(institutionTimezone);
@@ -163,6 +187,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [managedDepartments]
   );
   const isScopedDepartmentManager = isDepartmentManager && !isInstitutionAdmin;
+  const canManageAttendanceRecords = isInstitutionAdmin || isDepartmentManager;
 
   // Defense-in-depth UI scoping: Department Manager reports and filters never expose unauthorized departments
   const scopedStaffList = useMemo(() => {
@@ -192,6 +217,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     );
   }, [attendanceRecords, scopedEvents, isScopedDepartmentManager, normalizedManagedDepartments]);
 
+  const scopedAttendanceRemarks = useMemo(() => {
+    if (!isScopedDepartmentManager) return attendanceRemarks;
+    if (normalizedManagedDepartments.length === 0) return [];
+    const allowedEventIds = new Set(scopedEvents.map((ev) => ev.id));
+    return attendanceRemarks.filter(
+      (rem) =>
+        isDepartmentInManagedScope(normalizedManagedDepartments, rem.staffDepartment) &&
+        allowedEventIds.has(rem.eventId)
+    );
+  }, [attendanceRemarks, scopedEvents, isScopedDepartmentManager, normalizedManagedDepartments]);
+
   const [viewMode, setViewMode] = useState<ViewMode>('MATRIX');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('ALL');
   const [selectedEventId, setSelectedEventId] = useState<string>('ALL');
@@ -209,10 +245,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
 
-  // Progressive disclosure triggers
+  // Progressive disclosure triggers & Attendance Record Management Modal state
   const [isFiltersOpen, setIsFiltersOpen] = useState<boolean>(false);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [isBackupMenuOpen, setIsBackupMenuOpen] = useState<boolean>(false);
+  const [activeModalCell, setActiveModalCell] = useState<{
+    eventId: string;
+    staffId: string;
+  } | null>(null);
   const backupMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Reset state cleanly on institution/timezone switch
@@ -229,6 +269,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setIsFiltersOpen(false);
     setIsSearchOpen(false);
     setIsBackupMenuOpen(false);
+    setActiveModalCell(null);
     setDateContextAnchor(new Date());
   }, [institutionId, tz]);
 
@@ -418,10 +459,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         staffList: scopedStaffList,
         events: scopedEvents,
         attendanceRecords: scopedAttendanceRecords,
+        attendanceRemarks: scopedAttendanceRemarks,
         timezone: tz,
         filters: matrixFilters
       }),
-    [scopedStaffList, scopedEvents, scopedAttendanceRecords, tz, matrixFilters]
+    [
+      scopedStaffList,
+      scopedEvents,
+      scopedAttendanceRecords,
+      scopedAttendanceRemarks,
+      tz,
+      matrixFilters
+    ]
   );
 
   const matrix = useMemo(
@@ -432,6 +481,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             staffList: scopedStaffList,
             events: activityScoped.events,
             attendanceRecords: activityScoped.attendanceRecords,
+            attendanceRemarks: scopedAttendanceRemarks,
             timezone: tz,
             filters: {
               ...matrixFilters,
@@ -443,10 +493,62 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       allEventsMatrix,
       scopedStaffList,
       activityScoped,
+      scopedAttendanceRemarks,
       tz,
       matrixFilters
     ]
   );
+
+  const activeModalContext = useMemo(() => {
+    if (!activeModalCell || !canManageAttendanceRecords) return null;
+    const colIndex = matrix.columns.findIndex((c) => c.event.id === activeModalCell.eventId);
+    if (colIndex === -1) return null;
+    const row = matrix.rows.find((r) => r.staff.id === activeModalCell.staffId);
+    if (!row) return null;
+    const cell = row.cells[colIndex];
+    if (!cell || !isCellManageable(cell.status)) return null;
+    const col = matrix.columns[colIndex];
+    return {
+      staff: row.staff,
+      event: col.event,
+      sessionDateLabel: col.columnHeaderDateLabel,
+      cell
+    };
+  }, [activeModalCell, canManageAttendanceRecords, matrix]);
+
+  const handleManageAttendanceRecordAction = async (params: {
+    action: ManageAttendanceAction;
+    eventId: string;
+    staffId: string;
+    remark?: string;
+  }): Promise<ManageAttendanceResult> => {
+    if (onManageAttendanceRecord) {
+      return onManageAttendanceRecord(params);
+    }
+    if (params.action === 'SAVE_REMARK' && onUpdateAttendanceRemark) {
+      await onUpdateAttendanceRemark(params.eventId, params.staffId, params.remark || '');
+      return {
+        status: activeModalContext?.cell.status === 'PRESENT'
+          ? 'PRESENT'
+          : activeModalContext?.cell.status === 'EXCUSED'
+          ? 'EXCUSED'
+          : activeModalContext?.cell.status === 'OPEN_EMPTY'
+          ? 'OPEN_EMPTY'
+          : 'ABSENT',
+        changed: true,
+        remark: params.remark?.trim() ? params.remark.trim() : null
+      };
+    }
+    throw new Error('Attendance record management service is not available.');
+  };
+
+  const handleLoadAttendanceAuditHistory = async (
+    eventId: string,
+    staffId: string
+  ): Promise<AttendanceAuditEntry[]> => {
+    if (!onLoadAttendanceAuditHistory) return [];
+    return onLoadAttendanceAuditHistory(eventId, staffId);
+  };
 
   const scopedAvailableDepartments = useMemo(() => {
     if (!isScopedDepartmentManager) return allEventsMatrix.availableDepartments;
@@ -1503,6 +1605,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   <span>Present</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex items-center justify-center w-3.5 h-3.5 text-[11px] font-bold text-amber-300">
+                    E
+                  </span>
+                  <span>Excused / MC</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
                   <X className="w-3.5 h-3.5 text-rose-400" />
                   <span>Absent</span>
                 </span>
@@ -1629,11 +1737,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           {row.cells.map((cell, cellIdx) => {
                             const col = matrix.columns[cellIdx];
                             const meta = getStatusCellMeta(cell.status);
-                            const detailTitle = cell.status === 'EXCUSED'
-                              ? `${meta.label}: ${cell.record?.remark || 'No remark'} · ${col.event.name}`
-                              : cell.record
-                              ? `${meta.label} · ${cell.record.formattedTime} (${cell.record.method})`
-                              : `${meta.label} · ${col.event.name}`;
+                            const effectiveRemark = (cell.remark || cell.record?.remark || '').trim();
+                            const canClickCell = canManageAttendanceRecords && isCellManageable(cell.status);
+                            const statusDetail =
+                              cell.status === 'EXCUSED'
+                                ? `${meta.label}${effectiveRemark ? `: ${effectiveRemark}` : ''}`
+                                : cell.status === 'PRESENT' && cell.record
+                                ? `${meta.label} · ${cell.record.formattedTime} (${cell.record.method})${effectiveRemark ? ` · Remark: ${effectiveRemark}` : ''}`
+                                : `${meta.label}${effectiveRemark ? ` · Remark: ${effectiveRemark}` : ''}`;
+                            const detailTitle = canClickCell
+                              ? `${statusDetail} · ${col.event.name} — Click to manage attendance record`
+                              : `${statusDetail} · ${col.event.name}`;
 
                             return (
                               <td
@@ -1642,33 +1756,40 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                                 aria-label={detailTitle}
                                 className="px-2 py-2 text-center border-r border-slate-800/60"
                               >
-                                {(cell.status === 'ABSENT' || cell.status === 'EXCUSED') ? (
+                                {canClickCell ? (
                                   <button
                                     type="button"
-                                    title={cell.status === 'EXCUSED' ? `Remark: ${cell.record?.remark || ''}` : 'Set MC / excuse remark'}
-                                    onClick={() => {
-                                      const nextRemark = window.prompt(
-                                        cell.status === 'EXCUSED'
-                                          ? 'Update or clear the MC / excuse remark:'
-                                          : 'Enter MC / excuse remark:',
-                                        cell.status === 'EXCUSED' ? cell.record?.remark || '' : ''
-                                      );
-                                      if (nextRemark === null) return;
-                                      void onUpdateAttendanceRemark(col.event.id, row.staff.id, nextRemark).catch((error) => {
-                                        setExportError(error instanceof Error ? error.message : 'Failed to update remark.');
-                                      });
-                                    }}
-                                    className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border font-bold text-xs cursor-pointer ${meta.cellClass}`}
+                                    title={detailTitle}
+                                    aria-label={`Manage attendance for ${formatDisplayName(row.staff.name)} in ${col.event.name} (${meta.label})`}
+                                    onClick={() =>
+                                      setActiveModalCell({
+                                        eventId: col.event.id,
+                                        staffId: row.staff.id
+                                      })
+                                    }
+                                    className={`relative inline-flex items-center justify-center w-7 h-7 rounded-lg border font-bold text-xs cursor-pointer transition-all hover:ring-2 hover:ring-indigo-400/70 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-indigo-400 ${meta.cellClass}`}
                                   >
                                     <span className="print:hidden">{meta.symbol}</span>
                                     <span className="hidden print:inline">{meta.printText}</span>
+                                    {effectiveRemark && (
+                                      <span
+                                        className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-indigo-400 ring-2 ring-slate-900 print:hidden"
+                                        aria-hidden="true"
+                                      />
+                                    )}
                                   </button>
                                 ) : (
                                   <span
-                                    className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border font-bold text-xs ${meta.cellClass}`}
+                                    className={`relative inline-flex items-center justify-center w-7 h-7 rounded-lg border font-bold text-xs ${meta.cellClass}`}
                                   >
                                     <span className="print:hidden">{meta.symbol}</span>
                                     <span className="hidden print:inline">{meta.printText}</span>
+                                    {effectiveRemark && (
+                                      <span
+                                        className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-indigo-400 ring-2 ring-slate-900 print:hidden"
+                                        aria-hidden="true"
+                                      />
+                                    )}
                                   </span>
                                 )}
                               </td>
@@ -1875,7 +1996,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {viewMode !== 'LOG_TRANSACTIONS' && (
           <div className="hidden print:block pt-8 text-slate-900">
             <div className="text-[10px] text-slate-600 mb-6">
-              Matrix Legend: ✓ Present · ✕ Absent (Session Closed) · ○ Open Session · — Not Eligible · ? Unknown Historical Eligibility
+              Matrix Legend: ✓ Present · E Excused / MC · ✕ Absent (Session Closed) · ○ Open Session · — Not Eligible · ? Unknown Historical Eligibility
             </div>
             <div className="grid grid-cols-2 gap-10 text-xs">
               <div>
@@ -1987,6 +2108,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             )}
           </div>
         </div>
+      )}
+      {activeModalContext && (
+        <AttendanceRecordModal
+          staff={activeModalContext.staff}
+          event={activeModalContext.event}
+          sessionDateLabel={activeModalContext.sessionDateLabel}
+          currentStatus={activeModalContext.cell.status}
+          record={activeModalContext.cell.record}
+          remark={activeModalContext.cell.remark}
+          onClose={() => setActiveModalCell(null)}
+          onManageRecord={handleManageAttendanceRecordAction}
+          onLoadAuditHistory={handleLoadAttendanceAuditHistory}
+        />
       )}
     </div>
   );
