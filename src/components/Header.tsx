@@ -310,7 +310,7 @@ export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
     return (
       <div className="flex items-center bg-amber-950/60 border border-amber-500/30 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-amber-300 min-w-0">
         <Radio className="w-3 h-3 mr-1 text-amber-400 animate-pulse flex-shrink-0" />
-        <span className="truncate">NO ACTIVE EVENT</span>
+        <span className="truncate">No Active Event</span>
       </div>
     );
   }
