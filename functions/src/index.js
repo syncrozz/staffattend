@@ -550,6 +550,69 @@ export const updateSessionName = onCall({ region: REGION }, async (request) => {
   return { eventId, name: cleanName };
 });
 
+export const updateAttendanceRemark = onCall({ region: REGION }, async (request) => {
+  const { uid, signInProvider } = requireSignedIn(request);
+  const { institutionId, eventId, staffId, remark } = request.data || {};
+  if (typeof eventId !== 'string' || !validId.test(eventId)) {
+    throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
+  }
+  if (typeof staffId !== 'string' || !validId.test(staffId)) {
+    throw new HttpsError('invalid-argument', 'Staff tidak sah.');
+  }
+
+  const cleanRemark = typeof remark === 'string' ? remark.trim().slice(0, 300) : '';
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
+  const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
+  const staffRef = db.doc(`institutions/${institutionId}/staff/${staffId}`);
+  const recordRef = db.doc(`institutions/${institutionId}/attendanceRecords/${eventId}__${staffId}`);
+
+  await db.runTransaction(async (transaction) => {
+    const [eventSnapshot, staffSnapshot, recordSnapshot] = await Promise.all([
+      transaction.get(eventRef),
+      transaction.get(staffRef),
+      transaction.get(recordRef)
+    ]);
+    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
+    if (!staffSnapshot.exists) throw new HttpsError('not-found', 'Staff tidak ditemui.');
+
+    const now = FieldValue.serverTimestamp();
+    if (!cleanRemark) {
+      if (recordSnapshot.exists && recordSnapshot.data()?.attendanceStatus === 'EXCUSED') {
+        transaction.delete(recordRef);
+      } else if (recordSnapshot.exists) {
+        transaction.update(recordRef, {
+          remark: FieldValue.delete(),
+          remarkUpdatedByUid: FieldValue.delete(),
+          attendanceStatus: FieldValue.delete(),
+          updatedAt: now
+        });
+      }
+    } else {
+      const staff = staffSnapshot.data();
+      transaction.set(recordRef, {
+        id: `${eventId}__${staffId}`,
+        institutionId,
+        eventId,
+        eventName: eventSnapshot.data()?.name || '',
+        staffId,
+        staffName: staff?.name || '',
+        staffDepartment: staff?.department || '',
+        timestamp: now,
+        formattedTime: 'Remark update',
+        method: 'MANUAL_OVERRIDE',
+        recordedByUid: uid,
+        attendanceStatus: 'EXCUSED',
+        remark: cleanRemark,
+        remarkUpdatedByUid: uid,
+        updatedAt: now
+      }, { merge: true });
+    }
+  });
+
+  return { status: cleanRemark ? 'EXCUSED' : 'CLEARED' };
+});
+
 export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
   const { uid, signInProvider } = requireSignedIn(request);
   const { institutionId, eventId } = request.data || {};

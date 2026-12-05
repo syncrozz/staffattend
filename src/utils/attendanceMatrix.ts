@@ -12,6 +12,7 @@ import { selectAudienceStaff } from './sessionAudience.ts';
 export type MatrixCellStatus =
   | 'PRESENT'
   | 'ABSENT'
+  | 'EXCUSED'
   | 'OPEN_EMPTY'
   | 'NOT_ELIGIBLE'
   | 'UNKNOWN';
@@ -226,6 +227,9 @@ export function resolveCellStatus(params: {
 }): MatrixCell {
   const { staff, isHistoricalGhost, event, record, currentEligibleCount } = params;
 
+  if (record?.attendanceStatus === 'EXCUSED') {
+    return { status: 'EXCUSED', record };
+  }
   if (record) {
     return { status: 'PRESENT', record };
   }
@@ -374,6 +378,7 @@ export function buildAttendanceMatrix(params: {
   const computedRows: MatrixStaffRow[] = filteredStaffEntries.map(({ staff, isHistoricalGhost }) => {
     let totalPresent = 0;
     let totalAbsent = 0;
+    let totalExcused = 0;
     let totalOpenEmpty = 0;
     let totalNotEligible = 0;
     let totalUnknown = 0;
@@ -390,6 +395,7 @@ export function buildAttendanceMatrix(params: {
 
       if (cell.status === 'PRESENT') totalPresent += 1;
       else if (cell.status === 'ABSENT') totalAbsent += 1;
+      else if (cell.status === 'EXCUSED') totalExcused += 1;
       else if (cell.status === 'OPEN_EMPTY') totalOpenEmpty += 1;
       else if (cell.status === 'NOT_ELIGIBLE') totalNotEligible += 1;
       else totalUnknown += 1;

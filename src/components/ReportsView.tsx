@@ -81,6 +81,7 @@ interface ReportsViewProps {
   onGoToEvents: () => void;
   onStartNewSessionForActivity?: (sourceEvent: EventItem) => Promise<void>;
   onDeleteEvent: (eventId: string) => Promise<void>;
+  onUpdateAttendanceRemark: (eventId: string, staffId: string, remark: string) => Promise<void>;
   onClearRecords: () => Promise<void>;
 }
 
@@ -111,6 +112,13 @@ function getStatusCellMeta(status: MatrixCellStatus): {
         label: 'Present',
         cellClass: 'text-emerald-300 bg-emerald-950/35 border-emerald-500/20',
         printText: '✓'
+      };
+    case 'EXCUSED':
+      return {
+        symbol: 'E',
+        label: 'Excused / MC',
+        cellClass: 'text-amber-300 bg-amber-950/30 border-amber-500/20',
+        printText: 'E'
       };
     case 'ABSENT':
       return {
@@ -158,6 +166,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onGoToEvents,
   onStartNewSessionForActivity,
   onDeleteEvent,
+  onUpdateAttendanceRemark,
   onClearRecords
 }) => {
   const tz = resolveValidTimezone(institutionTimezone);
@@ -1740,7 +1749,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           {row.cells.map((cell, cellIdx) => {
                             const col = matrix.columns[cellIdx];
                             const meta = getStatusCellMeta(cell.status);
-                            const detailTitle = cell.record
+                            const detailTitle = cell.status === 'EXCUSED'
+                              ? `${meta.label}: ${cell.record?.remark || 'No remark'} · ${col.event.name}`
+                              : cell.record
                               ? `${meta.label} · ${cell.record.formattedTime} (${cell.record.method})`
                               : `${meta.label} · ${col.event.name}`;
 
@@ -1751,12 +1762,35 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                                 aria-label={detailTitle}
                                 className="px-2 py-2 text-center border-r border-slate-800/60"
                               >
-                                <span
-                                  className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border font-bold text-xs ${meta.cellClass}`}
-                                >
-                                  <span className="print:hidden">{meta.symbol}</span>
-                                  <span className="hidden print:inline">{meta.printText}</span>
-                                </span>
+                                {(cell.status === 'ABSENT' || cell.status === 'EXCUSED') ? (
+                                  <button
+                                    type="button"
+                                    title={cell.status === 'EXCUSED' ? `Remark: ${cell.record?.remark || ''}` : 'Set MC / excuse remark'}
+                                    onClick={() => {
+                                      const nextRemark = window.prompt(
+                                        cell.status === 'EXCUSED'
+                                          ? 'Update or clear the MC / excuse remark:'
+                                          : 'Enter MC / excuse remark:',
+                                        cell.status === 'EXCUSED' ? cell.record?.remark || '' : ''
+                                      );
+                                      if (nextRemark === null) return;
+                                      void onUpdateAttendanceRemark(col.event.id, row.staff.id, nextRemark).catch((error) => {
+                                        setExportError(error instanceof Error ? error.message : 'Failed to update remark.');
+                                      });
+                                    }}
+                                    className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border font-bold text-xs cursor-pointer ${meta.cellClass}`}
+                                  >
+                                    <span className="print:hidden">{meta.symbol}</span>
+                                    <span className="hidden print:inline">{meta.printText}</span>
+                                  </button>
+                                ) : (
+                                  <span
+                                    className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border font-bold text-xs ${meta.cellClass}`}
+                                  >
+                                    <span className="print:hidden">{meta.symbol}</span>
+                                    <span className="hidden print:inline">{meta.printText}</span>
+                                  </span>
+                                )}
                               </td>
                             );
                           })}

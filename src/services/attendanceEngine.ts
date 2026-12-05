@@ -338,7 +338,10 @@ class AttendanceEngine {
         formattedTime: d.formattedTime,
         method: d.method,
         scannerDeviceId: d.scannerDeviceId,
-        recordedByUid: d.recordedByUid
+        recordedByUid: d.recordedByUid,
+        attendanceStatus: d.attendanceStatus === 'EXCUSED' ? 'EXCUSED' : undefined,
+        remark: typeof d.remark === 'string' ? d.remark : undefined,
+        remarkUpdatedByUid: d.remarkUpdatedByUid
       };
     };
 
@@ -661,6 +664,19 @@ class AttendanceEngine {
         throw new Error('Failed to update event title. Please try again shortly.');
       }
     }
+  }
+
+  public async updateAttendanceRemark(
+    institutionId: string,
+    eventId: string,
+    staffId: string,
+    remark: string
+  ): Promise<void> {
+    const updateRemark = httpsCallable<
+      { institutionId: string; eventId: string; staffId: string; remark: string },
+      { status: 'EXCUSED' | 'CLEARED' }
+    >(functions, 'updateAttendanceRemark');
+    await updateRemark({ institutionId, eventId, staffId, remark });
   }
 
   public async deleteEvent(institutionId: string, eventId: string): Promise<void> {

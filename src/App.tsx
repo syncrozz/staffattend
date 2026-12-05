@@ -753,6 +753,9 @@ export default function App() {
               onGoToEvents={() => handleTabChange('events')}
               onStartNewSessionForActivity={handleStartNewSessionForActivity}
               onDeleteEvent={handleDeleteEvent}
+              onUpdateAttendanceRemark={(eventId, staffId, remark) =>
+                attendanceEngine.updateAttendanceRemark(activeInstitutionId, eventId, staffId, remark)
+              }
               onClearRecords={handleClearRecords}
             />
           )}

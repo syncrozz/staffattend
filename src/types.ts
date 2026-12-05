@@ -225,6 +225,9 @@ export interface AttendanceRecord {
   method: ScanMethod;
   scannerDeviceId?: string;
   recordedByUid?: string;
+  attendanceStatus?: 'PRESENT' | 'EXCUSED';
+  remark?: string;
+  remarkUpdatedByUid?: string;
 }
 
 export type ScanStatus =
