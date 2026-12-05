@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
+
+const indexSource = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
 
 test('closed sessions can reopen while archived sessions remain terminal', () => {
   assert.equal(canTransitionSessionStatus('CLOSED', 'OPEN'), true);
@@ -19,3 +22,26 @@ test('normalizeSessionName trims valid titles and rejects empty or oversized inp
   assert.equal(normalizeSessionName('a'.repeat(201)), null);
   assert.equal(normalizeSessionName('a'.repeat(200)), 'a'.repeat(200));
 });
+
+test('manageSessionLifecycle enforces auth-first ordering and consolidates WARMUP, CREATE_DRAFT, ACTIVATE, START_NEW, and SET_STATUS', () => {
+  const fnMatch = indexSource.match(
+    /export const manageSessionLifecycle = onCall\([\s\S]*?async \(request\) => \{([\s\S]*?)\n\s*\}\n\);/
+  );
+  assert.ok(fnMatch, 'manageSessionLifecycle must be exported as a Gen2 onCall function');
+  const body = fnMatch[1];
+  const authIdx = body.indexOf('requireSignedIn(request)');
+  const warmupIdx = body.indexOf("action === 'WARMUP'");
+  const startNewIdx = body.indexOf("action === 'START_NEW'");
+  const setStatusIdx = body.indexOf("action === 'SET_STATUS'");
+  assert.ok(authIdx >= 0 && warmupIdx > authIdx && startNewIdx > warmupIdx && setStatusIdx > startNewIdx);
+
+  // executeActivateSession must not invoke requireSessionActor twice
+  const actStart = indexSource.indexOf('async function executeActivateSession(');
+  const actEnd = indexSource.indexOf('async function executeStartNewSession(', actStart);
+  const actBody = indexSource.slice(actStart, actEnd);
+  const actorCalls = actBody.match(/requireSessionActor\(/g) || [];
+  assert.equal(actorCalls.length, 1, 'executeActivateSession should verify actor once and re-check membership in transaction');
+  assert.match(actBody, /writeParticipantSnapshot\(/);
+  assert.match(indexSource, /async function commitParallelBatches\([\s\S]*Promise\.all\(commits\)/);
+});
+

@@ -28,7 +28,88 @@ import {
   normalizeScannerPauseSeconds,
   noteCameraFrameMiss
 } from '../utils/scannerPace';
-import { resolveScannerViewState } from '../utils/scannerState';
+import {
+  getScannerEventStatusDisplay,
+  resolveScannerViewState
+} from '../utils/scannerState';
+
+export interface ActiveEventContextBannerProps {
+  event: Pick<EventItem, 'name' | 'status'>;
+}
+
+export const ActiveEventContextBanner: React.FC<ActiveEventContextBannerProps> = ({ event }) => {
+  const statusDisplay = getScannerEventStatusDisplay(event.status);
+
+  const toneStyles =
+    statusDisplay.tone === 'active'
+      ? {
+          container: 'bg-emerald-950/60 border-emerald-500/40',
+          label: 'text-emerald-400',
+          dotPing: 'bg-emerald-400',
+          dotCore: 'bg-emerald-500',
+          badge: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300',
+          description: 'text-emerald-200/80'
+        }
+      : statusDisplay.tone === 'draft'
+      ? {
+          container: 'bg-amber-950/50 border-amber-500/40',
+          label: 'text-amber-400',
+          dotPing: '',
+          dotCore: 'bg-amber-400',
+          badge: 'bg-amber-500/15 border-amber-500/30 text-amber-300',
+          description: 'text-amber-200/80'
+        }
+      : {
+          container: 'bg-slate-900/80 border-slate-700',
+          label: 'text-slate-400',
+          dotPing: '',
+          dotCore: 'bg-slate-500',
+          badge: 'bg-slate-800 border-slate-700 text-slate-300',
+          description: 'text-slate-400'
+        };
+
+  return (
+    <div
+      id="scanner-active-event-context"
+      className={`${toneStyles.container} border rounded-xl p-3.5 flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-3 text-xs select-none`}
+    >
+      <div className="flex items-start gap-3 min-w-0">
+        <span className="relative flex h-3 w-3 shrink-0 mt-1" aria-hidden="true">
+          {statusDisplay.tone === 'active' && (
+            <span
+              className={`animate-ping absolute inline-flex h-full w-full rounded-full ${toneStyles.dotPing} opacity-75`}
+            ></span>
+          )}
+          <span className={`relative inline-flex rounded-full h-3 w-3 ${toneStyles.dotCore}`}></span>
+        </span>
+        <div className="min-w-0 space-y-0.5">
+          <div className={`${toneStyles.label} text-[10px] font-bold uppercase tracking-wider`}>
+            ACTIVE EVENT CONTEXT
+          </div>
+          <div className="text-white text-sm font-semibold break-words leading-snug">
+            {event.name}
+          </div>
+          <p className={`${toneStyles.description} text-[11px] leading-relaxed`}>
+            {statusDisplay.description}
+          </p>
+        </div>
+      </div>
+
+      <span
+        id="scanner-active-event-status"
+        role="status"
+        aria-live="polite"
+        className={`${toneStyles.badge} border inline-flex items-center gap-1.5 font-mono px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wide shrink-0 pointer-events-none cursor-default select-none`}
+      >
+        <span
+          className={`inline-block w-1.5 h-1.5 rounded-full ${toneStyles.dotCore}`}
+          aria-hidden="true"
+        ></span>
+        <span>{statusDisplay.label}</span>
+      </span>
+    </div>
+  );
+};
 
 interface ScannerViewProps {
   activeEvent: EventItem | null;
@@ -518,21 +599,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
         )}
 
         {uiState === 'SESSION_SELECTED' && authorizedActiveEvent && (
-          <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl p-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="relative flex h-3 w-3 shrink-0">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-              </span>
-              <div className="min-w-0">
-                <span className="text-emerald-400 font-bold uppercase tracking-wider">ACTIVE EVENT CONTEXT: </span>
-                <span className="text-white font-semibold break-words">{authorizedActiveEvent.name}</span>
-              </div>
-            </div>
-            <span className="bg-emerald-500/20 text-emerald-300 font-mono px-2 py-0.5 rounded text-[11px] font-bold shrink-0">
-              OPEN
-            </span>
-          </div>
+          <ActiveEventContextBanner event={authorizedActiveEvent} />
         )}
       </div>
 

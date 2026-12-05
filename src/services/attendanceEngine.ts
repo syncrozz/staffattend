@@ -575,12 +575,67 @@ class AttendanceEngine {
     }
   }
 
-  // Session lifecycle: DRAFT creation and authoritative activation are separate operations.
+  private unifiedLifecycleSupported: boolean | null = null;
+  private lastLifecycleWarmupAt = 0;
+
+  private isUnifiedLifecycleMissingError(error: unknown): boolean {
+    if (this.unifiedLifecycleSupported === true) return false;
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
+    return (
+      code === 'functions/not-found' ||
+      code === 'not-found' ||
+      code === 'functions/unimplemented' ||
+      code === 'unimplemented' ||
+      code === 'functions/internal' ||
+      code === 'internal'
+    );
+  }
+
+  private async invokeUnifiedSessionLifecycle<TPayload extends Record<string, unknown>, TResult>(
+    payload: TPayload
+  ): Promise<TResult> {
+    const fn = httpsCallable<TPayload, TResult>(functions, 'manageSessionLifecycle');
+    const result = await fn(payload);
+    this.unifiedLifecycleSupported = true;
+    return result.data;
+  }
+
+  public warmupSessionLifecycle(): void {
+    if (this.unifiedLifecycleSupported === false) return;
+    const now = Date.now();
+    if (now - this.lastLifecycleWarmupAt < 4 * 60 * 1000) return;
+    this.lastLifecycleWarmupAt = now;
+    void this.invokeUnifiedSessionLifecycle<{ action: 'WARMUP' }, { ok: boolean }>({
+      action: 'WARMUP'
+    }).catch((error) => {
+      if (this.isUnifiedLifecycleMissingError(error)) {
+        this.unifiedLifecycleSupported = false;
+      }
+    });
+  }
+
+  // Session lifecycle: DRAFT creation and authoritative activation are separate operations,
+  // routed through the unified warm manageSessionLifecycle callable with automatic legacy fallback.
   public async createEvent(
     institutionId: string,
     newEventData: Pick<EventItem, 'name' | 'targetDepartments' | 'category'>
   ): Promise<string> {
     try {
+      if (this.unifiedLifecycleSupported !== false) {
+        try {
+          const data = await this.invokeUnifiedSessionLifecycle<
+            typeof newEventData & { action: 'CREATE_DRAFT'; institutionId: string },
+            { eventId: string }
+          >({ action: 'CREATE_DRAFT', ...newEventData, institutionId });
+          return data.eventId;
+        } catch (unifiedError) {
+          if (!this.isUnifiedLifecycleMissingError(unifiedError)) throw unifiedError;
+          this.unifiedLifecycleSupported = false;
+        }
+      }
       const createSession = httpsCallable<typeof newEventData & { institutionId: string }, { eventId: string }>(functions, 'createSessionDraft');
       const result = await createSession({ ...newEventData, institutionId });
       return result.data.eventId;
@@ -591,10 +646,47 @@ class AttendanceEngine {
 
   public async activateEvent(institutionId: string, eventId: string): Promise<void> {
     try {
+      if (this.unifiedLifecycleSupported !== false) {
+        try {
+          await this.invokeUnifiedSessionLifecycle<
+            { action: 'ACTIVATE'; institutionId: string; eventId: string },
+            { eventId: string; status: 'OPEN'; targetCount: number }
+          >({ action: 'ACTIVATE', institutionId, eventId });
+          return;
+        } catch (unifiedError) {
+          if (!this.isUnifiedLifecycleMissingError(unifiedError)) throw unifiedError;
+          this.unifiedLifecycleSupported = false;
+        }
+      }
       const activate = httpsCallable<{ institutionId: string; eventId: string }, { eventId: string; status: 'OPEN'; targetCount: number }>(functions, 'activateSession');
       await activate({ institutionId, eventId });
     } catch (error) {
       throw error instanceof Error ? error : new Error('Failed to activate session.');
+    }
+  }
+
+  public async startNewSession(
+    institutionId: string,
+    newEventData: Pick<EventItem, 'name' | 'targetDepartments' | 'category'>
+  ): Promise<string> {
+    try {
+      if (this.unifiedLifecycleSupported !== false) {
+        try {
+          const data = await this.invokeUnifiedSessionLifecycle<
+            typeof newEventData & { action: 'START_NEW'; institutionId: string },
+            { eventId: string; status: 'OPEN'; targetCount: number }
+          >({ action: 'START_NEW', ...newEventData, institutionId });
+          return data.eventId;
+        } catch (unifiedError) {
+          if (!this.isUnifiedLifecycleMissingError(unifiedError)) throw unifiedError;
+          this.unifiedLifecycleSupported = false;
+        }
+      }
+      const newEventId = await this.createEvent(institutionId, newEventData);
+      await this.activateEvent(institutionId, newEventId);
+      return newEventId;
+    } catch (error) {
+      throw error instanceof Error ? error : new Error('Failed to start new session.');
     }
   }
 
@@ -605,6 +697,30 @@ class AttendanceEngine {
     closingRemark?: string
   ): Promise<void> {
     try {
+      if (this.unifiedLifecycleSupported !== false) {
+        try {
+          await this.invokeUnifiedSessionLifecycle<
+            {
+              action: 'SET_STATUS';
+              institutionId: string;
+              eventId: string;
+              status: 'OPEN' | 'CLOSED' | 'ARCHIVED';
+              closingRemark?: string;
+            },
+            { eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED' }
+          >({
+            action: 'SET_STATUS',
+            institutionId,
+            eventId,
+            status: newStatus,
+            ...(closingRemark ? { closingRemark } : {})
+          });
+          return;
+        } catch (unifiedError) {
+          if (!this.isUnifiedLifecycleMissingError(unifiedError)) throw unifiedError;
+          this.unifiedLifecycleSupported = false;
+        }
+      }
       const setStatus = httpsCallable<
         { institutionId: string; eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED'; closingRemark?: string },
         { eventId: string; status: 'OPEN' | 'CLOSED' | 'ARCHIVED' }

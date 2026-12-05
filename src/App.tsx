@@ -328,6 +328,23 @@ export default function App() {
     slugGateActive
   ]);
 
+  // Silently pre-warm the unified session lifecycle container so open/close clicks stay responsive
+  useEffect(() => {
+    if (!authReady || !membershipsLoaded || !institutionReady || !activeInstitutionId || !user) return;
+    if (!isInstitutionAdmin && !isDepartmentManager) return;
+    if (activeTab !== 'events' && activeTab !== 'reports' && activeTab !== 'dashboard') return;
+    attendanceEngine.warmupSessionLifecycle();
+  }, [
+    authReady,
+    membershipsLoaded,
+    institutionReady,
+    activeInstitutionId,
+    user,
+    isInstitutionAdmin,
+    isDepartmentManager,
+    activeTab
+  ]);
+
   // Auth / Tenant Initialization Gate
   if (!authReady || !membershipsLoaded || !institutionReady) {
     return (
@@ -543,12 +560,11 @@ export default function App() {
     if (openSession) {
       throw new Error(`Close active session "${openSession.name}" before starting a new session.`);
     }
-    const newEventId = await attendanceEngine.createEvent(activeInstitutionId, {
+    const newEventId = await attendanceEngine.startNewSession(activeInstitutionId, {
       name: sourceEvent.name,
       ...(sourceEvent.category ? { category: sourceEvent.category } : {}),
       targetDepartments: sourceEvent.targetDepartments ?? null
     });
-    await attendanceEngine.activateEvent(activeInstitutionId, newEventId);
     handleSelectEvent(newEventId);
   };
 

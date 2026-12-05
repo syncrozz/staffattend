@@ -505,6 +505,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setSelectedEventId('ALL');
     setSelectedActivityKey('AUTO');
     setSearchTerm('');
+    setExpandedDepartment(null);
     setDateContextAnchor(new Date());
     if (onClearContextualReport) onClearContextualReport();
   };
@@ -1774,6 +1775,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                                     type="button"
                                     onClick={() => {
                                       setSelectedDepartment(dept.department);
+                                      setExpandedDepartment(dept.department);
                                       setViewMode('MATRIX');
                                     }}
                                     className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
@@ -1790,19 +1792,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   </div>
                 </div>
 
-                {/* Staff-level detail per department */}
-                <div className="space-y-4">
-                  {matrix.summary.departments
-                    .filter((dept) => !expandedDepartment || expandedDepartment === dept.department)
-                    .map((dept) => {
-                      const deptRows = matrix.rows.filter(
-                        (r) => (r.staff.department || 'Not Specified') === dept.department
-                      );
-                      return (
-                        <div
-                          key={dept.department}
-                          className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden"
-                        >
+                {/* Staff-level detail per department (hidden until a department is explicitly selected) */}
+                {expandedDepartment &&
+                  matrix.summary.departments.some((dept) => dept.department === expandedDepartment) && (
+                    <div id="reports-department-staff-detail" className="space-y-4">
+                      {matrix.summary.departments
+                        .filter((dept) => expandedDepartment === dept.department)
+                        .map((dept) => {
+                          const deptRows = matrix.rows.filter(
+                            (r) => (r.staff.department || 'Not Specified') === dept.department
+                          );
+                          return (
+                            <div
+                              key={dept.department}
+                              className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden"
+                            >
                           <div className="px-5 py-3 bg-slate-950/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <Building2 className="w-4 h-4 text-indigo-400" />
@@ -1857,10 +1861,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                               </tbody>
                             </table>
                           </div>
-                        </div>
-                      );
-                    })}
-                </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  )}
               </>
             )}
           </div>

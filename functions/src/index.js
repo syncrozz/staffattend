@@ -220,16 +220,20 @@ async function requireInstitutionAdmin(uid, institutionId, signInProvider = null
   }
 }
 
-async function requireSessionActor(uid, institutionId, signInProvider = null) {
+async function requireSessionActor(uid, institutionId, signInProvider = null, tokenEmail = null) {
   if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
     throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
   }
 
-  const [institutionSnapshot, memberSnapshot, userMembershipSnapshot, userRecord] = await Promise.all([
+  const normalizedTokenEmail = normalizeAuthEmail(tokenEmail);
+  const [institutionSnapshot, memberSnapshot, userMembershipSnapshot, userRecord, prefetchedInvitationSnapshot] = await Promise.all([
     db.doc(`institutions/${institutionId}`).get(),
     db.doc(`institutions/${institutionId}/members/${uid}`).get(),
     db.doc(`users/${uid}/memberships/${institutionId}`).get(),
-    auth.getUser(uid)
+    auth.getUser(uid),
+    normalizedTokenEmail
+      ? fetchAdminInvitationSnapshot(institutionId, normalizedTokenEmail)
+      : Promise.resolve(null)
   ]);
 
   const verifiedRecord = assertVerifiedFirebaseUserRecord(
@@ -238,7 +242,11 @@ async function requireSessionActor(uid, institutionId, signInProvider = null) {
     HttpsError,
     'permission-denied'
   );
-  const invitationSnapshot = await fetchAdminInvitationSnapshot(institutionId, verifiedRecord.email);
+  const verifiedEmail = normalizeAuthEmail(verifiedRecord.email || userRecord?.email);
+  const invitationSnapshot =
+    normalizedTokenEmail && verifiedEmail === normalizedTokenEmail
+      ? prefetchedInvitationSnapshot
+      : await fetchAdminInvitationSnapshot(institutionId, verifiedRecord.email);
 
   const institutionData = institutionSnapshot.exists ? institutionSnapshot.data() : null;
   const memberData = memberSnapshot.exists ? memberSnapshot.data() : null;
@@ -264,10 +272,9 @@ async function requireSessionActor(uid, institutionId, signInProvider = null) {
         evaluation
       });
     }
-    return { role: 'INSTITUTION_ADMIN', managedDepartments: null };
+    return { role: 'INSTITUTION_ADMIN', managedDepartments: null, institutionData };
   }
 
-  const verifiedEmail = normalizeAuthEmail(verifiedRecord.email || userRecord?.email);
   const memberEmailMatches =
     !memberData?.email || normalizeAuthEmail(memberData.email) === verifiedEmail;
 
@@ -286,7 +293,7 @@ async function requireSessionActor(uid, institutionId, signInProvider = null) {
         'Akaun Pengurus Jabatan belum mempunyai jabatan yang ditetapkan.'
       );
     }
-    return { role: 'DEPARTMENT_MANAGER', managedDepartments };
+    return { role: 'DEPARTMENT_MANAGER', managedDepartments, institutionData };
   }
 
   throw new HttpsError('permission-denied', 'Akses pengurusan sesi tidak dibenarkan.');
@@ -333,19 +340,81 @@ function writeAudit(transaction, eventRef, actorUid, action) {
   });
 }
 
-export const createSessionDraft = onCall({ region: REGION }, async (request) => {
-  const { uid, signInProvider } = requireSignedIn(request);
-  const { institutionId, name } = request.data || {};
+async function commitParallelBatches(items, applyItem) {
+  const commits = [];
+  for (let offset = 0; offset < items.length; offset += BATCH_LIMIT) {
+    const batch = db.batch();
+    items.slice(offset, offset + BATCH_LIMIT).forEach((item) => applyItem(batch, item));
+    commits.push(batch.commit());
+  }
+  if (commits.length > 0) {
+    await Promise.all(commits);
+  }
+}
+
+async function writeParticipantSnapshot(participantCollection, eligibleStaff) {
+  await commitParallelBatches(eligibleStaff, (batch, { id, data }) => {
+    batch.set(participantCollection.doc(id), {
+      staffId: id,
+      staffName: typeof data.name === 'string' ? data.name.slice(0, 150) : '',
+      staffDepartment: typeof data.department === 'string' ? data.department.slice(0, 120) : '',
+      snapshotAt: FieldValue.serverTimestamp()
+    });
+  });
+}
+
+function assertActorStillActiveInTransaction(actor, uid, memberSnapshot) {
+  const memberData = memberSnapshot.exists ? memberSnapshot.data() : null;
+  if (!memberData || memberData.uid !== uid || memberData.status !== 'ACTIVE') {
+    throw new HttpsError('permission-denied', 'Akses pengurusan sesi telah berubah atau dibatalkan.');
+  }
+  if (actor.role === 'INSTITUTION_ADMIN' && memberData.role !== 'INSTITUTION_ADMIN') {
+    throw new HttpsError('permission-denied', 'Akses pentadbir institusi tidak lagi aktif.');
+  }
+  if (actor.role === 'DEPARTMENT_MANAGER') {
+    if (memberData.role !== 'DEPARTMENT_MANAGER') {
+      throw new HttpsError('permission-denied', 'Akses pengurus jabatan tidak lagi aktif.');
+    }
+    const latestDepartments = normalizeManagedDepartments(memberData.managedDepartments);
+    if (latestDepartments.length === 0) {
+      throw new HttpsError('permission-denied', 'Akaun Pengurus Jabatan belum mempunyai jabatan yang ditetapkan.');
+    }
+    return { ...actor, managedDepartments: latestDepartments };
+  }
+  return actor;
+}
+
+export const createSessionDraft = onCall({ region: REGION, memory: '512MiB', concurrency: 80 }, async (request) => {
+  const { uid, email, signInProvider } = requireSignedIn(request);
+  return executeCreateSessionDraft({
+    uid,
+    email,
+    signInProvider,
+    institutionId: request.data?.institutionId,
+    name: request.data?.name,
+    rawCategory: request.data?.category,
+    rawTargetDepartments: request.data?.targetDepartments
+  });
+});
+
+async function executeCreateSessionDraft({
+  uid,
+  email,
+  signInProvider,
+  institutionId,
+  name,
+  rawCategory,
+  rawTargetDepartments
+}) {
   if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 200) {
     throw new HttpsError('invalid-argument', 'Nama sesi diperlukan (maksimum 200 aksara).');
   }
-  const rawCategory = request.data?.category;
   const category = normalizeEventCategory(rawCategory);
   if (rawCategory !== undefined && rawCategory !== null && rawCategory !== '' && !category) {
     throw new HttpsError('invalid-argument', 'Jenis aktiviti tidak sah.');
   }
-  const targetDepartments = normalizeDepartments(request.data?.targetDepartments);
-  const actor = await requireSessionActor(uid, institutionId, signInProvider);
+  const targetDepartments = normalizeDepartments(rawTargetDepartments);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider, email);
   if (
     actor.role === 'DEPARTMENT_MANAGER' &&
     !isDepartmentSelectionAllowedForManager(actor.managedDepartments, targetDepartments)
@@ -356,12 +425,9 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
     );
   }
 
-  const [institutionSnapshot, settingsSnapshot] = await Promise.all([
-    db.doc(`institutions/${institutionId}`).get(),
-    db.doc(`institutions/${institutionId}/settings/general`).get()
-  ]);
+  const settingsSnapshot = await db.doc(`institutions/${institutionId}/settings/general`).get();
   const timezone = resolveInstitutionTimezone({
-    institution: institutionSnapshot.exists ? institutionSnapshot.data() : null,
+    institution: actor.institutionData,
     settingsTimezone: settingsSnapshot.exists ? settingsSnapshot.data()?.timezone : undefined
   });
   const createdAt = Timestamp.now();
@@ -383,92 +449,94 @@ export const createSessionDraft = onCall({ region: REGION }, async (request) => 
   });
 
   return { eventId: eventRef.id, date: event.date };
+}
+
+export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB', concurrency: 80 }, async (request) => {
+  const { uid, email, signInProvider } = requireSignedIn(request);
+  return executeActivateSession({
+    uid,
+    email,
+    signInProvider,
+    institutionId: request.data?.institutionId,
+    eventId: request.data?.eventId
+  });
 });
 
-export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
-  const { uid, signInProvider } = requireSignedIn(request);
-  const { institutionId, eventId } = request.data || {};
+async function executeActivateSession({ uid, email, signInProvider, institutionId, eventId }) {
   if (typeof eventId !== 'string' || !validId.test(eventId)) {
     throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
   }
-  const actor = await requireSessionActor(uid, institutionId, signInProvider);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider, email);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   const lockRef = eventRef.collection('_system').doc('activation');
+  const memberRef = db.doc(`institutions/${institutionId}/members/${uid}`);
+  const openSessionsQuery = db.collection(`institutions/${institutionId}/events`).where('status', '==', 'OPEN');
   const lockToken = randomUUID();
-  const openSessionsSnapshot = await db.collection(`institutions/${institutionId}/events`)
-    .where('status', '==', 'OPEN')
-    .get();
-  const otherOpenSession = openSessionsSnapshot.docs.find((document) => document.id !== eventId);
-  if (otherOpenSession) {
-    const openName = typeof otherOpenSession.data()?.name === 'string'
-      ? otherOpenSession.data().name
-      : 'Active session';
-    throw new HttpsError(
-      'failed-precondition',
-      `Close active session "${openName}" before starting a new session.`
-    );
-  }
+
   const lockResult = await db.runTransaction(async (transaction) => {
-    const [eventSnapshot, lockSnapshot] = await Promise.all([transaction.get(eventRef), transaction.get(lockRef)]);
+    const [eventSnapshot, lockSnapshot, openSessionsSnapshot] = await Promise.all([
+      transaction.get(eventRef),
+      transaction.get(lockRef),
+      transaction.get(openSessionsQuery)
+    ]);
+    const otherOpenSession = openSessionsSnapshot.docs.find((document) => document.id !== eventId);
+    if (otherOpenSession) {
+      const openName = typeof otherOpenSession.data()?.name === 'string'
+        ? otherOpenSession.data().name
+        : 'Active session';
+      throw new HttpsError(
+        'failed-precondition',
+        `Close active session "${openName}" before starting a new session.`
+      );
+    }
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
     const event = eventSnapshot.data();
     assertCanManageExistingEvent(actor, uid, event);
-    if (event.status === 'OPEN' && event.openedAt && event.openedByUid) return 'already-open';
-    if (event.status !== 'DRAFT') throw new HttpsError('failed-precondition', 'Hanya sesi DRAFT boleh diaktifkan.');
+    if (event.status === 'OPEN' && event.openedAt && event.openedByUid) {
+      return { state: 'already-open', targetDepartments: event.targetDepartments ?? null };
+    }
+    if (event.status !== 'DRAFT') {
+      throw new HttpsError('failed-precondition', 'Hanya sesi DRAFT boleh diaktifkan.');
+    }
     const lock = lockSnapshot.data();
     const lockTime = lock?.startedAt instanceof Timestamp ? lock.startedAt.toMillis() : 0;
     if (lockSnapshot.exists && Date.now() - lockTime < ACTIVATION_LOCK_TTL_MS) {
       throw new HttpsError('aborted', 'Aktivasi sesi ini sedang berjalan.');
     }
     transaction.set(lockRef, { token: lockToken, actorUid: uid, startedAt: Timestamp.now() });
-    return 'claimed';
+    return { state: 'claimed', targetDepartments: event.targetDepartments ?? null };
   });
-  if (lockResult === 'already-open') return { eventId, status: 'OPEN' };
+  if (lockResult.state === 'already-open') return { eventId, status: 'OPEN' };
 
-  const eventSnapshot = await eventRef.get();
-  const targetDepartments = eventSnapshot.data()?.targetDepartments;
-  const staffSnapshot = await db.collection(`institutions/${institutionId}/staff`)
-    .where('status', '==', 'ACTIVE')
-    .get();
+  const participantCollection = eventRef.collection('participantSnapshot');
+  const [staffSnapshot, previousSnapshot] = await Promise.all([
+    db.collection(`institutions/${institutionId}/staff`).where('status', '==', 'ACTIVE').get(),
+    participantCollection.get()
+  ]);
+
   const eligibleStaff = selectEligibleAudienceMembers(
     staffSnapshot.docs.map((document) => ({ id: document.id, data: document.data() })),
-    targetDepartments ?? null
+    lockResult.targetDepartments
   );
   if (eligibleStaff.length === 0) {
     await lockRef.delete().catch(() => {});
     throw new HttpsError('failed-precondition', 'Tiada staf aktif dalam sasaran bahagian sesi ini.');
   }
 
-  const participantCollection = eventRef.collection('participantSnapshot');
-  const previousSnapshot = await participantCollection.get();
-  for (let offset = 0; offset < previousSnapshot.docs.length; offset += BATCH_LIMIT) {
-    const batch = db.batch();
-    previousSnapshot.docs.slice(offset, offset + BATCH_LIMIT).forEach((document) => batch.delete(document.ref));
-    await batch.commit();
+  if (previousSnapshot.docs.length > 0) {
+    await commitParallelBatches(previousSnapshot.docs, (batch, document) => batch.delete(document.ref));
   }
+  await writeParticipantSnapshot(participantCollection, eligibleStaff);
 
-  for (let offset = 0; offset < eligibleStaff.length; offset += BATCH_LIMIT) {
-    const batch = db.batch();
-    eligibleStaff.slice(offset, offset + BATCH_LIMIT).forEach(({ id, data }) => {
-      batch.set(participantCollection.doc(id), {
-        staffId: id,
-        staffName: typeof data.name === 'string' ? data.name.slice(0, 150) : '',
-        staffDepartment: typeof data.department === 'string' ? data.department.slice(0, 120) : '',
-        snapshotAt: FieldValue.serverTimestamp()
-      });
-    });
-    await batch.commit();
-  }
-
-  const latestActor = await requireSessionActor(uid, institutionId, signInProvider);
-  const openSessionsQuery = db.collection(`institutions/${institutionId}/events`).where('status', '==', 'OPEN');
   await db.runTransaction(async (transaction) => {
-    const [currentEvent, currentLock, openSessionsSnapshot] = await Promise.all([
+    const [currentEvent, currentLock, openSessionsSnapshot, memberSnapshot] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(lockRef),
-      transaction.get(openSessionsQuery)
+      transaction.get(openSessionsQuery),
+      transaction.get(memberRef)
     ]);
+    const latestActor = assertActorStillActiveInTransaction(actor, uid, memberSnapshot);
     if (!currentEvent.exists || currentEvent.data()?.status !== 'DRAFT') {
       throw new HttpsError('failed-precondition', 'Sesi telah berubah dan tidak boleh diaktifkan.');
     }
@@ -499,15 +567,162 @@ export const activateSession = onCall({ region: REGION, timeoutSeconds: 540, mem
   });
 
   return { eventId, status: 'OPEN', targetCount: eligibleStaff.length };
+}
+
+async function executeStartNewSession({
+  uid,
+  email,
+  signInProvider,
+  institutionId,
+  name,
+  rawCategory,
+  rawTargetDepartments
+}) {
+  if (typeof name !== 'string' || name.trim().length < 1 || name.trim().length > 200) {
+    throw new HttpsError('invalid-argument', 'Nama sesi diperlukan (maksimum 200 aksara).');
+  }
+  const category = normalizeEventCategory(rawCategory);
+  if (rawCategory !== undefined && rawCategory !== null && rawCategory !== '' && !category) {
+    throw new HttpsError('invalid-argument', 'Jenis aktiviti tidak sah.');
+  }
+  const targetDepartments = normalizeDepartments(rawTargetDepartments);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider, email);
+  if (
+    actor.role === 'DEPARTMENT_MANAGER' &&
+    !isDepartmentSelectionAllowedForManager(actor.managedDepartments, targetDepartments)
+  ) {
+    throw new HttpsError(
+      'permission-denied',
+      'Pengurus Jabatan hanya boleh mewujudkan sesi untuk jabatan yang ditetapkan.'
+    );
+  }
+
+  const openSessionsQuery = db.collection(`institutions/${institutionId}/events`).where('status', '==', 'OPEN');
+  const [settingsSnapshot, openSessionsSnapshot, staffSnapshot] = await Promise.all([
+    db.doc(`institutions/${institutionId}/settings/general`).get(),
+    openSessionsQuery.get(),
+    db.collection(`institutions/${institutionId}/staff`).where('status', '==', 'ACTIVE').get()
+  ]);
+
+  if (!openSessionsSnapshot.empty) {
+    const existingOpen = openSessionsSnapshot.docs[0];
+    const openName = typeof existingOpen.data()?.name === 'string'
+      ? existingOpen.data().name
+      : 'Active session';
+    throw new HttpsError(
+      'failed-precondition',
+      `Close active session "${openName}" before starting a new session.`
+    );
+  }
+
+  const eligibleStaff = selectEligibleAudienceMembers(
+    staffSnapshot.docs.map((document) => ({ id: document.id, data: document.data() })),
+    targetDepartments
+  );
+  if (eligibleStaff.length === 0) {
+    throw new HttpsError('failed-precondition', 'Tiada staf aktif dalam sasaran bahagian sesi ini.');
+  }
+
+  const timezone = resolveInstitutionTimezone({
+    institution: actor.institutionData,
+    settingsTimezone: settingsSnapshot.exists ? settingsSnapshot.data()?.timezone : undefined
+  });
+  const createdAt = Timestamp.now();
+  const eventRef = db.collection('institutions').doc(institutionId).collection('events').doc();
+  const memberRef = db.doc(`institutions/${institutionId}/members/${uid}`);
+  const draftDoc = buildSessionDraftDocument({
+    eventId: eventRef.id,
+    institutionId,
+    name,
+    category,
+    targetDepartments,
+    actorUid: uid,
+    timezone,
+    createdAt
+  });
+
+  const participantCollection = eventRef.collection('participantSnapshot');
+  await writeParticipantSnapshot(participantCollection, eligibleStaff);
+
+  try {
+    await db.runTransaction(async (transaction) => {
+      const [latestOpenSnapshot, memberSnapshot] = await Promise.all([
+        transaction.get(openSessionsQuery),
+        transaction.get(memberRef)
+      ]);
+      const latestActor = assertActorStillActiveInTransaction(actor, uid, memberSnapshot);
+      if (
+        latestActor.role === 'DEPARTMENT_MANAGER' &&
+        !isDepartmentSelectionAllowedForManager(latestActor.managedDepartments, targetDepartments)
+      ) {
+        throw new HttpsError(
+          'permission-denied',
+          'Pengurus Jabatan hanya boleh mewujudkan sesi untuk jabatan yang ditetapkan.'
+        );
+      }
+      if (!latestOpenSnapshot.empty) {
+        const existingOpen = latestOpenSnapshot.docs[0];
+        const openName = typeof existingOpen.data()?.name === 'string'
+          ? existingOpen.data().name
+          : 'Active session';
+        throw new HttpsError(
+          'failed-precondition',
+          `Close active session "${openName}" before starting a new session.`
+        );
+      }
+
+      transaction.create(eventRef, {
+        ...draftDoc,
+        status: 'OPEN',
+        targetCount: eligibleStaff.length,
+        audienceSnapshotCount: eligibleStaff.length,
+        openedAt: FieldValue.serverTimestamp(),
+        openedByUid: uid,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      writeAudit(transaction, eventRef, uid, 'SESSION_CREATED');
+      writeAudit(transaction, eventRef, uid, 'SESSION_ACTIVATED');
+    });
+  } catch (error) {
+    const cleanupRefs = eligibleStaff.map(({ id }) => participantCollection.doc(id));
+    await commitParallelBatches(cleanupRefs, (batch, ref) => batch.delete(ref)).catch(() => {});
+    throw error;
+  }
+
+  return {
+    eventId: eventRef.id,
+    date: draftDoc.date,
+    status: 'OPEN',
+    targetCount: eligibleStaff.length
+  };
+}
+
+export const setSessionStatus = onCall({ region: REGION, memory: '512MiB', concurrency: 80 }, async (request) => {
+  const { uid, email, signInProvider } = requireSignedIn(request);
+  return executeSetSessionStatus({
+    uid,
+    email,
+    signInProvider,
+    institutionId: request.data?.institutionId,
+    eventId: request.data?.eventId,
+    status: request.data?.status,
+    closingRemark: request.data?.closingRemark
+  });
 });
 
-export const setSessionStatus = onCall({ region: REGION }, async (request) => {
-  const { uid, signInProvider } = requireSignedIn(request);
-  const { institutionId, eventId, status, closingRemark } = request.data || {};
+async function executeSetSessionStatus({
+  uid,
+  email,
+  signInProvider,
+  institutionId,
+  eventId,
+  status,
+  closingRemark
+}) {
   if (typeof eventId !== 'string' || !validId.test(eventId) || !['OPEN', 'CLOSED', 'ARCHIVED'].includes(status)) {
     throw new HttpsError('invalid-argument', 'Perubahan status sesi tidak sah.');
   }
-  const actor = await requireSessionActor(uid, institutionId, signInProvider);
+  const actor = await requireSessionActor(uid, institutionId, signInProvider, email);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   await db.runTransaction(async (transaction) => {
@@ -549,7 +764,67 @@ export const setSessionStatus = onCall({ region: REGION }, async (request) => {
   });
 
   return { eventId, status };
-});
+}
+
+export const manageSessionLifecycle = onCall(
+  { region: REGION, invoker: 'public', timeoutSeconds: 540, memory: '512MiB', concurrency: 80 },
+  async (request) => {
+    const { uid, email, signInProvider } = requireSignedIn(request);
+    const action = request.data?.action;
+
+    if (action === 'WARMUP') {
+      return { ok: true };
+    }
+
+    if (action === 'CREATE_DRAFT') {
+      return executeCreateSessionDraft({
+        uid,
+        email,
+        signInProvider,
+        institutionId: request.data?.institutionId,
+        name: request.data?.name,
+        rawCategory: request.data?.category,
+        rawTargetDepartments: request.data?.targetDepartments
+      });
+    }
+
+    if (action === 'ACTIVATE') {
+      return executeActivateSession({
+        uid,
+        email,
+        signInProvider,
+        institutionId: request.data?.institutionId,
+        eventId: request.data?.eventId
+      });
+    }
+
+    if (action === 'START_NEW') {
+      return executeStartNewSession({
+        uid,
+        email,
+        signInProvider,
+        institutionId: request.data?.institutionId,
+        name: request.data?.name,
+        rawCategory: request.data?.category,
+        rawTargetDepartments: request.data?.targetDepartments
+      });
+    }
+
+    if (action === 'SET_STATUS') {
+      return executeSetSessionStatus({
+        uid,
+        email,
+        signInProvider,
+        institutionId: request.data?.institutionId,
+        eventId: request.data?.eventId,
+        status: request.data?.status,
+        closingRemark: request.data?.closingRemark
+      });
+    }
+
+    throw new HttpsError('invalid-argument', 'Tindakan kitaran hayat sesi tidak sah.');
+  }
+);
 
 export const updateSessionName = onCall({ region: REGION }, async (request) => {
   const { uid, signInProvider } = requireSignedIn(request);

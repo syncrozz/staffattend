@@ -1,4 +1,4 @@
-import type { EventItem } from '../types';
+import type { EventItem, EventStatus } from '../types';
 import { isEventTargetedToDepartmentManager } from './departmentManager';
 
 export type ScannerUIState =
@@ -6,6 +6,40 @@ export type ScannerUIState =
   | 'NO_ACTIVE_SESSION'
   | 'SELECT_REQUIRED'
   | 'SESSION_SELECTED';
+
+export interface ScannerEventStatusDisplay {
+  status: EventStatus;
+  label: 'SCANNING ACTIVE' | 'SCANNING CLOSED' | 'NOT YET ACTIVE';
+  description: string;
+  tone: 'active' | 'closed' | 'draft';
+}
+
+export function getScannerEventStatusDisplay(status: EventStatus): ScannerEventStatusDisplay {
+  if (status === 'OPEN') {
+    return {
+      status,
+      label: 'SCANNING ACTIVE',
+      description: 'QR scanning enabled. Accepting attendance scans.',
+      tone: 'active'
+    };
+  }
+
+  if (status === 'DRAFT') {
+    return {
+      status,
+      label: 'NOT YET ACTIVE',
+      description: 'Session has not been activated yet. QR scanning is unavailable.',
+      tone: 'draft'
+    };
+  }
+
+  return {
+    status,
+    label: 'SCANNING CLOSED',
+    description: 'QR scanning is closed for this session.',
+    tone: 'closed'
+  };
+}
 
 export interface ScannerViewStateResolution {
   uiState: ScannerUIState;

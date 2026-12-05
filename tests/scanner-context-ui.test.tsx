@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ScannerView } from '../src/components/ScannerView.tsx';
+import { ActiveEventContextBanner, ScannerView } from '../src/components/ScannerView.tsx';
 import {
   getEligibleOpenSessions,
+  getScannerEventStatusDisplay,
   resolveScannerViewState
 } from '../src/utils/scannerState.ts';
 import type { EventItem, Staff } from '../src/types.ts';
@@ -190,8 +191,12 @@ test('STATE C: Selected OPEN session displays active card, pause, sound, camera 
     allowManualOverride: true
   });
 
+  assert.match(htmlAdmin, /ACTIVE EVENT CONTEXT/);
   assert.match(htmlAdmin, /Mesyuarat Agung Staf/);
-  assert.match(htmlAdmin, /OPEN/);
+  assert.match(htmlAdmin, /SCANNING ACTIVE/);
+  assert.match(htmlAdmin, /QR scanning enabled\./);
+  assert.match(htmlAdmin, /id="scanner-active-event-status"[^>]*role="status"/);
+  assert.doesNotMatch(htmlAdmin, />OPEN</);
   assert.doesNotMatch(htmlAdmin, /id="scanner-session-select"/);
   assert.match(htmlAdmin, /id="scanner-pause-select"/);
   assert.match(htmlAdmin, /Sound On/);
@@ -293,3 +298,61 @@ test('ScannerView effect stops camera whenever uiState or authorizedActiveEvent 
   assert.match(scannerViewSource, /const canUseSimulator = isInstitutionAdmin && allowManualOverride;/);
   assert.doesNotMatch(scannerViewSource, /console\.error\(/);
 });
+
+test('ActiveEventContextBanner maps OPEN, CLOSED, and DRAFT statuses to clear non-interactive indicators', () => {
+  // 1. OPEN -> SCANNING ACTIVE (green, accepting scans, no button)
+  const openDisplay = getScannerEventStatusDisplay('OPEN');
+  assert.equal(openDisplay.label, 'SCANNING ACTIVE');
+  assert.equal(openDisplay.tone, 'active');
+  assert.match(openDisplay.description, /QR scanning enabled/i);
+
+  const openHtml = renderToStaticMarkup(
+    React.createElement(ActiveEventContextBanner, {
+      event: { name: 'Perjumpaan Mingguan', status: 'OPEN' }
+    })
+  );
+  assert.match(openHtml, /ACTIVE EVENT CONTEXT/);
+  assert.match(openHtml, /Perjumpaan Mingguan/);
+  assert.match(openHtml, /SCANNING ACTIVE/);
+  assert.match(openHtml, /QR scanning enabled\./);
+  assert.match(openHtml, /role="status"/);
+  assert.match(openHtml, /bg-emerald-950\/60/);
+  assert.match(openHtml, /pointer-events-none/);
+  assert.doesNotMatch(openHtml, /<button/i);
+  assert.doesNotMatch(openHtml, />OPEN</);
+
+  // 2. CLOSED -> SCANNING CLOSED (non-interactive, no button)
+  const closedDisplay = getScannerEventStatusDisplay('CLOSED');
+  assert.equal(closedDisplay.label, 'SCANNING CLOSED');
+  assert.equal(closedDisplay.tone, 'closed');
+
+  const closedHtml = renderToStaticMarkup(
+    React.createElement(ActiveEventContextBanner, {
+      event: { name: 'Perjumpaan Mingguan', status: 'CLOSED' }
+    })
+  );
+  assert.match(closedHtml, /ACTIVE EVENT CONTEXT/);
+  assert.match(closedHtml, /Perjumpaan Mingguan/);
+  assert.match(closedHtml, /SCANNING CLOSED/);
+  assert.match(closedHtml, /QR scanning is closed for this session\./);
+  assert.match(closedHtml, /role="status"/);
+  assert.doesNotMatch(closedHtml, /<button/i);
+
+  // 3. DRAFT -> NOT YET ACTIVE (non-interactive, no button)
+  const draftDisplay = getScannerEventStatusDisplay('DRAFT');
+  assert.equal(draftDisplay.label, 'NOT YET ACTIVE');
+  assert.equal(draftDisplay.tone, 'draft');
+
+  const draftHtml = renderToStaticMarkup(
+    React.createElement(ActiveEventContextBanner, {
+      event: { name: 'Perjumpaan Mingguan', status: 'DRAFT' }
+    })
+  );
+  assert.match(draftHtml, /ACTIVE EVENT CONTEXT/);
+  assert.match(draftHtml, /Perjumpaan Mingguan/);
+  assert.match(draftHtml, /NOT YET ACTIVE/);
+  assert.match(draftHtml, /Session has not been activated yet/);
+  assert.match(draftHtml, /role="status"/);
+  assert.doesNotMatch(draftHtml, /<button/i);
+});
+
