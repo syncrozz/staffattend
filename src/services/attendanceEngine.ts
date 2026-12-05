@@ -162,7 +162,7 @@ class AttendanceEngine {
             chunkResults.set(idx, []);
             emitMerged();
             if (onError) onError(error);
-            handleFirestoreError(error, OperationType.LIST, path);
+            console.warn(`Staff listener notice (${path}):`, error);
           }
         )
       );
@@ -187,7 +187,7 @@ class AttendanceEngine {
       (error) => {
         onData([]);
         if (onError) onError(error);
-        handleFirestoreError(error, OperationType.LIST, path);
+        console.warn(`Staff listener notice (${path}):`, error);
       }
     );
   }
@@ -247,7 +247,7 @@ class AttendanceEngine {
         (error) => {
           onData([]);
           if (onError) onError(error);
-          handleFirestoreError(error, OperationType.LIST, path);
+          console.warn(`Events listener notice (${path}):`, error);
         }
       );
     }
@@ -288,7 +288,7 @@ class AttendanceEngine {
             chunkResults.set(idx, []);
             emitMerged();
             if (onError) onError(error);
-            handleFirestoreError(error, OperationType.LIST, path);
+            console.warn(`Events listener notice (${path}):`, error);
           }
         )
       );
@@ -313,7 +313,7 @@ class AttendanceEngine {
       (error) => {
         onData([]);
         if (onError) onError(error);
-        handleFirestoreError(error, OperationType.LIST, path);
+        console.warn(`Events listener notice (${path}):`, error);
       }
     );
   }
@@ -395,7 +395,7 @@ class AttendanceEngine {
         (error) => {
           onData([]);
           if (onError) onError(error);
-          handleFirestoreError(error, OperationType.LIST, path);
+          console.warn(`Attendance records listener notice (${path}):`, error);
         }
       );
     }
@@ -436,7 +436,7 @@ class AttendanceEngine {
             chunkResults.set(idx, []);
             emitMerged();
             if (onError) onError(error);
-            handleFirestoreError(error, OperationType.LIST, path);
+            console.warn(`Attendance records listener notice (${path}):`, error);
           }
         )
       );
@@ -461,7 +461,7 @@ class AttendanceEngine {
       (error) => {
         onData([]);
         if (onError) onError(error);
-        handleFirestoreError(error, OperationType.LIST, path);
+        console.warn(`Attendance records listener notice (${path}):`, error);
       }
     );
   }

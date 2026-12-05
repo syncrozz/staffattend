@@ -382,3 +382,23 @@ test('Stage 2 (OPERATOR) — ScannerView shows read-only Live Session Attendance
   assert.doesNotMatch(closedHtml, /id="scanner-live-attendance-panel"/);
   assert.doesNotMatch(closedHtml, /Siti Aisyah/);
 });
+
+test('Stage 2 (Tenant Switch & Live Revocation Safety) — InstitutionContext matches activeInstitutionId and real-time listeners never throw uncaught errors', () => {
+  const instContextSrc = fs.readFileSync('src/contexts/InstitutionContext.tsx', 'utf8');
+  const engineSrc = fs.readFileSync('src/services/attendanceEngine.ts', 'utf8');
+  const appSrc = fs.readFileSync('src/App.tsx', 'utf8');
+
+  assert.match(instContextSrc, /activeInstitution\?\.id === activeInstitutionId/);
+  assert.match(instContextSrc, /activeMember\?\.institutionId === activeInstitutionId/);
+  assert.match(appSrc, /activeInstitution\?\.id !== activeInstitutionId/);
+
+  // Real-time onSnapshot listeners in subscribeStaff / subscribeEvents / subscribeAttendanceRecords
+  // must clear data and warn rather than throwing uncaught exceptions inside async callbacks
+  const subscribeSectionStart = engineSrc.indexOf('public subscribeStaff(');
+  const subscribeSectionEnd = engineSrc.indexOf('public subscribeEventParticipantSnapshot(');
+  assert.notEqual(subscribeSectionStart, -1);
+  assert.notEqual(subscribeSectionEnd, -1);
+  const subscribeSection = engineSrc.slice(subscribeSectionStart, subscribeSectionEnd);
+  assert.doesNotMatch(subscribeSection, /handleFirestoreError\(/);
+});
+

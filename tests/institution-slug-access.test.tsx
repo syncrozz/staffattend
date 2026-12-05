@@ -85,8 +85,9 @@ test('Step A & B — Unauthenticated visitor on active slug sees institution ide
   const html = renderEntryCard({ user: null });
 
   assert.match(html, /Kolej Profesional MARA Bandar Penawar/);
-  assert.match(html, /Code: KPMBP/);
-  assert.match(html, /Slug: \/kpmbp/);
+  assert.doesNotMatch(html, /Code: KPMBP/);
+  assert.doesNotMatch(html, /Slug: \/kpmbp/);
+  assert.doesNotMatch(html, />\/kpmbp<\/span>/);
   assert.match(html, /id="slug-entry-google-btn"/);
   assert.match(html, /Sign in with Google/);
   assert.doesNotMatch(html, /Microsoft/i);

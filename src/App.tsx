@@ -176,6 +176,7 @@ export default function App() {
       slugGateActive ||
       !user ||
       !activeInstitutionId ||
+      activeInstitution?.id !== activeInstitutionId ||
       activeInstitution?.status !== 'ACTIVE' ||
       !isOperator ||
       isLegacyViewer ||
@@ -237,6 +238,7 @@ export default function App() {
     slugGateActive,
     user,
     activeInstitutionId,
+    activeInstitution?.id,
     activeInstitution?.status,
     isOperator,
     isLegacyViewer,
@@ -256,6 +258,7 @@ export default function App() {
       slugGateActive ||
       !user ||
       !activeInstitutionId ||
+      activeInstitution?.id !== activeInstitutionId ||
       activeInstitution?.status !== 'ACTIVE' ||
       !isOperator ||
       isLegacyViewer ||
@@ -280,6 +283,7 @@ export default function App() {
     slugGateActive,
     user,
     activeInstitutionId,
+    activeInstitution?.id,
     activeInstitution?.status,
     isOperator,
     isLegacyViewer,

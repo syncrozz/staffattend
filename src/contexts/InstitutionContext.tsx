@@ -197,14 +197,14 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // Subscribe to active institution, settings, and authoritative member record
   useEffect(() => {
+    setActiveInstitution(null);
+    setActiveSettings(null);
+    setActiveMember(null);
+    setActiveMemberLoaded(false);
+
     if (!user || !activeInstitutionId) {
-      setActiveInstitution(null);
-      setActiveSettings(null);
-      setActiveMember(null);
-      setActiveMemberLoaded(false);
       return;
     }
-    setActiveMemberLoaded(false);
 
     let unsubInst: () => void = () => {};
     let unsubSettings: () => void = () => {};
@@ -664,25 +664,42 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [user, activeInstitutionId, activeInstitution, activeSettings]
   );
 
+  const matchedInstitution =
+    activeInstitutionId && activeInstitution?.id === activeInstitutionId
+      ? activeInstitution
+      : null;
+  const matchedSettings =
+    activeInstitutionId && activeSettings?.institutionId === activeInstitutionId
+      ? activeSettings
+      : null;
+  const matchedMember =
+    user &&
+    activeInstitutionId &&
+    activeMemberLoaded &&
+    activeMember?.institutionId === activeInstitutionId &&
+    activeMember.uid === user.uid
+      ? activeMember
+      : null;
+
   const activeMembershipSummary = memberships.find(
     (m) => m.institutionId === activeInstitutionId && m.status === 'ACTIVE'
   );
   const isLegacyViewer =
     !isPlatformOwner &&
-    (activeMember?.role === 'VIEWER' ||
-      (!activeMember && activeMembershipSummary?.role === 'VIEWER'));
-  const isInstitutionActive = activeInstitution?.status === 'ACTIVE';
-  const isInstitutionSuspended = Boolean(activeInstitution && activeInstitution.status === 'SUSPENDED');
+    (matchedMember?.role === 'VIEWER' ||
+      (!matchedMember && activeMembershipSummary?.role === 'VIEWER'));
+  const isInstitutionActive = matchedInstitution?.status === 'ACTIVE';
+  const isInstitutionSuspended = Boolean(matchedInstitution && matchedInstitution.status === 'SUSPENDED');
   const effectiveRole: InstitutionRole | null = isLegacyViewer
     ? 'VIEWER'
-    : isInstitutionActive && activeMember?.status === 'ACTIVE' && activeMember.role !== 'VIEWER'
-    ? activeMember.role
+    : isInstitutionActive && matchedMember?.status === 'ACTIVE' && matchedMember.role !== 'VIEWER'
+    ? matchedMember.role
     : null;
   const isInstitutionAdmin = effectiveRole === 'INSTITUTION_ADMIN' && isInstitutionActive;
   const isDepartmentManager = effectiveRole === 'DEPARTMENT_MANAGER' && isInstitutionActive;
   const isOperatorOnly = effectiveRole === 'OPERATOR' && isInstitutionActive;
   const managedDepartments = isDepartmentManager
-    ? normalizeManagedDepartments(activeMember?.managedDepartments)
+    ? normalizeManagedDepartments(matchedMember?.managedDepartments)
     : [];
   const isOperator =
     isInstitutionActive &&
@@ -703,9 +720,9 @@ export const InstitutionProvider: React.FC<{ children: React.ReactNode }> = ({ c
     <InstitutionContext.Provider
       value={{
         activeInstitutionId,
-        activeInstitution,
-        activeSettings,
-        activeMember,
+        activeInstitution: matchedInstitution,
+        activeSettings: matchedSettings,
+        activeMember: matchedMember,
         effectiveRole,
         isInstitutionAdmin,
         isDepartmentManager,

@@ -153,10 +153,6 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
               <p className="text-[11px] text-slate-400">Institution Access Portal</p>
             </div>
           </div>
-
-          <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono text-[11px] text-slate-300">
-            /{requestedSlug}
-          </span>
         </div>
 
         {/* Loading Institution Lookup */}
@@ -254,15 +250,6 @@ export const InstitutionAccessEntryCard: React.FC<InstitutionAccessEntryCardProp
                 }`}
               >
                 {institution.status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED'}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-400">
-              <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-slate-200">
-                Code: {institution.code}
-              </span>
-              <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-slate-300">
-                Slug: /{institution.slug}
               </span>
             </div>
           </div>
