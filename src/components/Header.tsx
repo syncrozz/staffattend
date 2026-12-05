@@ -225,7 +225,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 {institutions.map((inst) => (
                   <option key={inst.id} value={inst.id} title={inst.name}>
-                    {(inst.slug || inst.code || inst.id).toLowerCase()}
+                    {(inst.slug || inst.code || inst.id).toUpperCase()}
                   </option>
                 ))}
               </select>
