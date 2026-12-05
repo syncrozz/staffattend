@@ -617,6 +617,36 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
 
         allow delete: if isValidId(institutionId) && isValidId(eventId) && isInstitutionAdmin(institutionId);
+
+        // Session Participant Snapshot (Eligible Staff for that Session)
+        // INSTITUTION_ADMIN: read; DEPARTMENT_MANAGER: read for targeted events;
+        // OPERATOR: read strictly while the event status == 'OPEN'. All client writes denied.
+        match /participantSnapshot/{staffId} {
+          allow get: if isValidId(institutionId)
+            && isValidId(eventId)
+            && isValidId(staffId)
+            && (
+              isInstitutionAdmin(institutionId)
+              || (isDepartmentManager(institutionId) && isEventTargetedToDepartmentManager(institutionId, get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(eventId)).data))
+              || (
+                isOperatorOnly(institutionId)
+                && exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(eventId))
+                && get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(eventId)).data.status == 'OPEN'
+              )
+            );
+          allow list: if isValidId(institutionId)
+            && isValidId(eventId)
+            && (
+              isInstitutionAdmin(institutionId)
+              || (isDepartmentManager(institutionId) && isEventTargetedToDepartmentManager(institutionId, get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(eventId)).data))
+              || (
+                isOperatorOnly(institutionId)
+                && exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(eventId))
+                && get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(eventId)).data.status == 'OPEN'
+              )
+            );
+          allow create, update, delete: if false;
+        }
       }
 
       // Attendance Records (Atomic & Duplicate-Proof: {eventId}__{staffId})

@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   updateDoc,
@@ -23,6 +24,7 @@ import {
 } from './firebase';
 import {
   Staff,
+  SessionParticipantSnapshotItem,
   EventItem,
   AttendanceRecord,
   AttendanceRemarkRecord,
@@ -551,6 +553,103 @@ class AttendanceEngine {
         console.warn('Attendance remarks listener notice:', error);
       }
     );
+  }
+
+  public subscribeEventParticipantSnapshot(
+    institutionId: string,
+    eventId: string,
+    onData: (participants: SessionParticipantSnapshotItem[]) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    if (!institutionId || !eventId) {
+      onData([]);
+      return () => {};
+    }
+
+    return onSnapshot(
+      collection(db, 'institutions', institutionId, 'events', eventId, 'participantSnapshot'),
+      (snapshot) => {
+        const list: SessionParticipantSnapshotItem[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          list.push({
+            staffId: typeof d.staffId === 'string' && d.staffId ? d.staffId : docSnap.id,
+            staffName: typeof d.staffName === 'string' ? d.staffName : '',
+            staffDepartment: typeof d.staffDepartment === 'string' ? d.staffDepartment : ''
+          });
+        });
+        list.sort((a, b) =>
+          (a.staffName || a.staffId).localeCompare(b.staffName || b.staffId)
+        );
+        onData(list);
+      },
+      (error) => {
+        onData([]);
+        if (onError) onError(error);
+      }
+    );
+  }
+
+  public async fetchOpenSessionAttendanceForParticipants(
+    institutionId: string,
+    eventId: string,
+    staffIds: string[]
+  ): Promise<AttendanceRecord[]> {
+    if (!institutionId || !eventId || staffIds.length === 0) {
+      return [];
+    }
+
+    const uniqueIds = Array.from(new Set(staffIds.filter(Boolean)));
+    const chunks = chunkValues(uniqueIds, 40);
+    const records: AttendanceRecord[] = [];
+
+    for (const chunk of chunks) {
+      const snaps = await Promise.all(
+        chunk.map((staffId) =>
+          getDoc(
+            doc(
+              db,
+              'institutions',
+              institutionId,
+              'attendanceRecords',
+              `${eventId}__${staffId}`
+            )
+          ).catch(() => null)
+        )
+      );
+
+      snaps.forEach((docSnap) => {
+        if (!docSnap || !docSnap.exists()) return;
+        const d = docSnap.data();
+        records.push({
+          id: d.id || docSnap.id,
+          institutionId: d.institutionId || institutionId,
+          eventId: d.eventId || eventId,
+          eventName: d.eventName || '',
+          staffId: d.staffId || '',
+          staffName: d.staffName || '',
+          staffDepartment: d.staffDepartment || '',
+          timestamp: normalizeTimestamp(d.timestamp),
+          formattedTime: d.formattedTime || '',
+          method: d.method,
+          scannerDeviceId: d.scannerDeviceId,
+          recordedByUid: d.recordedByUid,
+          attendanceStatus:
+            d.attendanceStatus === 'EXCUSED' || d.attendanceStatus === 'PRESENT'
+              ? d.attendanceStatus
+              : undefined,
+          remark: typeof d.remark === 'string' ? d.remark : undefined,
+          remarkUpdatedByUid: d.remarkUpdatedByUid,
+          isManualOverride: d.isManualOverride === true ? true : undefined,
+          manualOverrideByUid:
+            typeof d.manualOverrideByUid === 'string' ? d.manualOverrideByUid : undefined,
+          manualOverrideAt: d.manualOverrideAt ? normalizeTimestamp(d.manualOverrideAt) : undefined
+        });
+      });
+    }
+
+    records.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    return records;
   }
 
   public subscribeMembers(

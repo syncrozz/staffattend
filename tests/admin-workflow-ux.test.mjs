@@ -194,24 +194,33 @@ test('workflow optimization enforces contextual report navigation, progressive d
   assert.doesNotMatch(gridMarkup, /ID:\s*\{event\.id\}/);
   assert.match(eventMgmtSource.slice(createModalStart), /ID:\s*\{selectedEventForDetail\.id\}/);
 
-  // 3. DashboardView: contextual Lihat Laporan + progressive disclosure simulator
+  // 3. DashboardView: contextual Lihat Laporan + streamlined layout without Total Scan Records or Quick Scan Simulator
   assert.match(dashboardSource, /View Report/);
-  assert.match(dashboardSource, /Quick Scan Simulator \(Admin Only\)/);
-  assert.match(dashboardSource, /showSimulator/);
+  assert.doesNotMatch(dashboardSource, /Quick Scan Simulator \(Admin Only\)/);
+  assert.doesNotMatch(dashboardSource, /Total Scan Records/);
 
   // 4. ReportsView: Default spotlight + single-event compact summary + progressive disclosure triggers
   assert.match(reportsSource, /ATTENDANCE REPORT/);
   assert.match(reportsSource, /Backup Data/);
   assert.match(reportsSource, /Filters/);
   assert.match(reportsSource, /reports-search-toggle-btn/);
-  assert.match(reportsSource, /Print/);
-  assert.match(reportsSource, /Export/);
+  assert.match(reportsSource, /Print Report/);
+  assert.match(reportsSource, /Export CSV/);
+  assert.match(reportsSource, /Export \/ Print/);
+  assert.match(reportsSource, /reports-export-menu-btn/);
+  assert.match(reportsSource, /event\.key === 'Escape'/);
   assert.match(reportsSource, /Total Eligible/);
   assert.match(reportsSource, /Total Present/);
   assert.match(reportsSource, /Total Absent/);
   assert.match(reportsSource, /Attendance Rate/);
-  assert.match(reportsSource, /reports-last-closed-card/);
-  assert.match(reportsSource, /reports-no-closed-event-empty/);
+  assert.match(dashboardSource, /dashboard-active-session-card/);
+  assert.match(dashboardSource, /SESSION ACTIVE/);
+  assert.match(dashboardSource, /No Active Session/);
+  assert.match(dashboardSource, /Welcome to StaffAttend/);
+  assert.match(dashboardSource, /dashboard-recent-activity/);
+  assert.doesNotMatch(dashboardSource, /No Active Event \(OPEN\)/);
+  assert.doesNotMatch(dashboardSource, /dashboard-last-closed-card/);
+  assert.doesNotMatch(reportsSource, /reports-last-closed-card/);
 });
 
 test('admin can rename event titles via Pencil trigger backed by updateSessionName Cloud Function', () => {

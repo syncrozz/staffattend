@@ -14,6 +14,7 @@ test('SidebarNav renders horizontally scrollable icon and caption bar on mobile 
       onTabChange: () => {},
       activeEventName: 'Sesi Pagi',
       todayCount: 12,
+      staffCount: 77,
       canScan: true,
       canManageInstitution: true,
       isPlatformOwner: true,
@@ -26,6 +27,7 @@ test('SidebarNav renders horizontally scrollable icon and caption bar on mobile 
   assert.match(html, /flex-nowrap/);
   assert.match(html, /overflow-x-auto/);
   assert.match(html, /id="nav-tab-dashboard"/);
+  assert.match(html, /id="nav-tab-staff"[\s\S]*?>77</);
   assert.match(html, /aria-label="Dashboard"/);
   assert.match(html, /aria-label="QR Scanner"/);
   assert.match(html, /aria-label="Institution Settings"/);

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  LayoutDashboard,
+  Gauge,
   QrCode,
   Calendar,
   Users,
@@ -16,6 +16,7 @@ interface SidebarNavProps {
   onTabChange: (tab: ActiveTab) => void;
   activeEventName?: string | null;
   todayCount: number;
+  staffCount?: number;
   canScan: boolean;
   canManageInstitution: boolean;
   canViewOperationalConsole?: boolean;
@@ -28,6 +29,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onTabChange,
   activeEventName,
   todayCount,
+  staffCount = 0,
   canScan,
   canManageInstitution,
   canViewOperationalConsole = true,
@@ -69,7 +71,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     {
       id: 'dashboard',
       label: 'Dashboard',
-      icon: LayoutDashboard,
+      icon: Gauge,
       visible: hasActiveInstitution && canViewOperationalConsole
     },
     {
@@ -89,6 +91,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       id: 'staff',
       label: 'Staff Directory',
       icon: Users,
+      badge: staffCount > 0 ? staffCount : undefined,
       visible: hasActiveInstitution && canViewOperationalConsole
     },
     {

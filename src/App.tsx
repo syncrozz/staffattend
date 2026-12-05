@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ShieldAlert, Loader2 } from 'lucide-react';
 import {
   ActiveTab,
   EventCategory,
   EventItem,
   Staff,
+  SessionParticipantSnapshotItem,
   AttendanceRecord,
   AttendanceRemarkRecord,
   ScanResult,
@@ -84,6 +85,9 @@ export default function App() {
   const [reportContext, setReportContext] = useState<{ eventId: string; nonce: number } | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [attendanceRemarks, setAttendanceRemarks] = useState<AttendanceRemarkRecord[]>([]);
+  const [sessionParticipants, setSessionParticipants] = useState<SessionParticipantSnapshotItem[]>([]);
+  const [peerSessionAttendanceRecords, setPeerSessionAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [isRefreshingSessionAttendance, setIsRefreshingSessionAttendance] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isCSVModalOpen, setIsCSVModalOpen] = useState<boolean>(false);
   const [entryPath, setEntryPath] = useState<ParsedInstitutionPath>(() =>
@@ -240,6 +244,122 @@ export default function App() {
     effectiveRole,
     managedDepartmentsKey
   ]);
+
+  const activeOpenEventId = useMemo(
+    () => events.find((event) => event.id === selectedEventId && event.status === 'OPEN')?.id || null,
+    [events, selectedEventId]
+  );
+
+  // Open-session-only participant snapshot subscription for live attendance checking on Scanner
+  useEffect(() => {
+    if (
+      slugGateActive ||
+      !user ||
+      !activeInstitutionId ||
+      activeInstitution?.status !== 'ACTIVE' ||
+      !isOperator ||
+      isLegacyViewer ||
+      activeTab !== 'scanner' ||
+      !activeOpenEventId
+    ) {
+      setSessionParticipants([]);
+      setPeerSessionAttendanceRecords([]);
+      return;
+    }
+
+    const unsubParticipants = attendanceEngine.subscribeEventParticipantSnapshot(
+      activeInstitutionId,
+      activeOpenEventId,
+      setSessionParticipants
+    );
+
+    return () => {
+      unsubParticipants();
+    };
+  }, [
+    slugGateActive,
+    user,
+    activeInstitutionId,
+    activeInstitution?.status,
+    isOperator,
+    isLegacyViewer,
+    activeTab,
+    activeOpenEventId
+  ]);
+
+  const refreshOpenSessionAttendance = useCallback(async () => {
+    if (
+      !isOperatorOnly ||
+      activeTab !== 'scanner' ||
+      !activeInstitutionId ||
+      !activeOpenEventId ||
+      sessionParticipants.length === 0
+    ) {
+      setPeerSessionAttendanceRecords([]);
+      return;
+    }
+
+    setIsRefreshingSessionAttendance(true);
+    try {
+      const fetched = await attendanceEngine.fetchOpenSessionAttendanceForParticipants(
+        activeInstitutionId,
+        activeOpenEventId,
+        sessionParticipants.map((p) => p.staffId)
+      );
+      setPeerSessionAttendanceRecords(fetched);
+    } finally {
+      setIsRefreshingSessionAttendance(false);
+    }
+  }, [
+    isOperatorOnly,
+    activeTab,
+    activeInstitutionId,
+    activeOpenEventId,
+    sessionParticipants
+  ]);
+
+  useEffect(() => {
+    if (
+      !isOperatorOnly ||
+      activeTab !== 'scanner' ||
+      !activeInstitutionId ||
+      !activeOpenEventId ||
+      sessionParticipants.length === 0
+    ) {
+      setPeerSessionAttendanceRecords([]);
+      return;
+    }
+
+    void refreshOpenSessionAttendance();
+    const intervalId = setInterval(() => {
+      void refreshOpenSessionAttendance();
+    }, 15000);
+
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [
+    isOperatorOnly,
+    activeTab,
+    activeInstitutionId,
+    activeOpenEventId,
+    sessionParticipants.length,
+    refreshOpenSessionAttendance
+  ]);
+
+  const scannerSessionAttendanceRecords = useMemo(() => {
+    if (!activeOpenEventId) return [];
+    const byStaffId = new Map<string, AttendanceRecord>();
+    peerSessionAttendanceRecords
+      .filter((r) => r.eventId === activeOpenEventId)
+      .forEach((r) => byStaffId.set(r.staffId, r));
+    attendanceRecords
+      .filter((r) => r.eventId === activeOpenEventId)
+      .forEach((r) => byStaffId.set(r.staffId, r));
+    return Array.from(byStaffId.values()).sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }, [activeOpenEventId, attendanceRecords, peerSessionAttendanceRecords]);
 
   useEffect(() => {
     setRecentlyClosedEventId(null);
@@ -688,6 +808,7 @@ export default function App() {
           onTabChange={handleTabChange}
           activeEventName={activeEvent?.name}
           todayCount={attendanceRecords.length}
+          staffCount={staffList.length}
           canScan={isOperator}
           canManageInstitution={isInstitutionAdmin || isPlatformOwner}
           canViewOperationalConsole={canViewOperationalData}
@@ -745,6 +866,16 @@ export default function App() {
             <ScannerView
               activeEvent={activeEvent}
               staffList={staffList}
+              sessionParticipants={sessionParticipants}
+              sessionAttendanceRecords={scannerSessionAttendanceRecords}
+              isRefreshingSessionAttendance={isRefreshingSessionAttendance}
+              onRefreshSessionAttendance={
+                isOperatorOnly && activeOpenEventId
+                  ? () => {
+                      void refreshOpenSessionAttendance();
+                    }
+                  : undefined
+              }
               isInstitutionAdmin={isInstitutionAdmin}
               isDepartmentManager={isDepartmentManager}
               managedDepartments={managedDepartments}

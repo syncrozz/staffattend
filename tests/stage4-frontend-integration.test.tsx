@@ -269,9 +269,8 @@ test('Stage 4.3 — ReportsView enforces role-scoped export controls and hides u
   );
 
   // Allowed controls for Department Manager
-  assert.match(managerHtml, /id="reports-export-pdf-btn"/);
-  assert.match(managerHtml, /id="reports-export-matrix-csv-btn"/);
-  assert.match(managerHtml, /id="reports-print-btn"/);
+  assert.match(managerHtml, /id="reports-export-menu-btn"/);
+  assert.match(managerHtml, /Export \/ Print/);
   assert.match(managerHtml, /Department Scope: Akademik/);
 
   // Forbidden Admin-only controls hidden from Department Manager
@@ -303,7 +302,7 @@ test('Stage 4.3 — ReportsView enforces role-scoped export controls and hides u
   );
 
   assert.match(adminHtml, /id="reports-backup-menu-btn"/);
-  assert.match(adminHtml, /id="reports-export-pdf-btn"/);
+  assert.match(adminHtml, /id="reports-export-menu-btn"/);
   assert.match(adminHtml, /Siti Aminah/);
   assert.match(adminHtml, /Nurul Huda/);
 });
@@ -391,10 +390,16 @@ test('Stage 4.5 — Route guards, listeners, revocation/suspension cleanup, and 
   assert.match(institutionContextSource, /isInstitutionSuspended/);
   assert.match(institutionContextSource, /\}, \[user, activeInstitutionId, knownLegacyViewerSummary\]\);/);
 
-  // ReportsView exposes clear loading, success, and error states
+  // ReportsView consolidates PDF, CSV, and Print inside Export / Print dropdown and exposes clear loading, success, and error states
+  assert.match(reportsViewSource, /id="reports-export-menu-btn"/);
+  assert.match(reportsViewSource, /id="reports-export-menu"/);
+  assert.match(reportsViewSource, /id="reports-export-pdf-btn"/);
+  assert.match(reportsViewSource, /id="reports-export-matrix-csv-btn"/);
+  assert.match(reportsViewSource, /id="reports-print-btn"/);
   assert.match(reportsViewSource, /id="reports-export-success-banner"/);
   assert.match(reportsViewSource, /id="reports-export-error-banner"/);
   assert.match(reportsViewSource, /Generating PDF\.\.\./);
+  assert.match(reportsViewSource, /Exporting CSV\.\.\./);
 
   // Backend report callable reads canonical settings/general doc (not settings/default)
   assert.match(functionsIndexSource, /db\.doc\(`institutions\/\$\{institutionId\}\/settings\/general`\)\.get\(\)/);

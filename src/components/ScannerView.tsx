@@ -1,26 +1,37 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Camera,
   Keyboard,
   CheckCircle2,
   AlertTriangle,
   XCircle,
-  Volume2,
-  VolumeX,
   RefreshCw,
   Lock,
   CalendarClock,
   Info,
-  ArrowRight
+  ArrowRight,
+  Users,
+  Search,
+  Clock
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { EventItem, Staff, ScanResult, ScanMethod } from '../types';
+import {
+  EventItem,
+  Staff,
+  SessionParticipantSnapshotItem,
+  AttendanceRecord,
+  ScanResult,
+  ScanMethod
+} from '../types';
 import { classifyCameraError, getCameraPermissionState } from '../utils/cameraSupport';
 import { formatDisplayName } from '../utils/staffUtils';
 import {
+  isDepartmentInManagedScope,
+  isStaffDepartmentEligibleForEvent
+} from '../utils/departmentManager';
+import {
   CAMERA_SCAN_FPS,
   DEFAULT_POST_SCAN_PAUSE_SECONDS,
-  POST_SCAN_PAUSE_OPTIONS,
   createInitialCameraScanGateState,
   evaluateCameraScanGate,
   markCameraScanCompleted,
@@ -117,6 +128,10 @@ interface ScannerViewProps {
   selectedEventId: string;
   onSelectEvent: (eventId: string | null) => void;
   staffList: Staff[];
+  sessionParticipants?: SessionParticipantSnapshotItem[];
+  sessionAttendanceRecords?: AttendanceRecord[];
+  isRefreshingSessionAttendance?: boolean;
+  onRefreshSessionAttendance?: () => void;
   isInstitutionAdmin: boolean;
   isDepartmentManager?: boolean;
   managedDepartments?: string[];
@@ -149,6 +164,10 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   selectedEventId,
   onSelectEvent,
   staffList,
+  sessionParticipants = [],
+  sessionAttendanceRecords = [],
+  isRefreshingSessionAttendance = false,
+  onRefreshSessionAttendance,
   isInstitutionAdmin,
   isDepartmentManager = false,
   managedDepartments = [],
@@ -165,11 +184,13 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
 }) => {
   const [scanMode, setScanMode] = useState<'SIMULATOR' | 'CAMERA'>('CAMERA');
   const [manualCode, setManualCode] = useState('');
+  const [attendanceViewTab, setAttendanceViewTab] = useState<'REMAINING' | 'CHECKED_IN'>('REMAINING');
+  const [attendanceSearch, setAttendanceSearch] = useState('');
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pauseCountdown, setPauseCountdown] = useState(0);
-  const [pauseSeconds, setPauseSeconds] = useState<number>(readInitialPauseSeconds);
+  const [pauseSeconds] = useState<number>(readInitialPauseSeconds);
   const [holdingSameQrHint, setHoldingSameQrHint] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
@@ -264,6 +285,113 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
     }
   }, [canUseSimulator, scanMode]);
 
+  useEffect(() => {
+    setAttendanceSearch('');
+    setAttendanceViewTab('REMAINING');
+  }, [authorizedActiveEvent?.id, institutionId]);
+
+  const liveAttendance = useMemo(() => {
+    if (uiState !== 'SESSION_SELECTED' || !authorizedActiveEvent || authorizedActiveEvent.status !== 'OPEN') {
+      return {
+        eligibleCount: 0,
+        checkedInList: [] as {
+          staffId: string;
+          staffName: string;
+          staffDepartment: string;
+          formattedTime: string;
+          attendanceStatus?: 'PRESENT' | 'EXCUSED';
+        }[],
+        remainingList: [] as SessionParticipantSnapshotItem[]
+      };
+    }
+
+    const eligibleBase: SessionParticipantSnapshotItem[] =
+      sessionParticipants.length > 0
+        ? sessionParticipants.filter(
+            (p) =>
+              !isDepartmentManager ||
+              isDepartmentInManagedScope(managedDepartments, p.staffDepartment)
+          )
+        : staffList
+            .filter(
+              (s) =>
+                s.status === 'ACTIVE' &&
+                isStaffDepartmentEligibleForEvent(s.department, authorizedActiveEvent) &&
+                (!isDepartmentManager ||
+                  isDepartmentInManagedScope(managedDepartments, s.department))
+            )
+            .map((s) => ({
+              staffId: s.id,
+              staffName: s.name,
+              staffDepartment: s.department
+            }));
+
+    const scopedRecords = sessionAttendanceRecords.filter(
+      (r) =>
+        r.eventId === authorizedActiveEvent.id &&
+        (!isDepartmentManager ||
+          isDepartmentInManagedScope(managedDepartments, r.staffDepartment))
+    );
+
+    const checkedInMap = new Map<string, AttendanceRecord>();
+    scopedRecords.forEach((rec) => {
+      if (rec.staffId && !checkedInMap.has(rec.staffId)) {
+        checkedInMap.set(rec.staffId, rec);
+      }
+    });
+
+    const checkedInList = Array.from(checkedInMap.values())
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .map((rec) => ({
+        staffId: rec.staffId,
+        staffName: rec.staffName,
+        staffDepartment: rec.staffDepartment,
+        formattedTime: rec.formattedTime,
+        attendanceStatus: rec.attendanceStatus
+      }));
+
+    const remainingList = eligibleBase
+      .filter((p) => !checkedInMap.has(p.staffId))
+      .sort((a, b) =>
+        (a.staffName || a.staffId).localeCompare(b.staffName || b.staffId)
+      );
+
+    return {
+      eligibleCount: eligibleBase.length,
+      checkedInList,
+      remainingList
+    };
+  }, [
+    uiState,
+    authorizedActiveEvent,
+    sessionParticipants,
+    staffList,
+    sessionAttendanceRecords,
+    isDepartmentManager,
+    managedDepartments
+  ]);
+
+  const normalizedAttendanceQuery = attendanceSearch.trim().toLowerCase();
+  const filteredRemaining = useMemo(() => {
+    if (!normalizedAttendanceQuery) return liveAttendance.remainingList;
+    return liveAttendance.remainingList.filter(
+      (item) =>
+        item.staffName.toLowerCase().includes(normalizedAttendanceQuery) ||
+        item.staffId.toLowerCase().includes(normalizedAttendanceQuery) ||
+        item.staffDepartment.toLowerCase().includes(normalizedAttendanceQuery)
+    );
+  }, [liveAttendance.remainingList, normalizedAttendanceQuery]);
+
+  const filteredCheckedIn = useMemo(() => {
+    if (!normalizedAttendanceQuery) return liveAttendance.checkedInList;
+    return liveAttendance.checkedInList.filter(
+      (item) =>
+        item.staffName.toLowerCase().includes(normalizedAttendanceQuery) ||
+        item.staffId.toLowerCase().includes(normalizedAttendanceQuery) ||
+        item.staffDepartment.toLowerCase().includes(normalizedAttendanceQuery)
+    );
+  }, [liveAttendance.checkedInList, normalizedAttendanceQuery]);
+
   const clearCooldownTimer = () => {
     if (cooldownIntervalRef.current) {
       clearInterval(cooldownIntervalRef.current);
@@ -276,18 +404,6 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
       clearCooldownTimer();
     };
   }, []);
-
-  const handlePauseSecondsChange = (nextSeconds: number) => {
-    const normalized = normalizeScannerPauseSeconds(nextSeconds);
-    setPauseSeconds(normalized);
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(SCAN_PAUSE_STORAGE_KEY, String(normalized));
-      } catch {
-        // Ignore storage quota errors
-      }
-    }
-  };
 
   const handleSessionSelectionChange = (nextId: string) => {
     setClosedSessionNotice(null);
@@ -505,103 +621,60 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   }
 
   const noticeMessage = rejectedSelectionNotice || closedSessionNotice;
+  const showContextCard = Boolean(
+    noticeMessage ||
+      (uiState === 'SELECT_REQUIRED' && eligibleOpenEvents.length > 1) ||
+      (uiState === 'SESSION_SELECTED' && authorizedActiveEvent)
+  );
 
   return (
     <div id="scanner-view-container" className="max-w-4xl mx-auto space-y-6">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-white shadow-lg space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                Attendance QR Scanner
-              </span>
-              <span className="text-slate-400 text-xs">Server-Confirmed Transaction</span>
-            </div>
-            <h2 className="text-xl font-bold tracking-tight text-white">
-              Staff QR Scanner
-            </h2>
-          </div>
-
-          {uiState === 'SESSION_SELECTED' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor="scanner-pause-select"
-                className="bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-300 flex items-center gap-1.5"
-              >
-                <span>Scan pause:</span>
-                <select
-                  id="scanner-pause-select"
-                  value={pauseSeconds}
-                  onChange={(e) => handlePauseSecondsChange(Number(e.target.value))}
-                  className="bg-transparent text-white font-semibold focus:outline-none cursor-pointer"
-                >
-                  {POST_SCAN_PAUSE_OPTIONS.map((sec) => (
-                    <option key={sec} value={sec} className="bg-slate-900 text-white">
-                      {sec}s
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <button
-                type="button"
-                onClick={() => onToggleSound(!soundEnabled)}
-                className={`p-2 rounded-xl border text-xs font-medium flex items-center space-x-1.5 cursor-pointer ${
-                  soundEnabled
-                    ? 'bg-slate-800 border-slate-700 text-emerald-400'
-                    : 'bg-slate-800/50 border-slate-800 text-slate-500'
-                }`}
-              >
-                {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-                <span>{soundEnabled ? 'Sound On' : 'Sound Muted'}</span>
-              </button>
+      {showContextCard && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-white shadow-lg space-y-4">
+          {noticeMessage && (
+            <div
+              id="scanner-context-notice"
+              role="status"
+              className={`rounded-xl p-3.5 border flex items-start gap-2.5 text-xs ${
+                rejectedSelectionNotice
+                  ? 'bg-rose-950/40 border-rose-500/40 text-rose-200'
+                  : 'bg-amber-950/40 border-amber-500/30 text-amber-200'
+              }`}
+            >
+              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="min-w-0 break-words">{noticeMessage}</span>
             </div>
           )}
+
+          {uiState === 'SELECT_REQUIRED' && eligibleOpenEvents.length > 1 && (
+            <div id="scanner-session-selector-panel" className="space-y-1.5">
+              <label htmlFor="scanner-session-select" className="block text-xs font-semibold text-slate-200">
+                Select Session for This Device
+              </label>
+              <select
+                id="scanner-session-select"
+                value=""
+                onChange={(event) => handleSessionSelectionChange(event.target.value)}
+                className="w-full min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+              >
+                <option value="">Select active session...</option>
+                {eligibleOpenEvents.map((event) => (
+                  <option key={event.id} value={event.id}>
+                    {event.name}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-slate-400">
+                Select an OPEN session before starting to scan.
+              </p>
+            </div>
+          )}
+
+          {uiState === 'SESSION_SELECTED' && authorizedActiveEvent && (
+            <ActiveEventContextBanner event={authorizedActiveEvent} />
+          )}
         </div>
-
-        {noticeMessage && (
-          <div
-            id="scanner-context-notice"
-            role="status"
-            className={`rounded-xl p-3.5 border flex items-start gap-2.5 text-xs ${
-              rejectedSelectionNotice
-                ? 'bg-rose-950/40 border-rose-500/40 text-rose-200'
-                : 'bg-amber-950/40 border-amber-500/30 text-amber-200'
-            }`}
-          >
-            <Info className="w-4 h-4 shrink-0 mt-0.5" />
-            <span className="min-w-0 break-words">{noticeMessage}</span>
-          </div>
-        )}
-
-        {uiState === 'SELECT_REQUIRED' && eligibleOpenEvents.length > 1 && (
-          <div id="scanner-session-selector-panel" className="space-y-1.5">
-            <label htmlFor="scanner-session-select" className="block text-xs font-semibold text-slate-200">
-              Select Session for This Device
-            </label>
-            <select
-              id="scanner-session-select"
-              value=""
-              onChange={(event) => handleSessionSelectionChange(event.target.value)}
-              className="w-full min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
-            >
-              <option value="">Select active session...</option>
-              {eligibleOpenEvents.map((event) => (
-                <option key={event.id} value={event.id}>
-                  {event.name}
-                </option>
-              ))}
-            </select>
-            <p className="text-[11px] text-slate-400">
-              Select an OPEN session before starting to scan.
-            </p>
-          </div>
-        )}
-
-        {uiState === 'SESSION_SELECTED' && authorizedActiveEvent && (
-          <ActiveEventContextBanner event={authorizedActiveEvent} />
-        )}
-      </div>
+      )}
 
       {uiState === 'NO_ACTIVE_SESSION' && (
         <div
@@ -868,6 +941,170 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {authorizedActiveEvent.status === 'OPEN' && (
+            <section
+              id="scanner-live-attendance-panel"
+              aria-label="Live Session Attendance"
+              className="pt-5 border-t border-slate-800 space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Users className="w-4 h-4 text-indigo-400 shrink-0" />
+                    <span>Live Session Attendance</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Read-only check for checked-in and remaining staff while this session is open.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-mono font-semibold text-emerald-300 tabular-nums">
+                    <span>Checked In:</span>
+                    <span>{liveAttendance.checkedInList.length}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-mono font-semibold text-amber-300 tabular-nums">
+                    <span>Remaining:</span>
+                    <span>{liveAttendance.remainingList.length}</span>
+                  </span>
+                  {onRefreshSessionAttendance && (
+                    <button
+                      id="scanner-refresh-attendance-btn"
+                      type="button"
+                      onClick={onRefreshSessionAttendance}
+                      disabled={isRefreshingSessionAttendance}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-indigo-400 ${
+                          isRefreshingSessionAttendance ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>Refresh</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="inline-flex rounded-xl bg-slate-800/80 p-1 border border-slate-700 self-start">
+                  <button
+                    id="scanner-attendance-tab-remaining"
+                    type="button"
+                    onClick={() => setAttendanceViewTab('REMAINING')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      attendanceViewTab === 'REMAINING'
+                        ? 'bg-amber-500 text-slate-950 shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Remaining ({liveAttendance.remainingList.length})
+                  </button>
+                  <button
+                    id="scanner-attendance-tab-checked-in"
+                    type="button"
+                    onClick={() => setAttendanceViewTab('CHECKED_IN')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      attendanceViewTab === 'CHECKED_IN'
+                        ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Checked In ({liveAttendance.checkedInList.length})
+                  </button>
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="scanner-attendance-search-input"
+                    type="text"
+                    value={attendanceSearch}
+                    onChange={(event) => setAttendanceSearch(event.target.value)}
+                    placeholder="Search name, ID, or dept..."
+                    className="w-full bg-slate-950/70 border border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+
+              {attendanceViewTab === 'REMAINING' ? (
+                filteredRemaining.length > 0 ? (
+                  <div
+                    id="scanner-remaining-list"
+                    className="max-h-64 overflow-y-auto space-y-2 pr-1"
+                  >
+                    {filteredRemaining.map((item) => (
+                      <div
+                        key={item.staffId}
+                        className="px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">
+                            {formatDisplayName(item.staffName || item.staffId)}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono truncate">
+                            {item.staffId}
+                            {item.staffDepartment ? ` · ${item.staffDepartment}` : ''}
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                          Pending
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-slate-950/50 border border-slate-800 p-4 text-center text-xs text-slate-400">
+                    {normalizedAttendanceQuery
+                      ? 'No remaining staff match your search.'
+                      : liveAttendance.eligibleCount === 0
+                      ? 'No eligible participant snapshot is available for this session.'
+                      : 'All eligible staff have checked in for this session.'}
+                  </div>
+                )
+              ) : filteredCheckedIn.length > 0 ? (
+                <div
+                  id="scanner-checked-in-list"
+                  className="max-h-64 overflow-y-auto space-y-2 pr-1"
+                >
+                  {filteredCheckedIn.map((item) => (
+                    <div
+                      key={item.staffId}
+                      className="px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-emerald-500/20 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">
+                          {formatDisplayName(item.staffName || item.staffId)}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono truncate">
+                          {item.staffId}
+                          {item.staffDepartment ? ` · ${item.staffDepartment}` : ''}
+                        </div>
+                      </div>
+                      <div className="shrink-0 flex items-center gap-2">
+                        {item.formattedTime && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-emerald-300">
+                            <Clock className="w-3 h-3" />
+                            <span>{item.formattedTime}</span>
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          {item.attendanceStatus === 'EXCUSED' ? 'Excused' : 'Checked In'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl bg-slate-950/50 border border-slate-800 p-4 text-center text-xs text-slate-400">
+                  {normalizedAttendanceQuery
+                    ? 'No checked-in staff match your search.'
+                    : 'No attendance scans recorded yet for this open session.'}
+                </div>
+              )}
+            </section>
           )}
         </div>
       )}

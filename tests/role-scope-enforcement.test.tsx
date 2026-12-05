@@ -157,7 +157,8 @@ test('Stage 2 (ReportsView) — Institution-wide Backup Data menu is Admin-only 
   );
 
   assert.doesNotMatch(deptManagerReportsHtml, /id="reports-backup-menu-btn"/);
-  assert.match(deptManagerReportsHtml, /id="reports-export-matrix-csv-btn"/);
+  assert.match(deptManagerReportsHtml, /id="reports-export-menu-btn"/);
+  assert.match(deptManagerReportsHtml, /Export \/ Print/);
 
   const adminReportsHtml = renderToStaticMarkup(
     React.createElement(ReportsView, {
@@ -290,4 +291,94 @@ test('Stage 2 (Firestore Rules & Subscriptions) — enforces department scope, O
   assert.match(attendanceEngineSource, /where\('recordedByUid', '==', scope\.actorUid\)/);
   assert.match(appSource, /if \(isLegacyViewer\)/);
   assert.match(appSource, /canViewOperationalData\s*\?\s*attendanceEngine\.subscribeStaff/);
+
+  // participantSnapshot grants OPERATOR read strictly when parent event status == 'OPEN'
+  assert.match(
+    rulesSource,
+    /match \/participantSnapshot\/\{staffId\}[\s\S]*?isOperatorOnly\(institutionId\)[\s\S]*?\.data\.status == 'OPEN'/
+  );
+  assert.match(
+    rulesSource,
+    /match \/participantSnapshot\/\{staffId\}[\s\S]*?allow create, update, delete: if false;/
+  );
+});
+
+test('Stage 2 (OPERATOR) — ScannerView shows read-only Live Session Attendance (Checked In & Remaining) only when session is OPEN', () => {
+  const openEvent = makeEvent({ id: 'ev-live', name: 'Perhimpunan Rasmi', status: 'OPEN' });
+  const closedEvent = makeEvent({ id: 'ev-closed', name: 'Sesi Tamat', status: 'CLOSED' });
+
+  const openHtml = renderToStaticMarkup(
+    React.createElement(ScannerView, {
+      activeEvent: openEvent,
+      events: [openEvent],
+      selectedEventId: 'ev-live',
+      onSelectEvent: () => {},
+      staffList: [],
+      sessionParticipants: [
+        { staffId: 'ST01', staffName: 'Siti Aisyah', staffDepartment: 'Akademik' },
+        { staffId: 'ST02', staffName: 'Ahmad Kamil', staffDepartment: 'Pentadbiran' }
+      ],
+      sessionAttendanceRecords: [
+        {
+          id: 'ev-live__ST01',
+          institutionId: 'inst-s2',
+          eventId: 'ev-live',
+          eventName: 'Perhimpunan Rasmi',
+          staffId: 'ST01',
+          staffName: 'Siti Aisyah',
+          staffDepartment: 'Akademik',
+          timestamp: '2026-11-29T01:15:00.000Z',
+          formattedTime: '09:15 AM',
+          method: 'CAMERA_SCAN',
+          recordedByUid: 'op-uid'
+        }
+      ],
+      isInstitutionAdmin: false,
+      isDepartmentManager: false,
+      institutionId: 'inst-s2',
+      isInstitutionActive: true,
+      canScan: true,
+      allowManualOverride: false,
+      qrPrefix: 'S2C',
+      onProcessScan: async () => ({ status: 'SUCCESS', title: 'OK', message: 'OK' }),
+      onGoToEvents: () => {},
+      soundEnabled: true,
+      onToggleSound: () => {}
+    })
+  );
+
+  assert.match(openHtml, /id="scanner-live-attendance-panel"/);
+  assert.match(openHtml, /Live Session Attendance/);
+  assert.match(openHtml, /Remaining \(1\)/);
+  assert.match(openHtml, /Checked In \(1\)/);
+  assert.match(openHtml, /AHMAD KAMIL/i);
+  assert.doesNotMatch(openHtml, /id="scanner-mode-sim-btn"/);
+
+  const closedHtml = renderToStaticMarkup(
+    React.createElement(ScannerView, {
+      activeEvent: closedEvent,
+      events: [closedEvent],
+      selectedEventId: 'ev-closed',
+      onSelectEvent: () => {},
+      staffList: [],
+      sessionParticipants: [
+        { staffId: 'ST01', staffName: 'Siti Aisyah', staffDepartment: 'Akademik' }
+      ],
+      sessionAttendanceRecords: [],
+      isInstitutionAdmin: false,
+      isDepartmentManager: false,
+      institutionId: 'inst-s2',
+      isInstitutionActive: true,
+      canScan: true,
+      allowManualOverride: false,
+      qrPrefix: 'S2C',
+      onProcessScan: async () => ({ status: 'SUCCESS', title: 'OK', message: 'OK' }),
+      onGoToEvents: () => {},
+      soundEnabled: true,
+      onToggleSound: () => {}
+    })
+  );
+
+  assert.doesNotMatch(closedHtml, /id="scanner-live-attendance-panel"/);
+  assert.doesNotMatch(closedHtml, /Siti Aisyah/);
 });

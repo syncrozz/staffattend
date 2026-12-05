@@ -188,6 +188,12 @@ export interface Staff {
   updatedAt?: string;
 }
 
+export interface SessionParticipantSnapshotItem {
+  staffId: string;
+  staffName: string;
+  staffDepartment: string;
+}
+
 export interface EventItem {
   id: string;
   institutionId: string;

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Building2,
-  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -48,7 +47,7 @@ import {
   resolveEventDate,
   resolveValidTimezone
 } from '../utils/eventDate';
-import { computeSingleEventSummary, getLastClosedEvent } from '../utils/eventContext';
+import { computeSingleEventSummary } from '../utils/eventContext';
 import { formatDisplayName } from '../utils/staffUtils';
 import {
   isDepartmentInManagedScope,
@@ -249,11 +248,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [isFiltersOpen, setIsFiltersOpen] = useState<boolean>(false);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [isBackupMenuOpen, setIsBackupMenuOpen] = useState<boolean>(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
   const [activeModalCell, setActiveModalCell] = useState<{
     eventId: string;
     staffId: string;
   } | null>(null);
   const backupMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Reset state cleanly on institution/timezone switch
   useEffect(() => {
@@ -269,6 +270,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setIsFiltersOpen(false);
     setIsSearchOpen(false);
     setIsBackupMenuOpen(false);
+    setIsExportMenuOpen(false);
     setActiveModalCell(null);
     setDateContextAnchor(new Date());
   }, [institutionId, tz]);
@@ -334,6 +336,33 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isBackupMenuOpen]);
 
+  // Close Export / Print menu on outside click or Escape key
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isExportMenuOpen]);
+
+  useEffect(() => {
+    if (viewMode === 'LOG_TRANSACTIONS') {
+      setIsExportMenuOpen(false);
+    }
+  }, [viewMode]);
+
   const dateRangeBounds = useMemo(
     () =>
       resolveDateRangeBounds({
@@ -365,20 +394,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       : null,
     searchTerm.trim() ? `Search: ${searchTerm.trim()}` : null
   ].filter((label): label is string => Boolean(label));
-
-  const lastClosedEvent = useMemo(
-    () => getLastClosedEvent(scopedEvents),
-    [scopedEvents]
-  );
-
-  const lastClosedSummary = useMemo(() => {
-    if (!lastClosedEvent) return null;
-    return computeSingleEventSummary({
-      event: lastClosedEvent,
-      staffList: scopedStaffList,
-      attendanceRecords: scopedAttendanceRecords
-    });
-  }, [lastClosedEvent, scopedStaffList, scopedAttendanceRecords]);
 
   const selectedEventObject = useMemo(
     () =>
@@ -610,15 +625,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setExpandedDepartment(null);
     setDateContextAnchor(new Date());
     if (onClearContextualReport) onClearContextualReport();
-  };
-
-  const handleSelectSingleEventReport = (eventId: string) => {
-    setSelectedEventId(eventId);
-    setSelectedDepartment('ALL');
-    setCustomStartDate(null);
-    setCustomEndDate(null);
-    setSearchTerm('');
-    setViewMode('MATRIX');
   };
 
   const applyActivityToReportData = <T extends { events: EventItem[]; attendanceRecords: AttendanceRecord[] }>(
@@ -1073,55 +1079,124 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             )}
 
             {viewMode !== 'LOG_TRANSACTIONS' && (
-              <>
+              <div className="relative" ref={exportMenuRef}>
                 <button
-                  id="reports-print-btn"
+                  id="reports-export-menu-btn"
                   type="button"
-                  onClick={handlePrintReport}
-                  className="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  aria-haspopup="menu"
+                  aria-expanded={isExportMenuOpen}
+                  disabled={isExporting !== null}
+                  onClick={() => setIsExportMenuOpen((prev) => !prev)}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
                 >
-                  <Printer className="w-3.5 h-3.5 text-indigo-300" />
-                  <span>Print</span>
-                </button>
-                <button
-                  id="reports-export-pdf-btn"
-                  type="button"
-                  onClick={handleExportPDF}
-                  disabled={matrix.rows.length === 0 || isExporting !== null}
-                  title={
-                    matrix.rows.length === 0
-                      ? 'No data rows available to generate PDF'
-                      : 'Download a standalone PDF report that can be shared without signing in'
-                  }
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {isExporting === 'PDF' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <FileText className="w-3.5 h-3.5" />
-                  )}
-                  <span>{isExporting === 'PDF' ? 'Generating PDF...' : 'Download PDF'}</span>
-                </button>
-                <button
-                  id="reports-export-matrix-csv-btn"
-                  type="button"
-                  onClick={handleExportFilteredMatrixCSV}
-                  disabled={matrix.rows.length === 0 || isExporting !== null}
-                  title={
-                    matrix.rows.length === 0
-                      ? 'No data rows to export with current filters'
-                      : 'Export current matrix view to a CSV file'
-                  }
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {isExporting === 'MATRIX_CSV' ? (
+                  {isExporting === 'PDF' || isExporting === 'MATRIX_CSV' ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Download className="w-3.5 h-3.5" />
                   )}
-                  <span>{isExporting === 'MATRIX_CSV' ? 'Exporting...' : 'Export'}</span>
+                  <span>
+                    {isExporting === 'PDF'
+                      ? 'Generating PDF...'
+                      : isExporting === 'MATRIX_CSV'
+                        ? 'Exporting CSV...'
+                        : 'Export / Print'}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-indigo-200 transition-transform ${
+                      isExportMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
-              </>
+
+                {isExportMenuOpen && (
+                  <div
+                    id="reports-export-menu"
+                    role="menu"
+                    aria-labelledby="reports-export-menu-btn"
+                    className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-slate-950 border border-slate-700 rounded-xl shadow-2xl py-1.5 z-40 text-xs"
+                  >
+                    <button
+                      id="reports-export-pdf-btn"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsExportMenuOpen(false);
+                        void handleExportPDF();
+                      }}
+                      disabled={matrix.rows.length === 0 || isExporting !== null}
+                      title={
+                        matrix.rows.length === 0
+                          ? 'No data rows available to generate PDF'
+                          : 'Download a standalone PDF report that can be shared without signing in'
+                      }
+                      className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800/90 disabled:opacity-40 disabled:cursor-not-allowed flex items-start gap-2.5 cursor-pointer transition-colors"
+                    >
+                      {isExporting === 'PDF' ? (
+                        <Loader2 className="w-4 h-4 text-indigo-400 animate-spin shrink-0 mt-0.5" />
+                      ) : (
+                        <FileText className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white">Download PDF</div>
+                        <div className="text-[11px] text-slate-400 leading-snug">
+                          Standalone attendance report
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      id="reports-export-matrix-csv-btn"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsExportMenuOpen(false);
+                        void handleExportFilteredMatrixCSV();
+                      }}
+                      disabled={matrix.rows.length === 0 || isExporting !== null}
+                      title={
+                        matrix.rows.length === 0
+                          ? 'No data rows to export with current filters'
+                          : 'Export current matrix view to a CSV file'
+                      }
+                      className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800/90 disabled:opacity-40 disabled:cursor-not-allowed flex items-start gap-2.5 cursor-pointer transition-colors"
+                    >
+                      {isExporting === 'MATRIX_CSV' ? (
+                        <Loader2 className="w-4 h-4 text-emerald-400 animate-spin shrink-0 mt-0.5" />
+                      ) : (
+                        <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white">Export CSV</div>
+                        <div className="text-[11px] text-slate-400 leading-snug">
+                          Filtered attendance matrix
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="my-1 border-t border-slate-800" role="separator" />
+
+                    <button
+                      id="reports-print-btn"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsExportMenuOpen(false);
+                        handlePrintReport();
+                      }}
+                      disabled={isExporting !== null}
+                      className="w-full text-left px-3.5 py-2.5 text-slate-200 hover:bg-slate-800/90 disabled:opacity-40 disabled:cursor-not-allowed flex items-start gap-2.5 cursor-pointer transition-colors"
+                    >
+                      <Printer className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white">Print Report</div>
+                        <div className="text-[11px] text-slate-400 leading-snug">
+                          Open browser print dialog
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1130,20 +1205,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div
             id="reports-active-filter-status"
             role="status"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-100"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/60 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-50 shadow-md shadow-amber-500/10"
           >
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              <Filter className="w-3.5 h-3.5 shrink-0 text-indigo-300" />
-              <strong className="whitespace-nowrap">Filtered view</strong>
-              <span className="text-slate-400" aria-hidden="true">·</span>
-              <span className="break-words text-slate-300">{activeFilterLabels.join(' · ')}</span>
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <Filter className="w-4 h-4 shrink-0 text-amber-300" />
+              <strong className="whitespace-nowrap text-amber-200 font-bold">Filtered view</strong>
+              <span className="text-amber-300/60" aria-hidden="true">·</span>
+              <span className="break-words text-amber-100/90 font-medium">{activeFilterLabels.join(' · ')}</span>
             </div>
             <button
               type="button"
               onClick={handleResetFilters}
-              className="text-xs font-semibold text-indigo-200 hover:text-white cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-3.5 py-1.5 shadow-sm shadow-amber-500/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              Clear all
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>View All (Clear Filter)</span>
             </button>
           </div>
         )}
@@ -1317,12 +1393,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         )}
       </div>
 
-      {/* Contextual Summary / Default Last Closed Event Card */}
-      {viewMode !== 'LOG_TRANSACTIONS' && (
+      {/* Contextual Selected Event Summary */}
+      {viewMode !== 'LOG_TRANSACTIONS' && selectedEventObject && selectedEventSummary && (
         <div className="no-print">
-          {selectedEventObject && selectedEventSummary ? (
-            <div
-              id="reports-contextual-event-summary"
+          <div
+            id="reports-contextual-event-summary"
               className="bg-slate-900 border border-indigo-500/40 rounded-2xl p-5 space-y-4"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1380,62 +1455,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   Data integrity note: {selectedEventSummary.totalUnknown} staff have unknown historical eligibility (?) and are not counted as absent.
                 </p>
               )}
-            </div>
-          ) : lastClosedEvent && lastClosedSummary ? (
-            <div
-              id="reports-last-closed-card"
-              className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-                  <span className="text-emerald-400 font-semibold">Most Recently Closed Event</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-indigo-400" />
-                    {formatShortDisplayDate(resolveEventDate(lastClosedEvent, tz).date)}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>CLOSED</span>
-                </div>
-                <h3 className="text-base sm:text-lg font-bold text-white">{lastClosedEvent.name}</h3>
-                <p className="text-xs text-slate-400 font-mono tabular-nums">
-                  {lastClosedSummary.totalPresent} present
-                  {lastClosedSummary.totalEligible !== null
-                    ? ` of ${lastClosedSummary.totalEligible} eligible (${lastClosedSummary.attendancePercentage ?? 0}%)`
-                    : ''}
-                </p>
-              </div>
-
-              <button
-                id="reports-last-closed-view-btn"
-                type="button"
-                onClick={() => handleSelectSingleEventReport(lastClosedEvent.id)}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>View Report</span>
-              </button>
-            </div>
-          ) : (
-            <div
-              id="reports-no-closed-event-empty"
-              className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-white">No closed events yet</h3>
-                <p className="text-xs text-slate-400">
-                  A summary of the latest closed event will appear here once an event is closed. The full historical matrix is available below.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onGoToEvents}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
-              >
-                Go to Event Management
-              </button>
-            </div>
-          )}
+          </div>
         </div>
       )}
 
