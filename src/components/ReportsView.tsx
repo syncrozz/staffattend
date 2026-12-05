@@ -319,6 +319,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     (isCustomDateRange ? 1 : 0) +
     (searchTerm.trim() ? 1 : 0);
 
+  const activeFilterLabels = [
+    selectedDepartment !== 'ALL' ? `Department: ${selectedDepartment}` : null,
+    selectedCategory !== 'ALL' ? `Activity: ${getCategoryFilterLabel(selectedCategory)}` : null,
+    selectedEventId !== 'ALL'
+      ? `Event: ${scopedEvents.find((event) => event.id === selectedEventId)?.name || 'Selected event'}`
+      : null,
+    isCustomDateRange
+      ? `Date: ${formatShortDisplayDate(effectiveStartDate)} to ${formatShortDisplayDate(effectiveEndDate)}`
+      : null,
+    searchTerm.trim() ? `Search: ${searchTerm.trim()}` : null
+  ].filter((label): label is string => Boolean(label));
+
   const lastClosedEvent = useMemo(
     () =>
       getLastClosedEvent(
@@ -984,6 +996,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               )}
             </button>
 
+            {activeFilterCount > 0 && (
+              <button
+                id="reports-clear-filters-btn"
+                type="button"
+                onClick={handleResetFilters}
+                className="px-3 py-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Clear</span>
+              </button>
+            )}
+
             {viewMode !== 'LOG_TRANSACTIONS' && (
               <>
                 <button
@@ -1037,6 +1061,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             )}
           </div>
         </div>
+
+        {activeFilterCount > 0 && (
+          <div
+            id="reports-active-filter-status"
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-100"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <Filter className="w-3.5 h-3.5 shrink-0 text-indigo-300" />
+              <strong className="whitespace-nowrap">Filtered view</strong>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span className="break-words text-slate-300">{activeFilterLabels.join(' · ')}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="text-xs font-semibold text-indigo-200 hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              Clear all
+            </button>
+          </div>
+        )}
 
         {exportSuccess && (
           <div
