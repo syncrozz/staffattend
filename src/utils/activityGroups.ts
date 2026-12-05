@@ -123,10 +123,13 @@ export function toActivityFilenameSegment(activityName: string | null | undefine
 
 export interface ActivityCardGroup {
   key: string;
+  name: string;
   primaryEvent: EventItem;
   sessions: EventItem[];
   totalSessionCount: number;
+  previousSessionCount: number;
   hasOpenSession: boolean;
+  matchingFilterCount: number;
 }
 
 const STATUS_PRIORITY: Record<EventItem['status'], number> = {
@@ -138,15 +141,27 @@ const STATUS_PRIORITY: Record<EventItem['status'], number> = {
 
 /**
  * Collapses multiple sessions of the same recurring activity into a single card
- * for Event Management, always surfacing the active (OPEN) or most recent session
- * while retaining the full session history for inspection.
+ * for Activity-Centric Event Management:
+ * - Primary session is ALWAYS chosen from the full activity history (OPEN first,
+ *   then latest DRAFT, CLOSED, ARCHIVED) so status filters never distort the
+ *   card's current-session identity.
+ * - Status filter matches activities that have at least one session with that status.
+ * - Search matches activity name or any session location.
  */
 export function groupEventsIntoActivityCards(params: {
   events: EventItem[];
   allEvents?: EventItem[];
+  statusFilter?: 'ALL' | EventItem['status'];
+  searchTerm?: string;
   timezone?: string | null;
 }): ActivityCardGroup[] {
-  const { events, allEvents = events, timezone } = params;
+  const {
+    events,
+    allEvents = events,
+    statusFilter = 'ALL',
+    searchTerm = '',
+    timezone
+  } = params;
 
   const sortNewestFirst = (a: EventItem, b: EventItem): number => {
     const dateA = resolveEventDate(a, timezone).date ?? '0000-00-00';
@@ -168,28 +183,42 @@ export function groupEventsIntoActivityCards(params: {
     list.sort(sortNewestFirst);
   }
 
-  const filteredByKey = new Map<string, EventItem[]>();
-  for (const ev of events) {
-    const key = normalizeActivityKey(ev.name) || ev.id;
-    const list = filteredByKey.get(key);
-    if (list) list.push(ev);
-    else filteredByKey.set(key, [ev]);
-  }
-
+  const normalizedQuery = searchTerm.trim().toLowerCase();
   const cards: ActivityCardGroup[] = [];
-  for (const [key, list] of filteredByKey.entries()) {
-    const sorted = [...list].sort((a, b) => {
+
+  for (const [key, fullHistory] of allByKey.entries()) {
+    if (normalizedQuery) {
+      const matchesSearch = fullHistory.some(
+        (ev) =>
+          ev.name.toLowerCase().includes(normalizedQuery) ||
+          (ev.location || '').toLowerCase().includes(normalizedQuery)
+      );
+      if (!matchesSearch) continue;
+    }
+
+    const matchingSessions =
+      statusFilter === 'ALL'
+        ? fullHistory
+        : fullHistory.filter((ev) => ev.status === statusFilter);
+    if (matchingSessions.length === 0) continue;
+
+    // Always pick primary session from fullHistory so filter never overrides OPEN/current session
+    const primarySorted = [...fullHistory].sort((a, b) => {
       const prioDiff = STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
       if (prioDiff !== 0) return prioDiff;
       return sortNewestFirst(a, b);
     });
-    const fullHistory = allByKey.get(key) ?? sorted;
+
+    const primaryEvent = primarySorted[0];
     cards.push({
       key,
-      primaryEvent: sorted[0],
+      name: primaryEvent.name.trim(),
+      primaryEvent,
       sessions: fullHistory,
       totalSessionCount: fullHistory.length,
-      hasOpenSession: fullHistory.some((ev) => ev.status === 'OPEN')
+      previousSessionCount: Math.max(0, fullHistory.length - 1),
+      hasOpenSession: fullHistory.some((ev) => ev.status === 'OPEN'),
+      matchingFilterCount: matchingSessions.length
     });
   }
 

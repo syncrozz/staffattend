@@ -9,6 +9,7 @@ import {
   Eye,
   Trash2,
   FileText,
+  History,
   MoreHorizontal,
   CheckCircle2,
   Pencil,
@@ -76,7 +77,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [selectedEventForDetail, setSelectedEventForDetail] = useState<EventItem | null>(null);
+  const [selectedDetailEventId, setSelectedDetailEventId] = useState<string | null>(null);
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
@@ -113,21 +114,19 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     ? events.find((ev) => ev.id === recentlyClosedEventId && ev.status === 'CLOSED') || null
     : null;
 
-  const filteredEvents = events.filter((e) => {
-    const matchesStatus = statusFilter === 'ALL' || e.status === statusFilter;
-    const matchesSearch =
-      e.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (e.location || '').toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesStatus && matchesSearch;
-  });
-
   const activityCards = groupEventsIntoActivityCards({
-    events: filteredEvents,
+    events,
     allEvents: events,
+    statusFilter,
+    searchTerm,
     timezone: institutionTimezone
   });
 
-  const selectedActivitySessions = selectedEventForDetail
+  const selectedEventForDetail = selectedDetailEventId
+    ? events.find((ev) => ev.id === selectedDetailEventId) || null
+    : null;
+
+  const selectedActivityGroup = selectedEventForDetail
     ? groupEventsIntoActivityCards({
         events: events.filter(
           (ev) =>
@@ -135,8 +134,12 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
         ),
         allEvents: events,
         timezone: institutionTimezone
-      })[0]?.sessions ?? [selectedEventForDetail]
-    : [];
+      })[0] ?? null
+    : null;
+
+  const selectedActivitySessions = selectedActivityGroup?.sessions ?? (selectedEventForDetail ? [selectedEventForDetail] : []);
+  const selectedActivityHasOpenSession = selectedActivityGroup?.hasOpenSession ?? false;
+  const selectedActivityPrimaryId = selectedActivityGroup?.primaryEvent.id ?? selectedEventForDetail?.id ?? null;
 
   const handleOpenCreateModal = () => {
     if (!canCreateSessions) return;
@@ -406,26 +409,36 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
         </div>
       </div>
 
-      {/* Events List Grid (1 card per recurring activity) */}
+      {/* Events List Grid */}
       {activityCards.length === 0 ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center text-xs text-slate-400">
-          Tiada acara ditemui untuk tapisan semasa.
+          Tiada aktiviti ditemui untuk tapisan semasa.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {activityCards.map(({ key: activityKey, primaryEvent: event, totalSessionCount, hasOpenSession }) => {
+          {activityCards.map(({
+            key: activityKey,
+            primaryEvent: event,
+            totalSessionCount,
+            previousSessionCount,
+            hasOpenSession,
+            matchingFilterCount
+          }) => {
             const eventAttendees = attendanceRecords.filter((r) => r.eventId === event.id);
             const attendeeCount = eventAttendees.length;
             const resolvedDate = resolveEventDate(event, institutionTimezone).date;
             const displayDate = formatShortDisplayDate(resolvedDate);
             const canEditEvent = canManageThisEvent(event);
             const isMenuOpen = openActionMenuId === event.id;
-            const targetTotal = typeof event.targetCount === 'number' && event.targetCount > 0
-              ? event.targetCount
-              : null;
+            const targetTotal =
+              typeof event.targetCount === 'number' && event.targetCount > 0
+                ? event.targetCount
+                : typeof event.audienceSnapshotCount === 'number' && event.audienceSnapshotCount > 0
+                ? event.audienceSnapshotCount
+                : null;
             const progressPct = targetTotal
               ? Math.min(100, Math.round((attendeeCount / targetTotal) * 100))
-              : 0;
+              : null;
 
             return (
               <div
@@ -438,229 +451,250 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                     : 'border-slate-800'
                 }`}
               >
-                <div className="space-y-3">
-                  {/* Status + Date metadata (clean unboxed text) */}
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 text-slate-400 font-mono tabular-nums">
-                      <Calendar className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                      <span>{displayDate}</span>
-                    </span>
-
-                    <span
-                      className={`text-[11px] font-bold tracking-wide whitespace-nowrap shrink-0 ${
-                        event.status === 'OPEN'
-                          ? 'text-emerald-400'
-                          : event.status === 'DRAFT'
-                          ? 'text-amber-300'
-                          : event.status === 'CLOSED'
-                          ? 'text-slate-300'
-                          : 'text-slate-500'
-                      }`}
-                    >
-                      {event.status === 'OPEN'
-                        ? 'OPEN · AKTIF'
-                        : event.status === 'DRAFT'
-                        ? 'DRAFT'
-                        : event.status === 'CLOSED'
-                        ? 'CLOSED'
-                        : 'ARCHIVED'}
-                    </span>
-                  </div>
-
-                  {/* Event Name */}
-                  {canEditEvent && editingEventId === event.id ? (
-                    <form
-                      onSubmit={(e) => void handleSubmitRename(e, event)}
-                      className="flex items-center gap-1.5"
-                    >
-                      <input
-                        type="text"
-                        required
-                        maxLength={200}
-                        autoFocus
-                        disabled={isSubmitting}
-                        value={editingTitle}
-                        onChange={(e) => setEditingTitle(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') {
-                            e.preventDefault();
-                            handleCancelRename();
-                          }
-                        }}
-                        aria-label={`Ubah tajuk ${event.name}`}
-                        className="min-w-0 flex-1 bg-slate-950 border border-indigo-500 rounded-lg px-2.5 py-1.5 text-sm font-bold text-white focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={isSubmitting || !editingTitle.trim()}
-                        title="Simpan tajuk acara"
-                        aria-label="Simpan tajuk acara"
-                        className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors cursor-pointer shrink-0"
+                <div className="space-y-3.5">
+                  {/* A. Activity Identity */}
+                  <div className="space-y-2">
+                    {canEditEvent && editingEventId === event.id ? (
+                      <form
+                        onSubmit={(e) => void handleSubmitRename(e, event)}
+                        className="flex items-center gap-1.5"
                       >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSubmitting}
-                        onClick={handleCancelRename}
-                        title="Batal ubah tajuk"
-                        aria-label="Batal ubah tajuk"
-                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 transition-colors cursor-pointer shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </form>
-                  ) : (
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-bold text-white text-base leading-snug line-clamp-2 flex-1">
-                        {event.name}
-                      </h3>
-                      {canEditEvent && (
+                        <input
+                          type="text"
+                          required
+                          maxLength={200}
+                          autoFocus
+                          disabled={isSubmitting}
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              handleCancelRename();
+                            }
+                          }}
+                          aria-label={`Ubah tajuk ${event.name}`}
+                          className="min-w-0 flex-1 bg-slate-950 border border-indigo-500 rounded-lg px-2.5 py-1.5 text-sm font-bold text-white focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isSubmitting || !editingTitle.trim()}
+                          title="Simpan tajuk acara"
+                          aria-label="Simpan tajuk acara"
+                          className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors cursor-pointer shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           disabled={isSubmitting}
-                          onClick={() => handleStartRename(event)}
-                          title="Ubah tajuk acara"
-                          aria-label={`Ubah tajuk ${event.name}`}
-                          className="p-1.5 -mt-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                          onClick={handleCancelRename}
+                          title="Batal ubah tajuk"
+                          aria-label="Batal ubah tajuk"
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 transition-colors cursor-pointer shrink-0"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
-                      {getEventCategoryLabel(event)}
-                    </span>
-                    {totalSessionCount > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEventForDetail(event)}
-                        title="Lihat sejarah semua sesi bagi aktiviti ini"
-                        className="inline-flex items-center rounded-md border border-indigo-500/30 bg-indigo-950/50 hover:bg-indigo-900/50 px-2 py-0.5 text-[10px] font-mono font-semibold text-indigo-300 transition-colors cursor-pointer tabular-nums"
-                      >
-                        {totalSessionCount} sesi
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Attendance Count */}
-                  <div className="pt-1 space-y-1.5">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-400">Kehadiran</span>
-                      <span className="text-white font-bold font-mono tabular-nums">
-                        {targetTotal ? `${attendeeCount} / ${targetTotal} hadir` : `${attendeeCount} hadir`}
-                      </span>
-                    </div>
-                    {targetTotal !== null && (
-                      <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            event.status === 'OPEN' ? 'bg-emerald-500' : 'bg-indigo-500'
-                          }`}
-                          style={{ width: `${progressPct}%` }}
-                        />
+                      </form>
+                    ) : (
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-bold text-white text-base leading-snug line-clamp-2 flex-1">
+                          {event.name}
+                        </h3>
+                        {canEditEvent && (
+                          <button
+                            type="button"
+                            disabled={isSubmitting}
+                            onClick={() => handleStartRename(event)}
+                            title="Ubah tajuk acara"
+                            aria-label={`Ubah tajuk ${event.name}`}
+                            className="p-1.5 -mt-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     )}
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                        {getEventCategoryLabel(event)}
+                      </span>
+                      <span className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 text-[10px] font-mono font-semibold text-slate-300 tabular-nums">
+                        {totalSessionCount} sesi
+                      </span>
+                      {hasOpenSession && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          Aktiviti Aktif
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* B. Current Session Status & C. Attendance Summary */}
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-1.5 text-slate-300 min-w-0">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold shrink-0">
+                          Sesi Semasa
+                        </span>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-slate-300 font-mono tabular-nums truncate">
+                          <Calendar className="w-3 h-3 text-indigo-400 shrink-0" />
+                          <span>{displayDate}</span>
+                        </span>
+                      </div>
+
+                      <span
+                        className={`text-[10px] font-bold tracking-wide whitespace-nowrap shrink-0 px-1.5 py-0.5 rounded-md ${
+                          event.status === 'OPEN'
+                            ? 'text-emerald-300 bg-emerald-950/60 border border-emerald-500/30'
+                            : event.status === 'DRAFT'
+                            ? 'text-amber-300 bg-amber-950/50 border border-amber-500/30'
+                            : event.status === 'CLOSED'
+                            ? 'text-slate-300 bg-slate-800 border border-slate-700'
+                            : 'text-slate-500 bg-slate-900 border border-slate-800'
+                        }`}
+                      >
+                        {event.status === 'OPEN'
+                          ? 'OPEN'
+                          : event.status === 'DRAFT'
+                          ? 'DRAFT'
+                          : event.status === 'CLOSED'
+                          ? 'CLOSED'
+                          : 'ARCHIVED'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-slate-400 text-[11px]">Kehadiran Sesi Semasa</span>
+                        <span className="text-white font-bold font-mono tabular-nums">
+                          {targetTotal !== null
+                            ? `${attendeeCount} / ${targetTotal}${progressPct !== null ? ` (${progressPct}%)` : ''}`
+                            : `${attendeeCount} hadir`}
+                        </span>
+                      </div>
+                      {targetTotal !== null && progressPct !== null && (
+                        <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              event.status === 'OPEN' ? 'bg-emerald-500' : 'bg-indigo-500'
+                            }`}
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* D. Session History */}
+                  <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
+                    <span className="text-slate-400 font-mono tabular-nums truncate">
+                      {previousSessionCount > 0
+                        ? `${previousSessionCount} sesi terdahulu`
+                        : 'Sesi pertama'}
+                      {statusFilter !== 'ALL' && event.status !== statusFilter
+                        ? ` · ${matchingFilterCount} ${statusFilter}`
+                        : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDetailEventId(event.id)}
+                      className="text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>Lihat Sejarah Sesi</span>
+                    </button>
                   </div>
                 </div>
 
-                {/* Primary & Secondary Action Hierarchy */}
+                {/* E. Primary & Secondary Action Hierarchy */}
                 <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
-                  {/* Primary Contextual Action */}
-                  {event.status === 'DRAFT' && canEditEvent ? (
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={async () => {
-                        setIsSubmitting(true);
-                        try {
-                          await onActivateEvent(event.id);
-                        } catch (error) {
-                          setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi.');
-                        } finally {
-                          setIsSubmitting(false);
-                        }
-                      }}
-                      className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Aktifkan Acara
-                    </button>
-                  ) : event.status === 'OPEN' && canEditEvent ? (
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={() => void handleToggleEventStatus(event, 'CLOSED')}
-                      className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Tutup Acara
-                    </button>
-                  ) : event.status === 'CLOSED' ? (
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {event.status === 'DRAFT' && canEditEvent ? (
                       <button
                         type="button"
-                        onClick={() => onOpenEventReport(event.id)}
-                        className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        disabled={isSubmitting}
+                        title="Aktifkan Acara"
+                        onClick={async () => {
+                          setIsSubmitting(true);
+                          try {
+                            await onActivateEvent(event.id);
+                          } catch (error) {
+                            setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi.');
+                          } finally {
+                            setIsSubmitting(false);
+                          }
+                        }}
+                        className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>Lihat Laporan</span>
+                        Aktifkan Sesi
                       </button>
-                      {canEditEvent && onStartNewSessionForActivity && !hasOpenSession && (
+                    ) : event.status === 'OPEN' && canEditEvent ? (
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        title="Tutup Acara"
+                        onClick={() => void handleToggleEventStatus(event, 'CLOSED')}
+                        className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Tutup Sesi
+                      </button>
+                    ) : event.status === 'CLOSED' ? (
+                      <>
                         <button
                           type="button"
-                          disabled={isSubmitting}
-                          onClick={() => void handleStartNewSession(event)}
-                          title="Cipta dan buka sesi baharu bagi aktiviti ini (lajur tarikh baharu dalam laporan)"
-                          className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                          onClick={() => onOpenEventReport(event.id)}
+                          className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Sesi Baharu</span>
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Lihat Laporan</span>
                         </button>
-                      )}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEventForDetail(event)}
-                      className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Butiran</span>
-                    </button>
-                  )}
-
-                  {/* Secondary Actions */}
-                  <div className="flex items-center gap-1.5 relative">
-                    {event.status !== 'ARCHIVED' || canEditEvent ? (
+                        {canEditEvent && onStartNewSessionForActivity && !hasOpenSession && (
+                          <button
+                            type="button"
+                            disabled={isSubmitting}
+                            onClick={() => void handleStartNewSession(event)}
+                            title="Cipta dan buka sesi baharu bagi aktiviti ini (lajur tarikh baharu dalam laporan)"
+                            className="bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-emerald-300 font-semibold text-xs px-3 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Sesi Baharu</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => setSelectedEventForDetail(event)}
-                        className="px-2.5 py-2 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors cursor-pointer text-xs inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-                        title="Lihat senarai peserta & ID sesi"
+                        onClick={() => setSelectedDetailEventId(event.id)}
+                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        <span>Butiran</span>
+                        <span>Lihat Butiran</span>
                       </button>
-                    ) : null}
+                    )}
+                  </div>
 
-                    {canEditEvent && (
-                      <div className="relative">
-                        <button
-                          type="button"
-                          onClick={() => setOpenActionMenuId(isMenuOpen ? null : event.id)}
-                          aria-label={`Tindakan lanjut untuk ${event.name}`}
-                          aria-expanded={isMenuOpen}
-                          className="p-2 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
-                        >
-                          <MoreHorizontal className="w-4 h-4" />
-                        </button>
+                  {/* Overflow Menu */}
+                  {canEditEvent && (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setOpenActionMenuId(isMenuOpen ? null : event.id)}
+                        aria-label={`Tindakan lanjut untuk ${event.name}`}
+                        aria-expanded={isMenuOpen}
+                        className="p-2 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
 
-                        {isMenuOpen && (
-                          <div className="absolute right-0 bottom-full mb-1.5 w-44 bg-slate-950 border border-slate-700 rounded-xl shadow-xl py-1 z-30 text-xs">
-                            {event.status === 'CLOSED' && (
-                              <>
+                      {isMenuOpen && (
+                        <div className="absolute right-0 bottom-full mb-1.5 w-44 bg-slate-950 border border-slate-700 rounded-xl shadow-xl py-1 z-30 text-xs">
+                          {event.status === 'CLOSED' && (
+                            <>
+                              {!hasOpenSession && (
                                 <button
                                   type="button"
                                   disabled={isSubmitting}
@@ -670,44 +704,44 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                   <RotateCcw className="w-3.5 h-3.5" />
                                   <span>Buka Semula</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={isSubmitting}
-                                  onClick={() => void handleToggleEventStatus(event, 'ARCHIVED')}
-                                  className="w-full text-left px-3 py-2 text-slate-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                                >
-                                  <Archive className="w-3.5 h-3.5" />
-                                  <span>Arkibkan</span>
-                                </button>
-                              </>
-                            )}
-                            {event.status === 'ARCHIVED' && (
+                              )}
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setOpenActionMenuId(null);
-                                  onOpenEventReport(event.id);
-                                }}
-                                className="w-full text-left px-3 py-2 text-indigo-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                                disabled={isSubmitting}
+                                onClick={() => void handleToggleEventStatus(event, 'ARCHIVED')}
+                                className="w-full text-left px-3 py-2 text-slate-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                               >
-                                <FileText className="w-3.5 h-3.5" />
-                                <span>Lihat Laporan</span>
+                                <Archive className="w-3.5 h-3.5" />
+                                <span>Arkibkan</span>
                               </button>
-                            )}
+                            </>
+                          )}
+                          {event.status === 'ARCHIVED' && (
                             <button
                               type="button"
-                              disabled={isSubmitting}
-                              onClick={() => void handleDeleteEvent(event, attendeeCount)}
-                              className="w-full text-left px-3 py-2 text-rose-300 hover:bg-rose-950/60 flex items-center gap-2 cursor-pointer"
+                              onClick={() => {
+                                setOpenActionMenuId(null);
+                                onOpenEventReport(event.id);
+                              }}
+                              className="w-full text-left px-3 py-2 text-indigo-300 hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Padam Acara</span>
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>Lihat Laporan</span>
                             </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isSubmitting}
+                            onClick={() => void handleDeleteEvent(event, attendeeCount)}
+                            className="w-full text-left px-3 py-2 text-rose-300 hover:bg-rose-950/60 flex items-center gap-2 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Padam Acara</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -862,76 +896,228 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
       )}
 
       {/* Modal: Event Detail Attendee List */}
-      {selectedEventForDetail && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 text-white">
-            <div className="flex items-start justify-between border-b border-slate-800 pb-3 gap-3">
-              <div className="space-y-1">
-                <h3 className="font-bold text-base">{selectedEventForDetail.name}</h3>
-                <p className="text-xs text-slate-400 font-mono tabular-nums">
-                  {formatShortDisplayDate(resolveEventDate(selectedEventForDetail, institutionTimezone).date)} · Status:{' '}
-                  {selectedEventForDetail.status} · ID: {selectedEventForDetail.id}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  Sasaran:{' '}
-                  {selectedEventForDetail.targetDepartments && selectedEventForDetail.targetDepartments.length > 0
-                    ? selectedEventForDetail.targetDepartments.join(', ')
-                    : 'Semua bahagian'}
-                </p>
-                {selectedEventForDetail.description && (
-                  <p className="mt-1 whitespace-pre-line text-[11px] leading-relaxed text-slate-500">
-                    {selectedEventForDetail.description}
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEventForDetail(null)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {selectedEventForDetail && (() => {
+        const selectedAttendees = attendanceRecords.filter(
+          (r) => r.eventId === selectedEventForDetail.id
+        );
+        const canManageSelected = canManageThisEvent(selectedEventForDetail);
+        const selectedTarget =
+          typeof selectedEventForDetail.targetCount === 'number' && selectedEventForDetail.targetCount > 0
+            ? selectedEventForDetail.targetCount
+            : typeof selectedEventForDetail.audienceSnapshotCount === 'number' &&
+              selectedEventForDetail.audienceSnapshotCount > 0
+            ? selectedEventForDetail.audienceSnapshotCount
+            : null;
 
-            {selectedActivitySessions.length > 1 && (
-              <div className="space-y-1.5 pb-2 border-b border-slate-800">
-                <div className="text-[11px] font-semibold text-slate-400">
-                  Sejarah Sesi ({selectedActivitySessions.length} sesi):
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-white">
+              <div className="flex items-start justify-between border-b border-slate-800 pb-3 gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-base">{selectedEventForDetail.name}</h3>
+                    <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-mono text-slate-300 tabular-nums">
+                      {selectedActivitySessions.length} sesi
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 font-mono tabular-nums">
+                    {formatShortDisplayDate(resolveEventDate(selectedEventForDetail, institutionTimezone).date)} · Status:{' '}
+                    {selectedEventForDetail.status} · ID: {selectedEventForDetail.id}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Sasaran:{' '}
+                    {selectedEventForDetail.targetDepartments && selectedEventForDetail.targetDepartments.length > 0
+                      ? selectedEventForDetail.targetDepartments.join(', ')
+                      : 'Semua bahagian'}
+                    {' · '}
+                    Kehadiran Sesi:{' '}
+                    <span className="text-slate-200 font-mono tabular-nums">
+                      {selectedTarget !== null
+                        ? `${selectedAttendees.length} / ${selectedTarget}`
+                        : `${selectedAttendees.length} hadir`}
+                    </span>
+                  </p>
+                  {selectedEventForDetail.description && (
+                    <p className="mt-1 whitespace-pre-line text-[11px] leading-relaxed text-slate-500">
+                      {selectedEventForDetail.description}
+                    </p>
+                  )}
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDetailEventId(null)}
+                  aria-label="Tutup modal sejarah sesi"
+                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Session History Selector (chronological, newest first) */}
+              <div className="space-y-2 pb-3 border-b border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-slate-200">
+                    Sejarah Sesi ({selectedActivitySessions.length})
+                  </h4>
+                  <span className="text-[11px] text-slate-500">
+                    Pilih sesi untuk melihat butiran & tindakan khusus sesi tersebut.
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                   {selectedActivitySessions.map((session) => {
-                    const isCurrent = session.id === selectedEventForDetail.id;
+                    const isSelected = session.id === selectedEventForDetail.id;
+                    const isPrimary = session.id === selectedActivityPrimaryId;
                     const sessionDate = formatShortDisplayDate(
                       resolveEventDate(session, institutionTimezone).date
                     );
                     const sessionCount = attendanceRecords.filter(
                       (r) => r.eventId === session.id
                     ).length;
+                    const sessionTarget =
+                      typeof session.targetCount === 'number' && session.targetCount > 0
+                        ? session.targetCount
+                        : typeof session.audienceSnapshotCount === 'number' &&
+                          session.audienceSnapshotCount > 0
+                        ? session.audienceSnapshotCount
+                        : null;
+
                     return (
                       <button
                         key={session.id}
                         type="button"
-                        onClick={() => setSelectedEventForDetail(session)}
-                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${
-                          isCurrent
-                            ? 'border-indigo-400 bg-indigo-600/30 text-indigo-100 font-semibold'
-                            : 'border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-500'
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedDetailEventId(session.id)}
+                        className={`w-full px-3 py-2 rounded-xl border text-left text-xs flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-indigo-400 bg-indigo-600/20 text-white'
+                            : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600'
                         }`}
                       >
-                        {sessionDate} · {session.status} ({sessionCount})
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="font-mono tabular-nums font-semibold">{sessionDate}</span>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                              session.status === 'OPEN'
+                                ? 'text-emerald-300 bg-emerald-950/60 border border-emerald-500/30'
+                                : session.status === 'DRAFT'
+                                ? 'text-amber-300 bg-amber-950/50 border border-amber-500/30'
+                                : session.status === 'CLOSED'
+                                ? 'text-slate-300 bg-slate-800 border border-slate-700'
+                                : 'text-slate-500 bg-slate-900 border border-slate-800'
+                            }`}
+                          >
+                            {session.status}
+                          </span>
+                          {isPrimary && (
+                            <span className="text-[10px] text-indigo-300 font-semibold">
+                              Sesi Semasa
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono tabular-nums text-[11px] text-slate-300 shrink-0">
+                          {sessionTarget !== null
+                            ? `${sessionCount} / ${sessionTarget}`
+                            : `${sessionCount} hadir`}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
               </div>
-            )}
 
-            <div className="space-y-2 max-h-[350px] overflow-y-auto">
-              <h4 className="text-xs font-bold text-indigo-400">Senarai Peserta Hadir:</h4>
-              {attendanceRecords.filter((r) => r.eventId === selectedEventForDetail.id).length > 0 ? (
-                attendanceRecords
-                  .filter((r) => r.eventId === selectedEventForDetail.id)
-                  .map((rec) => (
+              {/* Actions strictly scoped to the selected session ID */}
+              <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-800">
+                {selectedEventForDetail.status === 'DRAFT' && canManageSelected && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={async () => {
+                      setIsSubmitting(true);
+                      try {
+                        await onActivateEvent(selectedEventForDetail.id);
+                      } catch (error) {
+                        setCreateError(error instanceof Error ? error.message : 'Gagal membuka sesi.');
+                      } finally {
+                        setIsSubmitting(false);
+                      }
+                    }}
+                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl cursor-pointer"
+                  >
+                    Aktifkan Sesi
+                  </button>
+                )}
+
+                {selectedEventForDetail.status === 'OPEN' && canManageSelected && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => void handleToggleEventStatus(selectedEventForDetail, 'CLOSED')}
+                    className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs px-3.5 py-2 rounded-xl cursor-pointer"
+                  >
+                    Tutup Sesi
+                  </button>
+                )}
+
+                {(selectedEventForDetail.status === 'CLOSED' || selectedEventForDetail.status === 'ARCHIVED') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = selectedEventForDetail.id;
+                      setSelectedDetailEventId(null);
+                      onOpenEventReport(id);
+                    }}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-3.5 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Lihat Laporan</span>
+                  </button>
+                )}
+
+                {selectedEventForDetail.status === 'CLOSED' && canManageSelected && !selectedActivityHasOpenSession && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => void handleToggleEventStatus(selectedEventForDetail, 'OPEN')}
+                    className="bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-emerald-300 font-semibold text-xs px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Buka Semula</span>
+                  </button>
+                )}
+
+                {selectedEventForDetail.status === 'CLOSED' && canManageSelected && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => void handleToggleEventStatus(selectedEventForDetail, 'ARCHIVED')}
+                    className="bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-300 font-semibold text-xs px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Archive className="w-3.5 h-3.5" />
+                    <span>Arkibkan</span>
+                  </button>
+                )}
+
+                {canManageSelected && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={async () => {
+                      await handleDeleteEvent(selectedEventForDetail, selectedAttendees.length);
+                    }}
+                    className="ml-auto bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/30 disabled:opacity-50 text-rose-300 font-semibold text-xs px-3 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Padam Sesi</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2 max-h-[260px] overflow-y-auto">
+                <h4 className="text-xs font-bold text-indigo-400">
+                  Senarai Peserta Hadir ({selectedAttendees.length}):
+                </h4>
+                {selectedAttendees.length > 0 ? (
+                  selectedAttendees.map((rec) => (
                     <div
                       key={rec.id}
                       className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50 text-xs flex justify-between items-center"
@@ -947,41 +1133,26 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                       </span>
                     </div>
                   ))
-              ) : (
-                <div className="text-center py-6 text-slate-500 text-xs">
-                  Belum ada peserta yang mengimbas kehadiran.
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div className="text-center py-6 text-slate-500 text-xs">
+                    Belum ada peserta yang mengimbas kehadiran untuk sesi ini.
+                  </div>
+                )}
+              </div>
 
-            <div className="pt-2 flex items-center justify-between gap-2">
-              {selectedEventForDetail.status === 'CLOSED' || selectedEventForDetail.status === 'ARCHIVED' ? (
+              <div className="pt-2 flex items-center justify-end">
                 <button
                   type="button"
-                  onClick={() => {
-                    const id = selectedEventForDetail.id;
-                    setSelectedEventForDetail(null);
-                    onOpenEventReport(id);
-                  }}
-                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs px-4 py-2 rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                  onClick={() => setSelectedDetailEventId(null)}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs px-4 py-2 rounded-xl cursor-pointer"
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Lihat Laporan</span>
+                  Tutup
                 </button>
-              ) : (
-                <span />
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedEventForDetail(null)}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs px-4 py-2 rounded-xl cursor-pointer"
-              >
-                Tutup
-              </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

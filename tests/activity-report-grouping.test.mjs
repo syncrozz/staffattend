@@ -161,16 +161,121 @@ test('groupEventsIntoActivityCards collapses recurring sessions into 1 card per 
   assert.equal(cards[0].key, 'perhimpunan mingguan');
   assert.equal(cards[0].primaryEvent.id, 'E3');
   assert.equal(cards[0].totalSessionCount, 2);
+  assert.equal(cards[0].previousSessionCount, 1);
   assert.equal(cards[0].hasOpenSession, true);
   assert.deepEqual(cards[0].sessions.map((s) => s.id), ['E3', 'E1']);
 
   assert.equal(cards[1].key, 'mesyuarat jabatan pengajian am');
   assert.equal(cards[1].primaryEvent.id, 'E2');
   assert.equal(cards[1].totalSessionCount, 1);
+  assert.equal(cards[1].previousSessionCount, 0);
   assert.equal(cards[1].hasOpenSession, false);
 });
 
-test('UI wires activity report selector and Buka Sesi Baharu action', () => {
+test('groupEventsIntoActivityCards handles single session, multiple CLOSED sessions, and all status filters without distorting current session', () => {
+  const mixedEvents = [
+    ...events,
+    // Multiple CLOSED sessions for "Kursus Pedagogi"
+    {
+      id: 'K1',
+      institutionId: 'inst',
+      name: 'Kursus Pedagogi',
+      category: 'Kursus',
+      date: '2026-10-10',
+      status: 'CLOSED',
+      targetDepartments: null,
+      createdAt: '2026-10-10T01:00:00.000Z'
+    },
+    {
+      id: 'K2',
+      institutionId: 'inst',
+      name: 'Kursus Pedagogi',
+      category: 'Kursus',
+      date: '2026-11-15',
+      status: 'CLOSED',
+      targetDepartments: null,
+      createdAt: '2026-11-15T01:00:00.000Z'
+    },
+    // Single DRAFT activity
+    {
+      id: 'D1',
+      institutionId: 'inst',
+      name: 'Program Hari Keluarga',
+      category: 'Program',
+      date: '2026-12-20',
+      status: 'DRAFT',
+      targetDepartments: null,
+      createdAt: '2026-12-05T01:00:00.000Z'
+    },
+    // Single ARCHIVED activity
+    {
+      id: 'A1',
+      institutionId: 'inst',
+      name: 'Taklimat Tahunan 2025',
+      category: 'Taklimat',
+      date: '2025-12-01',
+      status: 'ARCHIVED',
+      targetDepartments: null,
+      createdAt: '2025-12-01T01:00:00.000Z'
+    }
+  ];
+
+  // Filter CLOSED: Perhimpunan Mingguan matches because it has E1 (CLOSED),
+  // BUT its primaryEvent MUST remain E3 (OPEN) — never overwritten to CLOSED!
+  const closedCards = groupEventsIntoActivityCards({
+    events: mixedEvents,
+    statusFilter: 'CLOSED',
+    timezone: TZ
+  });
+  const perhimpunan = closedCards.find((c) => c.key === 'perhimpunan mingguan');
+  assert.ok(perhimpunan);
+  assert.equal(perhimpunan.primaryEvent.id, 'E3');
+  assert.equal(perhimpunan.primaryEvent.status, 'OPEN');
+  assert.equal(perhimpunan.hasOpenSession, true);
+  assert.equal(perhimpunan.matchingFilterCount, 1);
+
+  // Multiple CLOSED sessions -> 1 card showing newest CLOSED (K2)
+  const kursus = closedCards.find((c) => c.key === 'kursus pedagogi');
+  assert.ok(kursus);
+  assert.equal(kursus.primaryEvent.id, 'K2');
+  assert.equal(kursus.totalSessionCount, 2);
+  assert.equal(kursus.previousSessionCount, 1);
+  assert.equal(kursus.hasOpenSession, false);
+
+  // Filter OPEN
+  const openCards = groupEventsIntoActivityCards({
+    events: mixedEvents,
+    statusFilter: 'OPEN',
+    timezone: TZ
+  });
+  assert.deepEqual(openCards.map((c) => c.key), ['perhimpunan mingguan']);
+
+  // Filter DRAFT
+  const draftCards = groupEventsIntoActivityCards({
+    events: mixedEvents,
+    statusFilter: 'DRAFT',
+    timezone: TZ
+  });
+  assert.deepEqual(draftCards.map((c) => c.key), ['program hari keluarga']);
+
+  // Filter ARCHIVED
+  const archivedCards = groupEventsIntoActivityCards({
+    events: mixedEvents,
+    statusFilter: 'ARCHIVED',
+    timezone: TZ
+  });
+  assert.deepEqual(archivedCards.map((c) => c.key), ['taklimat tahunan 2025']);
+
+  // Search by activity name
+  const searched = groupEventsIntoActivityCards({
+    events: mixedEvents,
+    searchTerm: 'pedagogi',
+    timezone: TZ
+  });
+  assert.deepEqual(searched.map((c) => c.key), ['kursus pedagogi']);
+});
+
+test('UI wires activity-centric card hierarchy, session history, and strict per-session ID actions', () => {
   const reports = fs.readFileSync('src/components/ReportsView.tsx', 'utf8');
   const eventMgmt = fs.readFileSync('src/components/EventManagementView.tsx', 'utf8');
   assert.match(reports, /id="reports-activity-selector"/);
@@ -178,6 +283,12 @@ test('UI wires activity report selector and Buka Sesi Baharu action', () => {
   assert.match(reports, /hideIneligibleStaff/);
   assert.match(eventMgmt, /onStartNewSessionForActivity/);
   assert.match(eventMgmt, /groupEventsIntoActivityCards/);
+  assert.match(eventMgmt, /Kehadiran Sesi Semasa/);
+  assert.match(eventMgmt, /Lihat Sejarah Sesi/);
   assert.match(eventMgmt, /Sejarah Sesi/);
   assert.match(eventMgmt, /Sesi Baharu/);
+  assert.match(eventMgmt, /!hasOpenSession/);
+  // Modal actions strictly reference selectedEventForDetail.id (not primaryEvent)
+  assert.match(eventMgmt, /const id = selectedEventForDetail\.id;[\s\S]*onOpenEventReport\(id\)/);
+  assert.match(eventMgmt, /onActivateEvent\(selectedEventForDetail\.id\)/);
 });
