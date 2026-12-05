@@ -173,6 +173,12 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
   }, [authorizationError, uiState, selectedEventId, onSelectEvent]);
 
   useEffect(() => {
+    if (uiState === 'SELECT_REQUIRED' && eligibleOpenEvents.length === 1) {
+      onSelectEvent(eligibleOpenEvents[0].id);
+    }
+  }, [uiState, eligibleOpenEvents, onSelectEvent]);
+
+  useEffect(() => {
     if (!canUseSimulator && scanMode === 'SIMULATOR') {
       setScanMode('CAMERA');
     }
@@ -488,14 +494,14 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
           </div>
         )}
 
-        {(uiState === 'SELECT_REQUIRED' || uiState === 'SESSION_SELECTED') && (
+        {uiState === 'SELECT_REQUIRED' && eligibleOpenEvents.length > 1 && (
           <div id="scanner-session-selector-panel" className="space-y-1.5">
             <label htmlFor="scanner-session-select" className="block text-xs font-semibold text-slate-200">
               Select Session for This Device
             </label>
             <select
               id="scanner-session-select"
-              value={authorizedActiveEvent?.id || ''}
+              value=""
               onChange={(event) => handleSessionSelectionChange(event.target.value)}
               className="w-full min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
             >
@@ -507,9 +513,7 @@ export const ScannerView: React.FC<ScannerViewProps> = ({
               ))}
             </select>
             <p className="text-[11px] text-slate-400">
-              {uiState === 'SELECT_REQUIRED'
-                ? 'Select an OPEN session before starting to scan.'
-                : 'Selection is saved in this browser. You can switch the active session at any time.'}
+              Select an OPEN session before starting to scan.
             </p>
           </div>
         )}

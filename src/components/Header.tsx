@@ -235,11 +235,8 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex-1 min-w-0">
             <ActiveEventStatusBadge
               activeEvent={activeEvent}
-              canQuickClose={canQuickCloseActiveEvent}
-              onRequestClose={() => {
-                setCloseSessionError(null);
-                setIsCloseSessionModalOpen(true);
-              }}
+              canOpenScanner={canScan}
+              onOpenScanner={onOpenScanner}
             />
           </div>
 
@@ -297,14 +294,14 @@ export const Header: React.FC<HeaderProps> = ({
 
 interface ActiveEventStatusBadgeProps {
   activeEvent: EventItem | null;
-  canQuickClose: boolean;
-  onRequestClose: () => void;
+  canOpenScanner: boolean;
+  onOpenScanner: () => void;
 }
 
 export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
   activeEvent,
-  canQuickClose,
-  onRequestClose
+  canOpenScanner,
+  onOpenScanner
 }) => {
   if (!activeEvent) {
     return (
@@ -327,23 +324,23 @@ export const ActiveEventStatusBadge: React.FC<ActiveEventStatusBadgeProps> = ({
           {activeEvent.name}
         </span>
       </span>
-      {canQuickClose && (
+      {canOpenScanner && (
         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300/90 flex-shrink-0 ml-2">
-          <Lock className="w-3 h-3" />
-          <span className="hidden sm:inline">Close Session</span>
+          <QrCode className="w-3 h-3" />
+          <span className="hidden sm:inline">Open Scanner</span>
         </span>
       )}
     </>
   );
 
-  if (canQuickClose) {
+  if (canOpenScanner) {
     return (
       <button
-        id="header-active-event-close-btn"
+        id="header-active-event-open-scanner-btn"
         type="button"
-        onClick={onRequestClose}
-        title={`Click to close session "${activeEvent.name}"`}
-        aria-label={`Close active session ${activeEvent.name}`}
+        onClick={onOpenScanner}
+        title={`Open scanner for active session "${activeEvent.name}"`}
+        aria-label={`Open scanner for active session ${activeEvent.name}`}
         className="w-full flex items-center justify-between gap-2 bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-500/40 hover:border-emerald-400/60 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs text-emerald-200 transition-colors cursor-pointer text-left min-w-0"
       >
         {content}

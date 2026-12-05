@@ -257,6 +257,26 @@ export default function App() {
   }, [activeInstitutionId, events, selectedEventId]);
 
   useEffect(() => {
+    if (!activeInstitutionId || selectedEventId || events.length === 0) return;
+
+    const openSessions = events.filter((event) =>
+      event.status === 'OPEN' && event.institutionId === activeInstitutionId
+    );
+    if (openSessions.length !== 1) return;
+
+    const onlyOpenSession = openSessions[0];
+    setSelectedEventId(onlyOpenSession.id);
+    try {
+      localStorage.setItem(
+        `staffattend:selected-session:${activeInstitutionId}`,
+        onlyOpenSession.id
+      );
+    } catch {
+      // Selection remains active in memory when browser storage is unavailable.
+    }
+  }, [activeInstitutionId, events, selectedEventId]);
+
+  useEffect(() => {
     if (!pendingOpenEventSelection) return;
     if (pendingOpenEventSelection.institutionId !== activeInstitutionId) {
       setPendingOpenEventSelection(null);

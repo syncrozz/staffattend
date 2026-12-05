@@ -116,7 +116,7 @@ test('STATE A: Ordinary Operator sees safe navigation button instead of admin se
   assert.doesNotMatch(html, /id="html5qr-code-full-region"/);
 });
 
-test('STATE B: Single OPEN session does NOT auto-select and keeps camera/controls hidden until chosen', () => {
+test('STATE B: Single OPEN session is available for automatic selection and has no manual selector', () => {
   const oneOpen = [makeEvent({ id: 'ev-1', name: 'Taklimat Pagi', status: 'OPEN' })];
 
   const resolved = resolveScannerViewState({
@@ -137,13 +137,12 @@ test('STATE B: Single OPEN session does NOT auto-select and keeps camera/control
     activeEvent: null
   });
 
-  assert.match(html, /Select Session for This Device/);
-  assert.match(html, /id="scanner-session-select"/);
-  assert.match(html, /Select an OPEN session before starting to scan\./);
-  assert.match(html, /Taklimat Pagi/);
-  // Must not auto-select the option
-  assert.doesNotMatch(html, /<option value="ev-1" selected=""/);
-  // Camera & controls remain hidden
+  assert.doesNotMatch(html, /Select Session for This Device/);
+  assert.doesNotMatch(html, /id="scanner-session-select"/);
+  assert.doesNotMatch(html, /Select an OPEN session before starting to scan\./);
+  assert.doesNotMatch(html, /Taklimat Pagi/);
+  // The component effect auto-selects this only session.
+  // Camera & controls remain hidden until the active session state is established.
   assert.doesNotMatch(html, /id="html5qr-code-full-region"/);
   assert.doesNotMatch(html, /id="scanner-mode-sim-btn"/);
   assert.doesNotMatch(html, /id="scanner-pause-select"/);
@@ -180,7 +179,7 @@ test('STATE B: Multiple OPEN sessions lists only eligible OPEN sessions for the 
   assert.doesNotMatch(html, /id="html5qr-code-full-region"/);
 });
 
-test('STATE C: Selected OPEN session displays active banner, switch dropdown, pause, sound, camera and admin simulator', () => {
+test('STATE C: Selected OPEN session displays active card, pause, sound, camera and admin simulator', () => {
   const openEvent = makeEvent({ id: 'ev-open-1', name: 'Mesyuarat Agung Staf', status: 'OPEN' });
 
   const htmlAdmin = renderScanner({
@@ -193,7 +192,7 @@ test('STATE C: Selected OPEN session displays active banner, switch dropdown, pa
 
   assert.match(htmlAdmin, /Mesyuarat Agung Staf/);
   assert.match(htmlAdmin, /OPEN/);
-  assert.match(htmlAdmin, /id="scanner-session-select"/);
+  assert.doesNotMatch(htmlAdmin, /id="scanner-session-select"/);
   assert.match(htmlAdmin, /id="scanner-pause-select"/);
   assert.match(htmlAdmin, /Sound On/);
   assert.match(htmlAdmin, /id="scanner-mode-camera-btn"/);
