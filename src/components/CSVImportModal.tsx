@@ -27,6 +27,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   const [fileName, setFileName] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<CSVImportResult | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -42,6 +43,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
     if (!file) return;
 
     setFileName(file.name);
+    setSyncError(null);
     const reader = new FileReader();
     reader.onload = (evt) => {
       const text = evt.target?.result as string;
@@ -56,6 +58,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
   // Handle Textarea Change
   const handleTextChange = (text: string) => {
     setCsvRawText(text);
+    setSyncError(null);
     if (text.trim()) {
       setImportResult(parseText(text));
     } else {
@@ -93,6 +96,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
     }
 
     const staffToUpsert = [...importResult.updated, ...importResult.added];
+    setSyncError(null);
     setIsSyncing(true);
     try {
       await onSyncComplete(staffToUpsert, {
@@ -104,6 +108,10 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
       setFileName(null);
       setImportResult(null);
       onClose();
+    } catch (error) {
+      setSyncError(
+        error instanceof Error ? error.message : 'Failed to sync staff records. Please check for duplicate emails and try again.'
+      );
     } finally {
       setIsSyncing(false);
     }
@@ -278,6 +286,13 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({
                   </div>
                 </>
               )}
+            </div>
+          )}
+
+          {syncError && (
+            <div role="alert" className="p-3 bg-rose-950/70 border border-rose-500/40 rounded-2xl text-xs text-rose-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{syncError}</span>
             </div>
           )}
         </div>

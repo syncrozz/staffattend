@@ -33,6 +33,22 @@
       ]
     },
     {
+      "collectionGroup": "staff",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "institutionId", "order": "ASCENDING" },
+        { "fieldPath": "email", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "attendanceDeclarations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "institutionId", "order": "ASCENDING" },
+        { "fieldPath": "staffDepartment", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "attendanceRecords",
       "queryScope": "COLLECTION",
       "fields": [

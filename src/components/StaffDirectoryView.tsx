@@ -17,7 +17,11 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Staff, ScanResult } from '../types';
-import { exportStaffToCSV } from '../utils/csvHelper';
+import {
+  exportStaffToCSV,
+  findDuplicateStaffEmail,
+  validateStaffEmail
+} from '../utils/csvHelper';
 import { formatDisplayName } from '../utils/staffUtils';
 import {
   isDepartmentInManagedScope,
@@ -100,6 +104,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
   const [selectedStaffForQR, setSelectedStaffForQR] = useState<Staff | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [addStaffError, setAddStaffError] = useState<string | null>(null);
   const [isQrPdfModalOpen, setIsQrPdfModalOpen] = useState(false);
   const [pdfDepartment, setPdfDepartment] = useState('ALL');
   const [pdfActiveOnly, setPdfActiveOnly] = useState(true);
@@ -161,6 +166,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
 
   const openAddModal = () => {
     if (!isInstitutionAdmin) return;
+    setAddStaffError(null);
     setFormData({
       id: getNextSuggestedStaffId(staffList),
       name: '',
@@ -174,11 +180,39 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isInstitutionAdmin || !formData.name.trim() || !formData.id.trim() || isSaving) return;
+    if (!isInstitutionAdmin || isSaving) return;
 
     const cleanId = formData.id.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-    if (!cleanId) return;
+    if (!cleanId) {
+      setAddStaffError('Staff ID is required and may only contain letters, numbers, underscores, or hyphens.');
+      return;
+    }
 
+    if (!formData.name.trim()) {
+      setAddStaffError('Full name is required.');
+      return;
+    }
+
+    if (staffList.some((s) => s.id.trim().toUpperCase() === cleanId)) {
+      setAddStaffError(`Staff ID "${cleanId}" already exists in this institution. Use CSV Sync to update an existing staff record without overwriting identity.`);
+      return;
+    }
+
+    const { email: normalizedEmail, error: emailError } = validateStaffEmail(formData.email);
+    if (emailError) {
+      setAddStaffError(emailError);
+      return;
+    }
+
+    const duplicateOwner = findDuplicateStaffEmail(normalizedEmail, staffList, cleanId);
+    if (duplicateOwner) {
+      setAddStaffError(
+        `Email "${normalizedEmail}" is already registered to staff ${duplicateOwner.id} (${duplicateOwner.name}). Each staff member must have a unique email.`
+      );
+      return;
+    }
+
+    setAddStaffError(null);
     setIsSaving(true);
     try {
       await onAddStaff({
@@ -187,12 +221,16 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
         name: formData.name.trim(),
         department: formData.department.trim() || 'Administration',
         position: formData.position.trim() || 'Staff',
-        email: formData.email.trim(),
+        email: normalizedEmail,
         ...(formData.phone.trim() ? { phone: formData.phone.trim() } : {}),
         status: 'ACTIVE',
       });
 
       setIsAddModalOpen(false);
+    } catch (error) {
+      setAddStaffError(
+        error instanceof Error ? error.message : 'Failed to save staff record. Please try again.'
+      );
     } finally {
       setIsSaving(false);
     }
@@ -642,20 +680,37 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Official Email</label>
+                <label htmlFor="add-staff-email-input" className="block text-slate-400 mb-1 font-semibold">Official Email *</label>
                 <input
+                  id="add-staff-email-input"
                   type="email"
+                  required
                   placeholder="e.g. staff@institution.edu.my"
                   value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  onChange={(e) => {
+                    setAddStaffError(null);
+                    setFormData({ ...formData, email: e.target.value });
+                  }}
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
+              {addStaffError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-[11px] text-rose-200"
+                >
+                  {addStaffError}
+                </div>
+              )}
+
               <div className="pt-3 flex items-center justify-end space-x-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => {
+                    setAddStaffError(null);
+                    setIsAddModalOpen(false);
+                  }}
                   className="bg-slate-800 text-slate-300 font-medium px-4 py-2 rounded-xl cursor-pointer"
                 >
                   Cancel
@@ -665,7 +720,7 @@ export const StaffDirectoryView: React.FC<StaffDirectoryViewProps> = ({
                   disabled={isSaving}
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold px-4 py-2 rounded-xl shadow-md cursor-pointer"
                 >
-                  Add Staff
+                  {isSaving ? 'Saving...' : 'Add Staff'}
                 </button>
               </div>
             </form>

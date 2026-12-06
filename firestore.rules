@@ -18,6 +18,18 @@ service cloud.firestore {
       return slug is string && slug.size() >= 2 && slug.size() <= 64 && slug.matches('^[a-z0-9_\\-]+$');
     }
 
+    function isValidReportSlug(slug) {
+      return slug is string && slug.size() >= 16 && slug.size() <= 64 && slug.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isValidNormalizedEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email == email.lower()
+        && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
     function isValidAccessRequestId(requestId) {
       return requestId is string && requestId.size() >= 3 && requestId.size() <= 260 && requestId.matches('^[a-zA-Z0-9_\\-]+__[a-zA-Z0-9_\\-]+$');
     }
@@ -271,7 +283,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
         && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
         && data.position is string && data.position.size() >= 1 && data.position.size() <= 120
-        && data.email is string && data.email.size() <= 254
+        && isValidNormalizedEmail(data.email)
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
         && data.status in ['ACTIVE', 'INACTIVE']
@@ -281,7 +293,7 @@ service cloud.firestore {
 
     function isValidEvent(data, institutionId, eventId) {
       return data.keys().hasAll(['id', 'institutionId', 'name', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'institutionId', 'name', 'category', 'date', 'startTime', 'endTime', 'location', 'status', 'description', 'targetCount', 'targetDepartments', 'ownerUid', 'openedAt', 'openedByUid', 'closedAt', 'closedByUid', 'audienceSnapshotCount', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'institutionId', 'name', 'category', 'date', 'startTime', 'endTime', 'location', 'status', 'description', 'targetCount', 'targetDepartments', 'ownerUid', 'openedAt', 'openedByUid', 'closedAt', 'closedByUid', 'closingRemark', 'reportSlug', 'reportSlugCreatedAt', 'audienceSnapshotCount', 'createdByUid', 'createdAt', 'updatedAt'])
         && isValidId(data.id) && data.id == eventId
         && isValidId(data.institutionId) && data.institutionId == institutionId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
@@ -297,6 +309,9 @@ service cloud.firestore {
         && (!('openedByUid' in data) || isValidId(data.openedByUid))
         && (!('closedAt' in data) || data.closedAt is timestamp)
         && (!('closedByUid' in data) || isValidId(data.closedByUid))
+        && (!('closingRemark' in data) || (data.closingRemark is string && data.closingRemark.size() <= 500))
+        && (!('reportSlug' in data) || isValidReportSlug(data.reportSlug))
+        && (!('reportSlugCreatedAt' in data) || data.reportSlugCreatedAt is timestamp)
         && (!('audienceSnapshotCount' in data) || (data.audienceSnapshotCount is number && data.audienceSnapshotCount >= 0 && data.audienceSnapshotCount <= 100000))
         && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
         && (!('targetCount' in data) || (data.targetCount is number && data.targetCount >= 0 && data.targetCount <= 100000))
@@ -391,6 +406,11 @@ service cloud.firestore {
 
     // Pending role grants are managed exclusively by trusted callable functions.
     match /institutionInvitations/{invitationId} {
+      allow read, write: if false;
+    }
+
+    // Global O(1) lookup mapping public session report slugs to { institutionId, eventId } (server-only).
+    match /publicReportSlugs/{reportSlug} {
       allow read, write: if false;
     }
 
@@ -650,6 +670,11 @@ service cloud.firestore {
             );
           allow create, update, delete: if false;
         }
+
+        // Server-written audit trail for attendance management & declaration corrections
+        match /attendanceAuditLogs/{logId} {
+          allow read, write: if false;
+        }
       }
 
       // Attendance Records (Atomic & Duplicate-Proof: {eventId}__{staffId})
@@ -714,6 +739,30 @@ service cloud.firestore {
       // INSTITUTION_ADMIN: institution-wide read; DEPARTMENT_MANAGER: strictly managedDepartments read;
       // OPERATOR / VIEWER: denied; all client writes denied.
       match /attendanceRemarks/{recordId} {
+        allow get: if isValidId(institutionId)
+          && isValidId(recordId)
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && (resource == null || isDepartmentInManagedScope(institutionId, existing().staffDepartment)))
+          );
+        allow list: if isValidId(institutionId)
+          && existing().institutionId == institutionId
+          && (
+            isInstitutionAdmin(institutionId)
+            || (isDepartmentManager(institutionId) && isDepartmentInManagedScope(institutionId, existing().staffDepartment))
+          );
+        allow create, update, delete: if false;
+      }
+
+      // Server-only PSAD staff PIN credentials (salted scrypt hashes, pinVersion, lockout counters)
+      match /psadCredentials/{staffId} {
+        allow read, write: if false;
+      }
+
+      // Post-Session Attendance Declarations (PSAD) — separate from attendanceRecords; server-written only
+      // INSTITUTION_ADMIN: institution-wide read; DEPARTMENT_MANAGER: strictly managedDepartments read;
+      // OPERATOR / VIEWER / unauthenticated: denied; all direct client writes denied.
+      match /attendanceDeclarations/{recordId} {
         allow get: if isValidId(institutionId)
           && isValidId(recordId)
           && (

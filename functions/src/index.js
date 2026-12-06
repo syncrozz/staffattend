@@ -23,6 +23,10 @@ import {
 } from './authGuard.js';
 import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
 import {
+  deleteEventReportSlugMapping,
+  prepareSessionCloseReportSlugInTransaction
+} from './reportSlug.js';
+import {
   buildSessionDraftDocument,
   normalizeEventCategory,
   resolveInstitutionTimezone
@@ -696,11 +700,14 @@ async function executeSetSessionStatus({
   const actor = await requireSessionActor(uid, institutionId, signInProvider, email);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
+  let resolvedReportSlug = null;
+
   await db.runTransaction(async (transaction) => {
     const eventSnapshot = await transaction.get(eventRef);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
-    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
-    const currentStatus = eventSnapshot.data()?.status;
+    const eventData = eventSnapshot.data();
+    assertCanManageExistingEvent(actor, uid, eventData);
+    const currentStatus = eventData?.status;
     if (!canTransitionSessionStatus(currentStatus, status)) {
       const message = status === 'CLOSED'
         ? 'Hanya sesi OPEN boleh ditutup.'
@@ -709,16 +716,39 @@ async function executeSetSessionStatus({
         : 'Hanya sesi CLOSED boleh dibuka semula.';
       throw new HttpsError('failed-precondition', message);
     }
+
+    let slugResolution = null;
+    if (status === 'CLOSED') {
+      slugResolution = await prepareSessionCloseReportSlugInTransaction({
+        db,
+        transaction,
+        institutionId,
+        eventId,
+        eventData,
+        serverTimestamp: () => FieldValue.serverTimestamp(),
+        HttpsErrorCtor: HttpsError
+      });
+      resolvedReportSlug = slugResolution.reportSlug;
+    } else if (typeof eventData?.reportSlug === 'string' && eventData.reportSlug.trim()) {
+      resolvedReportSlug = eventData.reportSlug.trim();
+    }
+
     const normalizedClosingRemark = typeof closingRemark === 'string'
       ? closingRemark.trim().slice(0, 500)
       : '';
+
+    if (slugResolution?.slugDocToCreate) {
+      transaction.create(slugResolution.slugDocToCreate.ref, slugResolution.slugDocToCreate.data);
+    }
+
     transaction.update(eventRef, {
       status,
       updatedAt: FieldValue.serverTimestamp(),
       ...(status === 'CLOSED' ? {
         closedAt: FieldValue.serverTimestamp(),
         closedByUid: uid,
-        ...(normalizedClosingRemark ? { closingRemark: normalizedClosingRemark } : { closingRemark: FieldValue.delete() })
+        ...(normalizedClosingRemark ? { closingRemark: normalizedClosingRemark } : { closingRemark: FieldValue.delete() }),
+        ...(slugResolution?.eventPatch || {})
       } : {}),
       ...(status === 'OPEN' ? {
         closedAt: FieldValue.delete(),
@@ -734,7 +764,11 @@ async function executeSetSessionStatus({
     writeAudit(transaction, eventRef, uid, auditAction);
   });
 
-  return { eventId, status };
+  return {
+    eventId,
+    status,
+    ...(resolvedReportSlug ? { reportSlug: resolvedReportSlug } : {})
+  };
 }
 
 export const manageSessionLifecycle = onCall(
@@ -934,13 +968,16 @@ export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memor
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
   const activationLockRef = eventRef.collection('_system').doc('activation');
+  let existingReportSlug = null;
   await db.runTransaction(async (transaction) => {
     const [eventSnapshot, activationLock] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(activationLockRef)
     ]);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
-    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
+    const eventData = eventSnapshot.data();
+    assertCanManageExistingEvent(actor, uid, eventData);
+    existingReportSlug = typeof eventData?.reportSlug === 'string' ? eventData.reportSlug.trim() : null;
     const lockStartedAt = activationLock.data()?.startedAt;
     if (
       activationLock.exists &&
@@ -971,6 +1008,12 @@ export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memor
     docsToDelete.slice(offset, offset + BATCH_LIMIT).forEach((document) => batch.delete(document.ref));
     await batch.commit();
   }
+  await deleteEventReportSlugMapping({
+    db,
+    institutionId,
+    eventId,
+    reportSlug: existingReportSlug
+  }).catch(() => {});
   await db.recursiveDelete(eventRef);
 
   return { eventId, deleted: true };

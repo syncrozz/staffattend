@@ -44,6 +44,7 @@ import {
   isStaffDepartmentEligibleForEvent,
   normalizeManagedDepartments
 } from '../utils/departmentManager';
+import { normalizeStaffEmail, validateStaffEmail } from '../utils/csvHelper';
 import { soundService } from './soundService';
 
 const functions = getFunctions(app, 'asia-southeast1');
@@ -222,6 +223,9 @@ class AttendanceEngine {
         openedByUid: d.openedByUid,
         closedAt: d.closedAt ? normalizeTimestamp(d.closedAt) : undefined,
         closedByUid: d.closedByUid,
+        closingRemark: typeof d.closingRemark === 'string' ? d.closingRemark : undefined,
+        reportSlug: typeof d.reportSlug === 'string' ? d.reportSlug : undefined,
+        reportSlugCreatedAt: d.reportSlugCreatedAt ? normalizeTimestamp(d.reportSlugCreatedAt) : undefined,
         audienceSnapshotCount: typeof d.audienceSnapshotCount === 'number' ? d.audienceSnapshotCount : undefined,
         description: d.description,
         targetCount: d.targetCount,
@@ -735,39 +739,124 @@ class AttendanceEngine {
     );
   }
 
-  // Staff CRUD (Authoritative Firestore, no auto-seed, no resurrection)
+  // Staff CRUD (Authoritative Firestore, no auto-seed, no resurrection, normalized unique email)
   public async upsertStaff(institutionId: string, staff: Staff, actorUid: string): Promise<void> {
     const cleanId = staff.id.trim().toUpperCase();
+    const { email: normalizedEmail, error: emailError } = validateStaffEmail(staff.email);
+    if (emailError) {
+      throw new Error(emailError);
+    }
+
     const path = `institutions/${institutionId}/staff/${cleanId}`;
     try {
+      const duplicateSnap = await getDocs(
+        query(
+          collection(db, 'institutions', institutionId, 'staff'),
+          where('institutionId', '==', institutionId),
+          where('email', '==', normalizedEmail)
+        )
+      );
+      const conflictDoc = duplicateSnap.docs.find((docSnap) => docSnap.id.toUpperCase() !== cleanId);
+      if (conflictDoc) {
+        throw new Error(
+          `Email "${normalizedEmail}" is already registered to staff ${conflictDoc.id} in this institution.`
+        );
+      }
+
       await setDoc(
         doc(db, 'institutions', institutionId, 'staff', cleanId),
         sanitizeForFirestore({
           ...staff,
           id: cleanId,
           institutionId,
+          email: normalizedEmail,
           updatedByUid: actorUid,
           updatedAt: serverTimestamp()
         })
       );
     } catch (error) {
+      if (error instanceof Error && error.message.includes('already registered')) {
+        throw error;
+      }
       handleFirestoreError(error, OperationType.WRITE, path);
     }
   }
 
   public async syncStaffBatch(institutionId: string, staffItems: Staff[], actorUid: string): Promise<void> {
+    const normalizedItems: Staff[] = [];
+    const incomingEmailOwnerByEmail = new Map<string, string>();
+    const incomingEmailById = new Map<string, string>();
+
+    for (const item of staffItems) {
+      const cleanId = item.id.trim().toUpperCase();
+      const { email: normalizedEmail, error: emailError } = validateStaffEmail(item.email);
+      if (emailError) {
+        throw new Error(`Staff ${cleanId}: ${emailError}`);
+      }
+
+      const priorEmail = incomingEmailById.get(cleanId);
+      if (priorEmail && priorEmail !== normalizedEmail) {
+        if (incomingEmailOwnerByEmail.get(priorEmail) === cleanId) {
+          incomingEmailOwnerByEmail.delete(priorEmail);
+        }
+      }
+
+      const existingBatchOwner = incomingEmailOwnerByEmail.get(normalizedEmail);
+      if (existingBatchOwner && existingBatchOwner !== cleanId) {
+        throw new Error(
+          `Duplicate email "${normalizedEmail}" between staff ${existingBatchOwner} and ${cleanId} in this batch.`
+        );
+      }
+
+      incomingEmailOwnerByEmail.set(normalizedEmail, cleanId);
+      incomingEmailById.set(cleanId, normalizedEmail);
+      normalizedItems.push({
+        ...item,
+        id: cleanId,
+        institutionId,
+        email: normalizedEmail
+      });
+    }
+
+    const uniqueNormalizedEmails = Array.from(new Set(normalizedItems.map((item) => normalizeStaffEmail(item.email)).filter(Boolean)));
+    const emailChunks = chunkValues(uniqueNormalizedEmails, FIRESTORE_IN_QUERY_LIMIT);
+
+    for (const emailChunk of emailChunks) {
+      const existingSnap = await getDocs(
+        query(
+          collection(db, 'institutions', institutionId, 'staff'),
+          where('institutionId', '==', institutionId),
+          where('email', 'in', emailChunk)
+        )
+      );
+      for (const docSnap of existingSnap.docs) {
+        const docId = docSnap.id.toUpperCase();
+        const existingEmail = normalizeStaffEmail(docSnap.data()?.email);
+        const targetId = incomingEmailOwnerByEmail.get(existingEmail);
+        if (!targetId || targetId === docId) continue;
+
+        // Allow swaps within the same batch if docId is explicitly updated to a different email
+        const nextEmailForDocId = incomingEmailById.get(docId);
+        if (nextEmailForDocId && nextEmailForDocId !== existingEmail) {
+          continue;
+        }
+
+        throw new Error(
+          `Duplicate email "${existingEmail}" is already assigned to existing staff ${docId} in this institution.`
+        );
+      }
+    }
+
     const chunkSize = 400;
-    for (let i = 0; i < staffItems.length; i += chunkSize) {
-      const chunk = staffItems.slice(i, i + chunkSize);
+    for (let i = 0; i < normalizedItems.length; i += chunkSize) {
+      const chunk = normalizedItems.slice(i, i + chunkSize);
       const batch = writeBatch(db);
       chunk.forEach((s) => {
-        const cleanId = s.id.trim().toUpperCase();
-        const ref = doc(db, 'institutions', institutionId, 'staff', cleanId);
+        const ref = doc(db, 'institutions', institutionId, 'staff', s.id);
         batch.set(
           ref,
           sanitizeForFirestore({
             ...s,
-            id: cleanId,
             institutionId,
             updatedByUid: actorUid,
             updatedAt: serverTimestamp()

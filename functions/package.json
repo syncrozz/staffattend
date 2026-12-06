@@ -7,7 +7,7 @@
     "node": "22"
   },
   "scripts": {
-    "lint": "node --check src/index.js && node --check src/sessionAudience.js && node --check src/memberInvitations.js && node --check src/authGuard.js && node --check src/eventDate.js && node --check src/sessionLifecycle.js && node --check src/attendanceReports.js && node --check src/attendanceManagement.js",
+    "lint": "node --check src/index.js && node --check src/sessionAudience.js && node --check src/memberInvitations.js && node --check src/authGuard.js && node --check src/eventDate.js && node --check src/sessionLifecycle.js && node --check src/attendanceReports.js && node --check src/attendanceManagement.js && node --check src/reportSlug.js && node --check src/psadSecurity.js",
     "test": "node --test src/*.test.mjs"
   },
   "dependencies": {

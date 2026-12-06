@@ -357,6 +357,10 @@ function serializeEventDocument(docId, data, institutionId) {
     ...(typeof data.openedByUid === 'string' ? { openedByUid: data.openedByUid } : {}),
     ...(serializeReportTimestamp(data.closedAt) ? { closedAt: serializeReportTimestamp(data.closedAt) } : {}),
     ...(typeof data.closedByUid === 'string' ? { closedByUid: data.closedByUid } : {}),
+    ...(typeof data.reportSlug === 'string' && data.reportSlug ? { reportSlug: data.reportSlug } : {}),
+    ...(serializeReportTimestamp(data.reportSlugCreatedAt)
+      ? { reportSlugCreatedAt: serializeReportTimestamp(data.reportSlugCreatedAt) }
+      : {}),
     ...(typeof data.audienceSnapshotCount === 'number'
       ? { audienceSnapshotCount: data.audienceSnapshotCount }
       : {}),

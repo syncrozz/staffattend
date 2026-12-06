@@ -106,7 +106,7 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 150 },
         "department": { "type": "string", "minLength": 1, "maxLength": 120 },
         "position": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "email": { "type": "string", "maxLength": 254 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 254, "description": "Mandatory normalized lowercase email unique within the institution" },
         "phone": { "type": "string", "maxLength": 40 },
         "avatarUrl": { "type": "string", "maxLength": 500 },
         "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
@@ -135,6 +135,9 @@
         "openedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "closedAt": { "type": "string", "format": "date-time" },
         "closedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "closingRemark": { "type": "string", "maxLength": 500 },
+        "reportSlug": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "reportSlugCreatedAt": { "type": "string", "format": "date-time" },
         "audienceSnapshotCount": { "type": "number" },
         "description": { "type": "string", "maxLength": 1000 },
         "targetCount": { "type": "number" },
@@ -220,6 +223,82 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["requestId", "institutionId", "applicantUid", "approverUid", "action", "createdAt"]
+    },
+    "AttendanceRemark": {
+      "title": "Attendance Remark",
+      "description": "Server-managed private attendance remark keyed by {eventId}__{staffId}",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffDepartment": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "remark": { "type": "string", "maxLength": 500 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institutionId", "eventId", "staffId", "staffDepartment", "remark", "updatedByUid", "updatedAt"]
+    },
+    "AttendanceDeclaration": {
+      "title": "Post-Session Attendance Declaration (PSAD)",
+      "description": "Separate server-written absence declaration layer keyed by {eventId}__{staffId}; never alters ABSENT into EXCUSED or PRESENT",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffDepartment": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "declarationStatus": { "type": "string", "enum": ["PENDING", "DECLARED"] },
+        "reasonCode": { "type": "string", "enum": ["MC", "CT", "TL", "KL", "UR", "OTHER"] },
+        "remark": { "type": "string", "maxLength": 500, "description": "Private detailed remark never exposed on public report" },
+        "declaredByStaffId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "declaredAt": { "type": "string", "format": "date-time" },
+        "updatedByType": { "type": "string", "enum": ["STAFF", "INSTITUTION_ADMIN", "DEPARTMENT_MANAGER"] },
+        "updatedByActorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institutionId", "eventId", "staffId", "staffDepartment", "declarationStatus", "reasonCode", "updatedAt"]
+    },
+    "PsadCredential": {
+      "title": "PSAD Credential",
+      "description": "Server-only salted scrypt PIN credential document stored outside /staff/{staffId}",
+      "type": "object",
+      "properties": {
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pinHash": { "type": "string", "minLength": 64, "maxLength": 256 },
+        "pinSalt": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "hashAlgorithm": { "type": "string", "enum": ["scrypt-v1"] },
+        "pinVersion": { "type": "number" },
+        "mustChangePin": { "type": "boolean" },
+        "failedAttempts": { "type": "number" },
+        "lockedUntil": { "type": "string", "format": "date-time" },
+        "lastFailedAt": { "type": "string", "format": "date-time" },
+        "rateLimitWindowStart": { "type": "string", "format": "date-time" },
+        "rateLimitAttempts": { "type": "number" },
+        "pinUpdatedAt": { "type": "string", "format": "date-time" },
+        "pinUpdatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "resetByUid": { "type": "string", "maxLength": 128 },
+        "resetAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["staffId", "institutionId", "pinHash", "pinSalt", "hashAlgorithm", "pinVersion", "mustChangePin", "failedAttempts", "createdAt", "updatedAt"]
+    },
+    "PublicReportSlug": {
+      "title": "Public Report Slug Mapping",
+      "description": "Server-only global O(1) lookup index mapping random reportSlug to { institutionId, eventId }",
+      "type": "object",
+      "properties": {
+        "reportSlug": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportSlug", "institutionId", "eventId", "createdAt"]
     }
   },
   "firestore": {
@@ -259,9 +338,25 @@
       "schema": "AttendanceRecord",
       "description": "Atomic attendance transactions keyed by {eventId}__{staffId}"
     },
+    "/institutions/{institutionId}/attendanceRemarks/{recordId}": {
+      "schema": "AttendanceRemark",
+      "description": "Server-written private attendance remarks keyed by {eventId}__{staffId}"
+    },
+    "/institutions/{institutionId}/attendanceDeclarations/{recordId}": {
+      "schema": "AttendanceDeclaration",
+      "description": "Server-written PSAD absence declarations keyed by {eventId}__{staffId}"
+    },
+    "/institutions/{institutionId}/psadCredentials/{staffId}": {
+      "schema": "PsadCredential",
+      "description": "Server-only PSAD salted scrypt PIN credentials (deny-all for client reads and writes)"
+    },
     "/institutions/{institutionId}/scannerDevices/{deviceId}": {
       "schema": "ScannerDevice",
       "description": "Authorized scanner devices registered by institution admins"
+    },
+    "/publicReportSlugs/{reportSlug}": {
+      "schema": "PublicReportSlug",
+      "description": "Server-only O(1) lookup index mapping random reportSlug to { institutionId, eventId }"
     },
     "/institutionAccessRequests/{requestId}": {
       "schema": "InstitutionAccessRequest",

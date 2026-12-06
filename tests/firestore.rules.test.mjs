@@ -2009,3 +2009,181 @@ test('18. Phase 3 Stage 5 security negative-test matrix: Platform Owner without 
     );
   }
 });
+
+test('19. PSAD Phase 1 security rules: psadCredentials & publicReportSlugs deny-all, normalized staff email enforcement, and attendanceDeclarations RBAC', async () => {
+  const deptMgrUid = 'uid_psad_mgr';
+  const operatorUid = 'uid_psad_op';
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await setDoc(doc(adminDb, 'platformOwners', OWNER_1_UID), {
+      uid: OWNER_1_UID,
+      email: OWNER_1_EMAIL,
+      displayName: 'Owner 1',
+      role: 'PLATFORM_OWNER',
+      status: 'ACTIVE',
+      createdAt: new Date(),
+      lastLoginAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_psad'), {
+      id: 'inst_psad',
+      slug: 'inst-psad',
+      name: 'PSAD Test College',
+      code: 'PSAD',
+      status: 'ACTIVE',
+      createdByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_psad', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID,
+      institutionId: 'inst_psad',
+      email: 'admin.psad@inst.edu.my',
+      displayName: 'Admin PSAD',
+      role: 'INSTITUTION_ADMIN',
+      status: 'ACTIVE',
+      assignedByUid: OWNER_1_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_psad', 'members', deptMgrUid), {
+      uid: deptMgrUid,
+      institutionId: 'inst_psad',
+      email: 'mgr.psad@inst.edu.my',
+      displayName: 'Manager Akademik',
+      role: 'DEPARTMENT_MANAGER',
+      status: 'ACTIVE',
+      managedDepartments: ['Akademik'],
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_psad', 'members', operatorUid), {
+      uid: operatorUid,
+      institutionId: 'inst_psad',
+      email: 'op.psad@inst.edu.my',
+      displayName: 'Operator PSAD',
+      role: 'OPERATOR',
+      status: 'ACTIVE',
+      assignedByUid: INST_A_ADMIN_UID,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_psad', 'psadCredentials', 'ST001'), {
+      staffId: 'ST001',
+      institutionId: 'inst_psad',
+      pinHash: 'a'.repeat(128),
+      pinSalt: 'b'.repeat(32),
+      hashAlgorithm: 'scrypt-v1',
+      pinVersion: 1,
+      mustChangePin: true,
+      failedAttempts: 0,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'publicReportSlugs', 'psad_report_slug_0001'), {
+      reportSlug: 'psad_report_slug_0001',
+      institutionId: 'inst_psad',
+      eventId: 'EVT_1',
+      createdAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_AKAD'), {
+      id: 'EVT_1__ST_AKAD',
+      institutionId: 'inst_psad',
+      eventId: 'EVT_1',
+      staffId: 'ST_AKAD',
+      staffDepartment: 'Akademik',
+      declarationStatus: 'DECLARED',
+      reasonCode: 'MC',
+      remark: 'Demam panas',
+      updatedAt: new Date()
+    });
+    await setDoc(doc(adminDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_KEW'), {
+      id: 'EVT_1__ST_KEW',
+      institutionId: 'inst_psad',
+      eventId: 'EVT_1',
+      staffId: 'ST_KEW',
+      staffDepartment: 'Kewangan',
+      declarationStatus: 'DECLARED',
+      reasonCode: 'TL',
+      remark: 'Mesyuarat luar',
+      updatedAt: new Date()
+    });
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ownerDb = testEnv.authenticatedContext(OWNER_1_UID, googleAuth(OWNER_1_UID, OWNER_1_EMAIL)).firestore();
+  const adminDb = testEnv.authenticatedContext(INST_A_ADMIN_UID, googleAuth(INST_A_ADMIN_UID, 'admin.psad@inst.edu.my')).firestore();
+  const deptMgrDb = testEnv.authenticatedContext(deptMgrUid, googleAuth(deptMgrUid, 'mgr.psad@inst.edu.my')).firestore();
+  const operatorDb = testEnv.authenticatedContext(operatorUid, googleAuth(operatorUid, 'op.psad@inst.edu.my')).firestore();
+
+  // 1) psadCredentials and publicReportSlugs deny ALL client reads and writes (even admin and platform owner)
+  for (const ctxDb of [unauthDb, ownerDb, adminDb, deptMgrDb, operatorDb]) {
+    await assertFails(getDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadCredentials', 'ST001')));
+    await assertFails(setDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadCredentials', 'ST002'), { staffId: 'ST002' }));
+    await assertFails(getDoc(doc(ctxDb, 'publicReportSlugs', 'psad_report_slug_0001')));
+    await assertFails(setDoc(doc(ctxDb, 'publicReportSlugs', 'psad_report_slug_9999'), { eventId: 'EVT_1' }));
+  }
+
+  // 2) Staff writes enforce non-empty normalized lowercase valid email
+  await assertFails(
+    setDoc(doc(adminDb, 'institutions', 'inst_psad', 'staff', 'ST_EMPTY'), {
+      id: 'ST_EMPTY',
+      institutionId: 'inst_psad',
+      name: 'No Email',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: '',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertFails(
+    setDoc(doc(adminDb, 'institutions', 'inst_psad', 'staff', 'ST_UPPER'), {
+      id: 'ST_UPPER',
+      institutionId: 'inst_psad',
+      name: 'Upper Email',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: 'Upper@Inst.Edu.My',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(adminDb, 'institutions', 'inst_psad', 'staff', 'ST_VALID'), {
+      id: 'ST_VALID',
+      institutionId: 'inst_psad',
+      name: 'Valid Email Staff',
+      department: 'Akademik',
+      position: 'Pensyarah',
+      email: 'valid.staff@inst.edu.my',
+      status: 'ACTIVE',
+      updatedByUid: INST_A_ADMIN_UID,
+      updatedAt: serverTimestamp()
+    })
+  );
+
+  // 3) attendanceDeclarations: Institution Admin reads all; Dept Manager reads own department only; Operator/unauth denied; all client writes denied
+  await assertSucceeds(getDoc(doc(adminDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_AKAD')));
+  await assertSucceeds(getDoc(doc(adminDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_KEW')));
+  await assertSucceeds(getDoc(doc(deptMgrDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_AKAD')));
+  await assertFails(getDoc(doc(deptMgrDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_KEW')));
+  await assertFails(getDoc(doc(operatorDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_AKAD')));
+  await assertFails(getDoc(doc(unauthDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_AKAD')));
+  await assertFails(
+    setDoc(doc(adminDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_NEW'), {
+      id: 'EVT_1__ST_NEW',
+      institutionId: 'inst_psad',
+      eventId: 'EVT_1',
+      staffId: 'ST_NEW',
+      staffDepartment: 'Akademik',
+      declarationStatus: 'DECLARED',
+      reasonCode: 'MC',
+      updatedAt: serverTimestamp()
+    })
+  );
+});
+

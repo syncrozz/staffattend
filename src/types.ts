@@ -180,12 +180,41 @@ export interface Staff {
   name: string;
   department: string;
   position: string;
-  email: string;
+  email: string; // Mandatory normalized lowercase email, unique within institution
   phone?: string;
   avatarUrl?: string;
   status: 'ACTIVE' | 'INACTIVE';
   updatedByUid?: string;
   updatedAt?: string;
+}
+
+export type PsadDeclarationStatus = 'PENDING' | 'DECLARED';
+
+export type PsadReasonCode = 'MC' | 'CT' | 'TL' | 'KL' | 'UR' | 'OTHER';
+
+export const PSAD_REASON_LABELS: Record<PsadReasonCode, string> = {
+  MC: 'Cuti Sakit',
+  CT: 'Cuti Tahunan / Rehat',
+  TL: 'Tugas Luar / Rasmi',
+  KL: 'Kursus / Latihan',
+  UR: 'Urusan Kecemasan / Khas',
+  OTHER: 'Lain-lain'
+};
+
+export interface AttendanceDeclaration {
+  id: string; // Deterministic "{eventId}__{staffId}"
+  institutionId: string;
+  eventId: string;
+  staffId: string;
+  staffDepartment: string;
+  declarationStatus: PsadDeclarationStatus;
+  reasonCode: PsadReasonCode;
+  remark?: string;
+  declaredByStaffId?: string;
+  declaredAt?: string;
+  updatedAt?: string;
+  updatedByType?: 'STAFF' | 'INSTITUTION_ADMIN' | 'DEPARTMENT_MANAGER';
+  updatedByActorId?: string;
 }
 
 export interface SessionParticipantSnapshotItem {
@@ -211,6 +240,8 @@ export interface EventItem {
   closedAt?: string;
   closedByUid?: string;
   closingRemark?: string;
+  reportSlug?: string;
+  reportSlugCreatedAt?: string;
   audienceSnapshotCount?: number;
   description?: string;
   targetCount?: number;

@@ -56,11 +56,50 @@ export function parseCSV(csvText: string): string[][] {
   return rows;
 }
 
-const CSV_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const STAFF_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function normalizeStaffEmail(rawEmail: unknown): string {
+  if (typeof rawEmail !== 'string') return '';
+  return rawEmail.trim().toLowerCase().slice(0, 254);
+}
+
+export function validateStaffEmail(rawEmail: unknown): { email: string; error: string | null } {
+  const email = normalizeStaffEmail(rawEmail);
+  if (!email) {
+    return {
+      email: '',
+      error: 'Missing email address. A valid staff email is required.'
+    };
+  }
+  if (!STAFF_EMAIL_PATTERN.test(email)) {
+    return {
+      email,
+      error: `Invalid email format "${email}".`
+    };
+  }
+  return { email, error: null };
+}
+
+export function findDuplicateStaffEmail(
+  rawEmail: unknown,
+  staffList: Staff[],
+  excludeStaffId?: string
+): Staff | null {
+  const normalizedTarget = normalizeStaffEmail(rawEmail);
+  if (!normalizedTarget) return null;
+  const normalizedExcludeId = typeof excludeStaffId === 'string' ? excludeStaffId.trim().toUpperCase() : '';
+  return (
+    staffList.find((staff) => {
+      const staffId = staff.id.trim().toUpperCase();
+      if (normalizedExcludeId && staffId === normalizedExcludeId) return false;
+      return normalizeStaffEmail(staff.email) === normalizedTarget;
+    }) || null
+  );
+}
 
 /**
  * Process CSV rows and merge with existing institution staff list.
- * Requires actual email values supplied in the CSV and never fabricates emails from a default domain.
+ * Requires valid normalized lowercase email values supplied in the CSV and rejects duplicate emails within the same institution.
  */
 export function processStaffCSV(
   csvText: string,
@@ -122,7 +161,16 @@ export function processStaffCSV(
   let skipped = 0;
 
   const staffMap = new Map<string, Staff>();
-  currentStaffList.forEach((s) => staffMap.set(s.id.toUpperCase(), { ...s }));
+  const emailOwnerMap = new Map<string, { id: string; source: 'existing' | 'csv'; rowNumber?: number }>();
+
+  currentStaffList.forEach((s) => {
+    const upperId = s.id.toUpperCase();
+    const existingNormalizedEmail = normalizeStaffEmail(s.email);
+    staffMap.set(upperId, { ...s, email: existingNormalizedEmail || s.email });
+    if (existingNormalizedEmail && !emailOwnerMap.has(existingNormalizedEmail)) {
+      emailOwnerMap.set(existingNormalizedEmail, { id: upperId, source: 'existing' });
+    }
+  });
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -140,13 +188,21 @@ export function processStaffCSV(
       continue;
     }
 
-    const rawEmail = (row[emailIndex] || '').trim().slice(0, 254);
-    if (!rawEmail) {
-      errors.push(`Row ${i + 1} (${id}): Missing email address. Please enter a valid staff email before importing.`);
+    const { email: normalizedEmail, error: emailError } = validateStaffEmail(row[emailIndex] || '');
+    if (emailError) {
+      errors.push(`Row ${i + 1} (${id}): ${emailError} Please fix it before importing.`);
       continue;
     }
-    if (!CSV_EMAIL_PATTERN.test(rawEmail)) {
-      errors.push(`Row ${i + 1} (${id}): Invalid email format "${rawEmail}". Please fix it before importing.`);
+
+    const duplicateOwner = emailOwnerMap.get(normalizedEmail);
+    if (duplicateOwner && duplicateOwner.id !== id) {
+      const originLabel =
+        duplicateOwner.source === 'csv' && duplicateOwner.rowNumber
+          ? `staff ${duplicateOwner.id} in this CSV (row ${duplicateOwner.rowNumber})`
+          : `existing staff ${duplicateOwner.id} in this institution`;
+      errors.push(
+        `Row ${i + 1} (${id}): Duplicate email "${normalizedEmail}" is already assigned to ${originLabel}. Each staff member must have a unique email.`
+      );
       continue;
     }
 
@@ -155,6 +211,15 @@ export function processStaffCSV(
     const phone = ((phoneIndex !== -1 && row[phoneIndex]?.trim()) || '').slice(0, 40);
 
     const existing = staffMap.get(id);
+    if (existing) {
+      const previousEmail = normalizeStaffEmail(existing.email);
+      if (previousEmail && previousEmail !== normalizedEmail) {
+        const currentOwner = emailOwnerMap.get(previousEmail);
+        if (currentOwner?.id === id) {
+          emailOwnerMap.delete(previousEmail);
+        }
+      }
+    }
 
     const staffObj: Staff = {
       id,
@@ -162,7 +227,7 @@ export function processStaffCSV(
       name: rawName.slice(0, 150),
       department,
       position,
-      email: rawEmail,
+      email: normalizedEmail,
       ...(phone ? { phone } : {}),
       status: existing?.status || 'ACTIVE'
     };
@@ -174,6 +239,7 @@ export function processStaffCSV(
     }
 
     staffMap.set(id, staffObj);
+    emailOwnerMap.set(normalizedEmail, { id, source: 'csv', rowNumber: i + 1 });
   }
 
   return {
