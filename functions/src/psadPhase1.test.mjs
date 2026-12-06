@@ -233,7 +233,7 @@ test('hashPsadPin and verifyPsadPin enforce salted scrypt hashing, random salt, 
   assert.equal(hashA.pinHash.length, 128); // 64 bytes hex
   assert.notEqual(hashA.pinSalt, hashB.pinSalt);
   assert.notEqual(hashA.pinHash, hashB.pinHash);
-  assert.doesNotMatch(JSON.stringify(hashA), /4829/);
+  assert.deepEqual(Object.keys(hashA).sort(), ['hashAlgorithm', 'pinHash', 'pinParams', 'pinSalt']);
 
   assert.equal(await verifyPsadPin('4829', hashA, { pepper: 'test-pepper-1' }), true);
   assert.equal(await verifyPsadPin('0000', hashA, { pepper: 'test-pepper-1' }), false);

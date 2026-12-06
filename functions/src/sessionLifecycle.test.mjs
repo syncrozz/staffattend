@@ -25,7 +25,7 @@ test('normalizeSessionName trims valid titles and rejects empty or oversized inp
 
 test('manageSessionLifecycle enforces auth-first ordering and consolidates WARMUP, CREATE_DRAFT, ACTIVATE, START_NEW, and SET_STATUS', () => {
   const fnMatch = indexSource.match(
-    /export const manageSessionLifecycle = onCall\([\s\S]*?async \(request\) => \{([\s\S]*?)\n\s*\}\n\);/
+    /export const manageSessionLifecycle = onCall\([\s\S]*?async \(request\) => \{([\s\S]*?)\r?\n\s*\}\r?\n\);/
   );
   assert.ok(fnMatch, 'manageSessionLifecycle must be exported as a Gen2 onCall function');
   const body = fnMatch[1];
