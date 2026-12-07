@@ -23,6 +23,18 @@ test('normalizeSessionName trims valid titles and rejects empty or oversized inp
   assert.equal(normalizeSessionName('a'.repeat(200)), 'a'.repeat(200));
 });
 
+test('backend session mutation endpoints reject ARCHIVED records while retaining existing authorization', () => {
+  const renameStart = indexSource.indexOf('export const updateSessionName = onCall(');
+  const renameEnd = indexSource.indexOf('export const manageAttendanceRecord = onCall(', renameStart);
+  const deleteStart = indexSource.indexOf('export const deleteSession = onCall(');
+  const deleteEnd = indexSource.indexOf('export const', deleteStart + 20);
+  assert.ok(renameStart >= 0 && renameEnd > renameStart && deleteStart >= 0 && deleteEnd > deleteStart);
+  assert.match(indexSource.slice(renameStart, renameEnd), /executeUpdateSessionNameOperation\([\s\S]*assertCanManageEvent: assertCanManageExistingEvent/);
+  assert.match(indexSource.slice(deleteStart, deleteEnd), /executeDeleteSessionOperation\([\s\S]*assertCanManageEvent: assertCanManageExistingEvent/);
+  assert.match(indexSource, /assertSessionOperationAvailable\(eventData, HttpsError\)/);
+  assert.match(indexSource, /if \(eventData\.status === 'ARCHIVED'\)[\s\S]*canTransitionSessionStatus\(currentStatus, status\)/);
+});
+
 test('manageSessionLifecycle enforces auth-first ordering and consolidates WARMUP, CREATE_DRAFT, ACTIVATE, START_NEW, and SET_STATUS', () => {
   const fnMatch = indexSource.match(
     /export const manageSessionLifecycle = onCall\([\s\S]*?async \(request\) => \{([\s\S]*?)\r?\n\s*\}\r?\n\);/

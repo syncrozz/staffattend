@@ -29,6 +29,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const functionsIndexSource = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
+const sessionOperationsSource = fs.readFileSync(path.join(__dirname, 'sessionOperations.js'), 'utf8');
 const rulesSource = fs.readFileSync(path.join(__dirname, '../../firestore.rules'), 'utf8');
 const blueprintSource = fs.readFileSync(path.join(__dirname, '../../firebase-blueprint.json'), 'utf8');
 
@@ -220,7 +221,8 @@ test('functions/src/index.js integrates atomic slug allocation on CLOSED, preser
   const deleteStart = functionsIndexSource.indexOf('export const deleteSession =');
   const deleteEnd = functionsIndexSource.indexOf('async function requirePlatformOwner(', deleteStart);
   const deleteBody = functionsIndexSource.slice(deleteStart, deleteEnd);
-  assert.match(deleteBody, /deleteEventReportSlugMapping/);
+  assert.match(deleteBody, /executeDeleteSessionOperation/);
+  assert.match(sessionOperationsSource, /transaction\.delete\(slugRef\)/);
 });
 
 test('hashPsadPin and verifyPsadPin enforce salted scrypt hashing, random salt, pepper sensitivity, and timingSafeEqual', async () => {

@@ -609,6 +609,8 @@ test('ReportsView and sibling views enforce SES v4.5 UI, print layout, isolation
   // No client-side N+1 participantSnapshot reads & no broadened firestore rules
   assert.doesNotMatch(reportsViewSource, /participantSnapshot/);
   assert.doesNotMatch(attendanceEngineSource, /collectionGroup\(/);
-  assert.doesNotMatch(rulesSource, /match\s+\/participantSnapshot/);
+  assert.match(attendanceEngineSource, /archivedEventIds = new Set\([\s\S]*status === 'ARCHIVED'[\s\S]*attendanceDoc\.data\(\)\.eventId/);
+  assert.match(rulesSource, /match \/participantSnapshot\/\{staffId\}[\s\S]*?allow create, update, delete: if false;/);
+  assert.match(rulesSource, /isOperatorOnly\(institutionId\)[\s\S]*?\.data\.status == 'OPEN'/);
   assert.match(rulesSource, /match \/\{document=\*\*\}[\s\S]*allow read, write: if false;/);
 });

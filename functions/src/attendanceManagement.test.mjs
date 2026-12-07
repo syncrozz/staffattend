@@ -648,3 +648,29 @@ test('Eligibility safeguards and department-manager scoping reject DRAFT, UNKNOW
   });
   assert.equal(mgrReset.status, 'OPEN_EMPTY');
 });
+
+test('ARCHIVED sessions reject attendance and remark mutations even when a record already exists', async () => {
+  const seed = buildBaseSeed();
+  seed['institutions/kpmbp/events/evt-closed'].status = 'ARCHIVED';
+  const db = createFakeFirestore(seed);
+  await assert.rejects(() => executeManageAttendanceRecord({
+    db, actor: { role: 'INSTITUTION_ADMIN', managedDepartments: [] }, actorUid: 'admin-1',
+    actorEmail: 'admin@kpmbp.edu.my', assertCanManageEvent, institutionId: 'kpmbp', eventId: 'evt-closed',
+    staffId: 'STF001', action: 'SAVE_REMARK', remark: 'attempt', serverTimestamp: () => 'now',
+    deleteField: () => DELETE_FIELD_SENTINEL, HttpsErrorCtor: FakeHttpsError
+  }), (err) => err.code === 'failed-precondition');
+});
+
+test('session maintenance lock rejects attendance and remark mutations until the staged operation completes', async () => {
+    const seed = buildBaseSeed();
+    seed['institutions/kpmbp/events/evt-closed'].maintenanceOperation = {
+      type: 'RENAME', operationId: 'operation_1', targetName: 'New title'
+    };
+    const db = createFakeFirestore(seed);
+    await assert.rejects(() => executeManageAttendanceRecord({
+      db, actor: { role: 'INSTITUTION_ADMIN', managedDepartments: [] }, actorUid: 'admin-1',
+      actorEmail: 'admin@kpmbp.edu.my', assertCanManageEvent, institutionId: 'kpmbp', eventId: 'evt-closed',
+      staffId: 'STF001', action: 'SAVE_REMARK', remark: 'attempt', serverTimestamp: () => 'now',
+      deleteField: () => DELETE_FIELD_SENTINEL, HttpsErrorCtor: FakeHttpsError
+    }), (err) => err.code === 'failed-precondition');
+  });

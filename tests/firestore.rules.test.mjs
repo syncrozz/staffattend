@@ -2187,3 +2187,74 @@ test('19. PSAD Phase 1 security rules: psadCredentials & publicReportSlugs deny-
   );
 });
 
+test('20. ARCHIVED session records remain readable but cannot be renamed, deleted, or exposed through direct public slug reads', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'institutions', 'kpmbp'), {
+      id: 'kpmbp', name: 'KPMBP', code: 'KPMBP', status: 'ACTIVE', createdByUid: OWNER_1_UID,
+      createdAt: new Date(), updatedAt: new Date()
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'members', INST_A_ADMIN_UID), {
+      uid: INST_A_ADMIN_UID, institutionId: 'kpmbp', email: 'admin.a@inst.edu.my', displayName: 'Admin A',
+      role: 'INSTITUTION_ADMIN', status: 'ACTIVE', assignedByUid: OWNER_1_UID,
+      createdAt: new Date(), updatedAt: new Date()
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'events', 'EVT-ARCHIVE'), {
+      id: 'EVT-ARCHIVE', institutionId: 'kpmbp', name: 'Frozen session', status: 'ARCHIVED',
+      createdByUid: INST_A_ADMIN_UID, ownerUid: INST_A_ADMIN_UID, createdAt: new Date(), updatedAt: new Date()
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'events', 'EVT-LOCKED'), {
+      id: 'EVT-LOCKED', institutionId: 'kpmbp', name: 'Locked session', status: 'OPEN',
+      targetDepartments: ['IT'], maintenanceOperation: { type: 'RENAME', operationId: 'operation_1' },
+      createdByUid: INST_A_ADMIN_UID, ownerUid: INST_A_ADMIN_UID, createdAt: new Date(), updatedAt: new Date()
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'events', 'EVT-OPEN-DELETE'), {
+      id: 'EVT-OPEN-DELETE', institutionId: 'kpmbp', name: 'Delete allowed', status: 'CLOSED',
+      createdByUid: INST_A_ADMIN_UID, ownerUid: INST_A_ADMIN_UID, createdAt: new Date(), updatedAt: new Date()
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'staff', 'ST-LOCKED'), {
+      id: 'ST-LOCKED', institutionId: 'kpmbp', name: 'Locked Test Staff', department: 'IT', status: 'ACTIVE'
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-ARCHIVE__ST-1'), {
+      id: 'EVT-ARCHIVE__ST-1', institutionId: 'kpmbp', eventId: 'EVT-ARCHIVE', eventName: 'Frozen session',
+      staffId: 'ST-1', staffName: 'Example', staffDepartment: 'IT', timestamp: new Date(), formattedTime: '09:00 AM',
+      method: 'CAMERA_SCAN', recordedByUid: INST_A_ADMIN_UID
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-OPEN-DELETE__ST-OK'), {
+      id: 'EVT-OPEN-DELETE__ST-OK', institutionId: 'kpmbp', eventId: 'EVT-OPEN-DELETE', eventName: 'Delete allowed',
+      staffId: 'ST-OK', staffName: 'Example', staffDepartment: 'IT', timestamp: new Date(), formattedTime: '09:00 AM',
+      method: 'CAMERA_SCAN', recordedByUid: INST_A_ADMIN_UID
+    });
+    await setDoc(doc(db, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-LOCKED__ST-LOCKED'), {
+      id: 'EVT-LOCKED__ST-LOCKED', institutionId: 'kpmbp', eventId: 'EVT-LOCKED', eventName: 'Locked session',
+      staffId: 'ST-LOCKED', staffName: 'Locked Test Staff', staffDepartment: 'IT', timestamp: new Date(),
+      formattedTime: '09:00 AM', method: 'CAMERA_SCAN', recordedByUid: INST_A_ADMIN_UID
+    });
+    await setDoc(doc(db, 'publicReportSlugs', 'public_slug_test_123456'), {
+      reportSlug: 'public_slug_test_123456', institutionId: 'kpmbp', eventId: 'EVT-ARCHIVE', createdAt: new Date()
+    });
+  });
+
+  const adminDb = testEnv.authenticatedContext(INST_A_ADMIN_UID, googleAuth(INST_A_ADMIN_UID, 'admin.a@inst.edu.my')).firestore();
+  const archivedEvent = doc(adminDb, 'institutions', 'kpmbp', 'events', 'EVT-ARCHIVE');
+  const archivedRecord = doc(adminDb, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-ARCHIVE__ST-1');
+  await assertSucceeds(getDoc(archivedEvent));
+  await assertSucceeds(getDoc(archivedRecord));
+  await assertFails(updateDoc(archivedEvent, { name: 'Attempted change', updatedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(archivedEvent));
+  await assertFails(deleteDoc(archivedRecord));
+  await assertSucceeds(deleteDoc(doc(adminDb, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-OPEN-DELETE__ST-OK')));
+  const lockedEvent = doc(adminDb, 'institutions', 'kpmbp', 'events', 'EVT-LOCKED');
+  await assertFails(updateDoc(lockedEvent, { name: 'Race rename', updatedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(lockedEvent));
+  const lockedRecord = doc(adminDb, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-LOCKED__ST-LOCKED');
+  await assertFails(deleteDoc(lockedRecord));
+  await assertFails(updateDoc(lockedRecord, { eventName: 'Changed' }));
+  await assertFails(setDoc(doc(adminDb, 'institutions', 'kpmbp', 'attendanceRecords', 'EVT-LOCKED__ST-LOCKED'), {
+    id: 'EVT-LOCKED__ST-LOCKED', institutionId: 'kpmbp', eventId: 'EVT-LOCKED', eventName: 'Locked session',
+    staffId: 'ST-LOCKED', staffName: 'Locked Test Staff', staffDepartment: 'IT', timestamp: serverTimestamp(),
+    formattedTime: '09:00 AM', method: 'CAMERA_SCAN', recordedByUid: INST_A_ADMIN_UID
+  }));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'publicReportSlugs', 'public_slug_test_123456')));
+});
+

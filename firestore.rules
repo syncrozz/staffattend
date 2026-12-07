@@ -630,6 +630,8 @@ service cloud.firestore {
         // institution admins and owning department managers may rename event titles without mutating lifecycle or tenant fields.
         allow update: if isValidId(institutionId)
           && isValidId(eventId)
+          && existing().status != 'ARCHIVED'
+          && !('maintenanceOperation' in existing())
           && (isInstitutionAdmin(institutionId) || isDepartmentManagerEventOwner(institutionId))
           && exists(/databases/$(database)/documents/institutions/$(institutionId))
           && get(/databases/$(database)/documents/institutions/$(institutionId)).data.status == 'ACTIVE'
@@ -639,7 +641,10 @@ service cloud.firestore {
           && incoming().name.size() <= 200
           && incoming().updatedAt == request.time;
 
-        allow delete: if isValidId(institutionId) && isValidId(eventId) && isInstitutionAdmin(institutionId);
+        allow delete: if isValidId(institutionId) && isValidId(eventId)
+          && isInstitutionAdmin(institutionId)
+          && existing().status != 'ARCHIVED'
+          && !('maintenanceOperation' in existing());
 
         // Session Participant Snapshot (Eligible Staff for that Session)
         // INSTITUTION_ADMIN: read; DEPARTMENT_MANAGER: read for targeted events;
@@ -713,6 +718,7 @@ service cloud.firestore {
           && incoming().timestamp == request.time
           && exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId))
           && get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)).data.status == 'OPEN'
+          && !('maintenanceOperation' in get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)).data)
           && (
             !('audienceSnapshotCount' in get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)).data)
             || exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(incoming().eventId)/participantSnapshot/$(incoming().staffId))
@@ -732,7 +738,14 @@ service cloud.firestore {
           );
 
         allow update: if false;
-        allow delete: if isValidId(institutionId) && isValidId(recordId) && isInstitutionAdmin(institutionId);
+        allow delete: if isValidId(institutionId)
+          && isValidId(recordId)
+          && isInstitutionAdmin(institutionId)
+          && (!exists(/databases/$(database)/documents/institutions/$(institutionId)/events/$(existing().eventId))
+            || (
+              get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(existing().eventId)).data.status != 'ARCHIVED'
+              && !('maintenanceOperation' in get(/databases/$(database)/documents/institutions/$(institutionId)/events/$(existing().eventId)).data)
+            ));
       }
 
       // Independent Attendance Remarks (backend-written only; never interpreted as proof of attendance)

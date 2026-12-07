@@ -39,6 +39,7 @@ import {
 } from '../types';
 import { formatDisplayName } from '../utils/staffUtils';
 import {
+  canActorManageSession,
   isDepartmentInManagedScope,
   isEventTargetedToDepartmentManager,
   isStaffDepartmentEligibleForEvent,
@@ -207,7 +208,7 @@ class AttendanceEngine {
     const path = `institutions/${institutionId}/events`;
     const mapEventDoc = (docSnap: { id: string; data: () => Record<string, any> }): EventItem => {
       const d = docSnap.data();
-      return {
+      const event: EventItem = {
         id: d.id || docSnap.id,
         institutionId: d.institutionId || institutionId,
         name: d.name,
@@ -233,6 +234,18 @@ class AttendanceEngine {
         createdAt: normalizeTimestamp(d.createdAt),
         updatedAt: normalizeTimestamp(d.updatedAt)
       };
+      const canManageEvent = scope.role === 'INSTITUTION_ADMIN' || (
+        scope.role === 'DEPARTMENT_MANAGER' && canActorManageSession({
+          role: 'DEPARTMENT_MANAGER',
+          actorUid: scope.actorUid,
+          managedDepartments: scope.managedDepartments,
+          event
+        })
+      );
+      if (canManageEvent && d.maintenanceOperation?.type === 'RENAME') {
+        event.renameRecoveryAvailable = true;
+      }
+      return event;
     };
 
     if (scope.role === 'OPERATOR') {
@@ -1088,6 +1101,15 @@ class AttendanceEngine {
     }
   }
 
+  public async resumeEventRename(institutionId: string, eventId: string): Promise<string> {
+    const resumeSessionName = httpsCallable<
+      { institutionId: string; eventId: string },
+      { eventId: string; name: string; resumed: boolean }
+    >(functions, 'resumeSessionName');
+    const result = await resumeSessionName({ institutionId, eventId });
+    return result.data.name;
+  }
+
   public async updateAttendanceRemark(
     institutionId: string,
     eventId: string,
@@ -1395,7 +1417,20 @@ class AttendanceEngine {
           where('institutionId', '==', institutionId)
         )
       );
-      const docs = snap.docs;
+      const eventSnapshot = await getDocs(
+        query(
+          collection(db, 'institutions', institutionId, 'events'),
+          where('institutionId', '==', institutionId)
+        )
+      );
+      const maintenanceEvent = eventSnapshot.docs.find((eventDoc) => Boolean(eventDoc.data().maintenanceOperation));
+      if (maintenanceEvent) {
+        throw new Error('Attendance records cannot be cleared while a session operation is in progress. Retry after it completes.');
+      }
+      const archivedEventIds = new Set(
+        eventSnapshot.docs.filter((eventDoc) => eventDoc.data().status === 'ARCHIVED').map((eventDoc) => eventDoc.id)
+      );
+      const docs = snap.docs.filter((attendanceDoc) => !archivedEventIds.has(attendanceDoc.data().eventId));
       for (let i = 0; i < docs.length; i += 400) {
         const batch = writeBatch(db);
         docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));

@@ -242,6 +242,7 @@ export interface EventItem {
   closingRemark?: string;
   reportSlug?: string;
   reportSlugCreatedAt?: string;
+  renameRecoveryAvailable?: boolean;
   audienceSnapshotCount?: number;
   description?: string;
   targetCount?: number;

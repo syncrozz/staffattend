@@ -23,9 +23,15 @@ import {
 } from './authGuard.js';
 import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
 import {
-  deleteEventReportSlugMapping,
   prepareSessionCloseReportSlugInTransaction
 } from './reportSlug.js';
+import {
+  assertSessionOperationAvailable,
+  executeDeleteSessionOperation,
+  executeResumeSessionNameOperation,
+  executeUpdateSessionNameOperation
+} from './sessionOperations.js';
+import { resolvePublicSessionReport } from './publicSessionReport.js';
 import {
   buildSessionDraftDocument,
   normalizeEventCategory,
@@ -705,8 +711,12 @@ async function executeSetSessionStatus({
   await db.runTransaction(async (transaction) => {
     const eventSnapshot = await transaction.get(eventRef);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
     const eventData = eventSnapshot.data();
-    assertCanManageExistingEvent(actor, uid, eventData);
+    assertSessionOperationAvailable(eventData, HttpsError);
+    if (eventData.status === 'ARCHIVED') {
+      throw new HttpsError('failed-precondition', 'Sesi arkib adalah baca sahaja.');
+    }
     const currentStatus = eventData?.status;
     if (!canTransitionSessionStatus(currentStatus, status)) {
       const message = status === 'CLOSED'
@@ -843,30 +853,39 @@ export const updateSessionName = onCall({ region: REGION }, async (request) => {
   }
   const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
-  const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
-  await db.runTransaction(async (transaction) => {
-    const eventSnapshot = await transaction.get(eventRef);
-    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
-    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
-    transaction.update(eventRef, {
-      name: cleanName,
-      updatedAt: FieldValue.serverTimestamp()
-    });
-    writeAudit(transaction, eventRef, uid, 'SESSION_RENAMED');
+  return executeUpdateSessionNameOperation({
+    db,
+    institutionId,
+    eventId,
+    name: cleanName,
+    actor,
+    actorUid: uid,
+    assertCanManageEvent: assertCanManageExistingEvent,
+    writeAudit,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    deleteField: () => FieldValue.delete(),
+    HttpsErrorCtor: HttpsError
   });
+});
 
-  const attendanceSnapshot = await db.collection(`institutions/${institutionId}/attendanceRecords`)
-    .where('eventId', '==', eventId)
-    .get();
-  for (let offset = 0; offset < attendanceSnapshot.docs.length; offset += BATCH_LIMIT) {
-    const batch = db.batch();
-    attendanceSnapshot.docs.slice(offset, offset + BATCH_LIMIT).forEach((document) => {
-      batch.update(document.ref, { eventName: cleanName });
-    });
-    await batch.commit();
+export const resumeSessionName = onCall({ region: REGION }, async (request) => {
+  const { uid, signInProvider } = requireSignedIn(request);
+  const { institutionId, eventId } = request.data || {};
+  if (typeof eventId !== 'string' || !validId.test(eventId)) {
+    throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
   }
-
-  return { eventId, name: cleanName };
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
+  return executeResumeSessionNameOperation({
+    db,
+    institutionId,
+    eventId,
+    actor,
+    actorUid: uid,
+    assertCanManageEvent: assertCanManageExistingEvent,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    deleteField: () => FieldValue.delete(),
+    HttpsErrorCtor: HttpsError
+  });
 });
 
 export const manageAttendanceRecord = onCall(
@@ -967,56 +986,18 @@ export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memor
   const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
-  const activationLockRef = eventRef.collection('_system').doc('activation');
-  let existingReportSlug = null;
-  await db.runTransaction(async (transaction) => {
-    const [eventSnapshot, activationLock] = await Promise.all([
-      transaction.get(eventRef),
-      transaction.get(activationLockRef)
-    ]);
-    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
-    const eventData = eventSnapshot.data();
-    assertCanManageExistingEvent(actor, uid, eventData);
-    existingReportSlug = typeof eventData?.reportSlug === 'string' ? eventData.reportSlug.trim() : null;
-    const lockStartedAt = activationLock.data()?.startedAt;
-    if (
-      activationLock.exists &&
-      lockStartedAt instanceof Timestamp &&
-      Date.now() - lockStartedAt.toMillis() < ACTIVATION_LOCK_TTL_MS
-    ) {
-      throw new HttpsError('failed-precondition', 'Sesi sedang diaktifkan. Sila cuba padam semula sebentar lagi.');
-    }
-    transaction.update(eventRef, {
-      status: 'CLOSED',
-      closedAt: FieldValue.serverTimestamp(),
-      closedByUid: uid,
-      updatedAt: FieldValue.serverTimestamp()
-    });
-  });
-
-  const [attendanceSnapshot, remarksSnapshot] = await Promise.all([
-    db.collection(`institutions/${institutionId}/attendanceRecords`)
-      .where('eventId', '==', eventId)
-      .get(),
-    db.collection(`institutions/${institutionId}/attendanceRemarks`)
-      .where('eventId', '==', eventId)
-      .get()
-  ]);
-  const docsToDelete = [...attendanceSnapshot.docs, ...remarksSnapshot.docs];
-  for (let offset = 0; offset < docsToDelete.length; offset += BATCH_LIMIT) {
-    const batch = db.batch();
-    docsToDelete.slice(offset, offset + BATCH_LIMIT).forEach((document) => batch.delete(document.ref));
-    await batch.commit();
-  }
-  await deleteEventReportSlugMapping({
+  return executeDeleteSessionOperation({
     db,
     institutionId,
     eventId,
-    reportSlug: existingReportSlug
-  }).catch(() => {});
-  await db.recursiveDelete(eventRef);
-
-  return { eventId, deleted: true };
+    actor,
+    actorUid: uid,
+    assertCanManageEvent: assertCanManageExistingEvent,
+    activationLockRef: eventRef.collection('_system').doc('activation'),
+    activationLockTtlMs: ACTIVATION_LOCK_TTL_MS,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    HttpsErrorCtor: HttpsError
+  });
 });
 
 async function requirePlatformOwner(uid, { email: tokenEmail, signInProvider }) {
@@ -2278,6 +2259,12 @@ export const getAuthorizedAttendanceReport = onCall({ region: REGION, invoker: '
     endDate,
     HttpsErrorCtor: HttpsError
   });
+});
+
+export const getPublicSessionReport = onCall({ region: REGION, invoker: 'public' }, async (request) => {
+  const slug = request.data?.slug;
+  if (typeof slug !== 'string') return { available: false };
+  return resolvePublicSessionReport({ db, slug });
 });
 
 
