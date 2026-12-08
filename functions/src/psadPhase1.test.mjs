@@ -29,6 +29,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const functionsIndexSource = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
+const sessionOperationsSource = fs.readFileSync(path.join(__dirname, 'sessionOperations.js'), 'utf8');
 const rulesSource = fs.readFileSync(path.join(__dirname, '../../firestore.rules'), 'utf8');
 const blueprintSource = fs.readFileSync(path.join(__dirname, '../../firebase-blueprint.json'), 'utf8');
 
@@ -220,12 +221,13 @@ test('functions/src/index.js integrates atomic slug allocation on CLOSED, preser
   const deleteStart = functionsIndexSource.indexOf('export const deleteSession =');
   const deleteEnd = functionsIndexSource.indexOf('async function requirePlatformOwner(', deleteStart);
   const deleteBody = functionsIndexSource.slice(deleteStart, deleteEnd);
-  assert.match(deleteBody, /deleteEventReportSlugMapping/);
+  assert.match(deleteBody, /executeDeleteSessionOperation/);
+  assert.match(sessionOperationsSource, /transaction\.delete\(slugRef\)/);
 });
 
 test('hashPsadPin and verifyPsadPin enforce salted scrypt hashing, random salt, pepper sensitivity, and timingSafeEqual', async () => {
-  const hashA = await hashPsadPin('4829', { pepper: 'test-pepper-1' });
-  const hashB = await hashPsadPin('4829', { pepper: 'test-pepper-1' });
+  const hashA = await hashPsadPin('4829', { pepper: 'test-pepper-1'.repeat(3) });
+  const hashB = await hashPsadPin('4829', { pepper: 'test-pepper-1'.repeat(3) });
 
   assert.equal(hashA.hashAlgorithm, PSAD_HASH_ALGORITHM);
   assert.deepEqual(hashA.pinParams, PSAD_SCRYPT_PARAMS);
@@ -233,14 +235,14 @@ test('hashPsadPin and verifyPsadPin enforce salted scrypt hashing, random salt, 
   assert.equal(hashA.pinHash.length, 128); // 64 bytes hex
   assert.notEqual(hashA.pinSalt, hashB.pinSalt);
   assert.notEqual(hashA.pinHash, hashB.pinHash);
-  assert.doesNotMatch(JSON.stringify(hashA), /4829/);
+  assert.deepEqual(Object.keys(hashA).sort(), ['hashAlgorithm', 'pinHash', 'pinParams', 'pinSalt']);
 
-  assert.equal(await verifyPsadPin('4829', hashA, { pepper: 'test-pepper-1' }), true);
-  assert.equal(await verifyPsadPin('0000', hashA, { pepper: 'test-pepper-1' }), false);
-  assert.equal(await verifyPsadPin('4829', hashA, { pepper: 'wrong-pepper' }), false);
-  assert.equal(await verifyPsadPin('482', hashA, { pepper: 'test-pepper-1' }), false);
+  assert.equal(await verifyPsadPin('4829', hashA, { pepper: 'test-pepper-1'.repeat(3) }), true);
+  assert.equal(await verifyPsadPin('0000', hashA, { pepper: 'test-pepper-1'.repeat(3) }), false);
+  assert.equal(await verifyPsadPin('4829', hashA, { pepper: 'wrong-pepper'.repeat(3) }), false);
+  assert.equal(await verifyPsadPin('482', hashA, { pepper: 'test-pepper-1'.repeat(3) }), false);
   assert.equal(
-    await verifyPsadPin('4829', { ...hashA, hashAlgorithm: 'sha256' }, { pepper: 'test-pepper-1' }),
+    await verifyPsadPin('4829', { ...hashA, hashAlgorithm: 'sha256' }, { pepper: 'test-pepper-1'.repeat(3) }),
     false
   );
 
@@ -248,8 +250,26 @@ test('hashPsadPin and verifyPsadPin enforce salted scrypt hashing, random salt, 
   assert.throws(() => validatePsadPinFormat(PSAD_INITIAL_PIN, { rejectInitialPin: true }), /1234/);
 });
 
+test('PSAD PIN hashing fails closed when the Secret Manager pepper is absent or too short', async () => {
+  const previousPepper = process.env.PSAD_PIN_PEPPER;
+  const validCredential = await hashPsadPin('1234', { pepper: 'valid-unit-test-pepper'.repeat(2) });
+  delete process.env.PSAD_PIN_PEPPER;
+  try {
+    await assert.rejects(hashPsadPin('1234'), /PSAD_PIN_PEPPER must be configured/);
+    await assert.rejects(verifyPsadPin('1234', validCredential), /PSAD_PIN_PEPPER must be configured/);
+    await assert.rejects(
+      buildInitialPsadCredential({ institutionId: 'inst_a', staffId: 'ST001' }),
+      /PSAD_PIN_PEPPER must be configured/
+    );
+    await assert.rejects(hashPsadPin('1234', { pepper: 'too-short' }), /at least 32 characters/);
+  } finally {
+    if (previousPepper === undefined) delete process.env.PSAD_PIN_PEPPER;
+    else process.env.PSAD_PIN_PEPPER = previousPepper;
+  }
+});
+
 test('PSAD credential lifecycle enforces initial PIN 1234 -> forced rotation -> pinVersion bump -> admin/manager reset', async () => {
-  const pepper = 'unit-test-pepper';
+  const pepper = 'unit-test-pepper'.repeat(3);
   const initialCred = await buildInitialPsadCredential({
     institutionId: 'inst_a',
     staffId: 'ST001',
@@ -383,6 +403,9 @@ test('canActorResetStaffPsadPin enforces INSTITUTION_ADMIN institution-wide and 
 test('firestore.rules and firebase-blueprint.json lock down psadCredentials, publicReportSlugs, staff email, and attendanceDeclarations', () => {
   assert.match(rulesSource, /match \/publicReportSlugs\/\{reportSlug\}[\s\S]*?allow read, write: if false;/);
   assert.match(rulesSource, /match \/psadCredentials\/\{staffId\}[\s\S]*?allow read, write: if false;/);
+  assert.match(rulesSource, /match \/psadStaffEmailMappings\/\{mappingId\}[\s\S]*?allow read, write: if false;/);
+  assert.match(rulesSource, /match \/psadCredentialAudit\/\{auditId\}[\s\S]*?allow read, write: if false;/);
+  assert.match(rulesSource, /match \/psadLoginRateLimits\/\{bucketId\}[\s\S]*?allow read, write: if false;/);
   assert.match(rulesSource, /function isValidNormalizedEmail\(email\)/);
   assert.match(rulesSource, /match \/attendanceDeclarations\/\{recordId\}[\s\S]*?allow create, update, delete: if false;/);
 

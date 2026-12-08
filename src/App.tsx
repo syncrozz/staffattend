@@ -779,6 +779,11 @@ export default function App() {
     await attendanceEngine.renameEvent(activeInstitutionId, eventId, name);
   };
 
+  const handleResumeRenameEvent = async (eventId: string): Promise<void> => {
+    if (!activeInstitutionId || !canManageSessionEvent(eventId)) return;
+    await attendanceEngine.resumeEventRename(activeInstitutionId, eventId);
+  };
+
   const handleProcessScan = async (qrString: string, method: ScanMethod, eventId = activeEvent?.id): Promise<ScanResult> => {
     if (!activeInstitutionId || !isOperator || isLegacyViewer || !effectiveRole || effectiveRole === 'VIEWER') {
       return {
@@ -1030,6 +1035,7 @@ export default function App() {
               onCreateAndActivateEvent={handleCreateAndActivateEvent}
               onDeleteEvent={handleDeleteEvent}
               onRenameEvent={handleRenameEvent}
+              onResumeRenameEvent={handleResumeRenameEvent}
               onOpenEventReport={handleOpenEventReport}
               onOpenScanner={(eventId) => {
                 if (!isOperator) return;

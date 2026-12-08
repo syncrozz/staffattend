@@ -3,6 +3,7 @@ import {
   isStaffDepartmentEligibleForEvent
 } from './departmentManager.js';
 import { resolveInstitutionTimezone } from './eventDate.js';
+import { assertSessionOperationAvailable } from './sessionOperations.js';
 
 export const ATTENDANCE_MANAGEMENT_ACTIONS = Object.freeze([
   'MARK_PRESENT',
@@ -142,6 +143,11 @@ export function assertStaffEligibleForManualManagement({
   if (!eventData || eventData.institutionId !== institutionId) {
     throw createError(HttpsErrorCtor, 'not-found', 'Sesi tidak ditemui dalam institusi ini.');
   }
+
+  if (eventData.status === 'ARCHIVED') {
+    throw createError(HttpsErrorCtor, 'failed-precondition', 'Sesi arkib adalah baca sahaja.');
+  }
+  assertSessionOperationAvailable(eventData, HttpsErrorCtor);
 
   if (!staffData || staffData.institutionId !== institutionId) {
     throw createError(HttpsErrorCtor, 'not-found', 'Rekod staf tidak ditemui dalam institusi ini.');

@@ -518,11 +518,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     if (!activeModalCell || !canManageAttendanceRecords) return null;
     const colIndex = matrix.columns.findIndex((c) => c.event.id === activeModalCell.eventId);
     if (colIndex === -1) return null;
+    const col = matrix.columns[colIndex];
     const row = matrix.rows.find((r) => r.staff.id === activeModalCell.staffId);
     if (!row) return null;
     const cell = row.cells[colIndex];
-    if (!cell || !isCellManageable(cell.status)) return null;
-    const col = matrix.columns[colIndex];
+    if (!cell || col.event.status === 'ARCHIVED' || !isCellManageable(cell.status)) return null;
     return {
       staff: row.staff,
       event: col.event,
@@ -1758,7 +1758,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             const col = matrix.columns[cellIdx];
                             const meta = getStatusCellMeta(cell.status);
                             const effectiveRemark = (cell.remark || cell.record?.remark || '').trim();
-                            const canClickCell = canManageAttendanceRecords && isCellManageable(cell.status);
+                            const canClickCell = canManageAttendanceRecords && col.event.status !== 'ARCHIVED' && isCellManageable(cell.status);
                             const statusDetail =
                               cell.status === 'EXCUSED'
                                 ? `${meta.label}${effectiveRemark ? `: ${effectiveRemark}` : ''}`

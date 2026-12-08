@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { defineSecret } from 'firebase-functions/params';
 import { selectEligibleAudienceMembers } from './sessionAudience.js';
 import {
   ASSIGNABLE_INVITATION_ROLES,
@@ -23,9 +25,26 @@ import {
 } from './authGuard.js';
 import { canTransitionSessionStatus, normalizeSessionName } from './sessionLifecycle.js';
 import {
-  deleteEventReportSlugMapping,
   prepareSessionCloseReportSlugInTransaction
 } from './reportSlug.js';
+import {
+  assertSessionOperationAvailable,
+  executeDeleteSessionOperation,
+  executeResumeSessionNameOperation,
+  executeUpdateSessionNameOperation
+} from './sessionOperations.js';
+import { resolvePublicSessionReport } from './publicSessionReport.js';
+import {
+  activatePsadCredentialForVerifiedEmail,
+  assertRecentPsadActivationAuthTime,
+  assertVerifiedPsadActivationIdentity,
+  provisionPsadStaffCredential
+} from './psadProvisioning.js';
+import {
+  authenticatePsadPin,
+  changePsadStaffPin as executePsadPinChange
+} from './psadAuth.js';
+import { PSAD_PIN_PEPPER_SECRET_NAME } from './psadSecurity.js';
 import {
   buildSessionDraftDocument,
   normalizeEventCategory,
@@ -78,6 +97,8 @@ const db = getFirestore();
 const auth = getAuth();
 const REGION = 'asia-southeast1';
 const BATCH_LIMIT = 400;
+const PSAD_BACKFILL_PAGE_SIZE = 100;
+const psadPinPepper = defineSecret(PSAD_PIN_PEPPER_SECRET_NAME);
 const ACTIVATION_LOCK_TTL_MS = 15 * 60 * 1000;
 const validId = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -705,8 +726,12 @@ async function executeSetSessionStatus({
   await db.runTransaction(async (transaction) => {
     const eventSnapshot = await transaction.get(eventRef);
     if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
+    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
     const eventData = eventSnapshot.data();
-    assertCanManageExistingEvent(actor, uid, eventData);
+    assertSessionOperationAvailable(eventData, HttpsError);
+    if (eventData.status === 'ARCHIVED') {
+      throw new HttpsError('failed-precondition', 'Sesi arkib adalah baca sahaja.');
+    }
     const currentStatus = eventData?.status;
     if (!canTransitionSessionStatus(currentStatus, status)) {
       const message = status === 'CLOSED'
@@ -843,30 +868,39 @@ export const updateSessionName = onCall({ region: REGION }, async (request) => {
   }
   const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
-  const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
-  await db.runTransaction(async (transaction) => {
-    const eventSnapshot = await transaction.get(eventRef);
-    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
-    assertCanManageExistingEvent(actor, uid, eventSnapshot.data());
-    transaction.update(eventRef, {
-      name: cleanName,
-      updatedAt: FieldValue.serverTimestamp()
-    });
-    writeAudit(transaction, eventRef, uid, 'SESSION_RENAMED');
+  return executeUpdateSessionNameOperation({
+    db,
+    institutionId,
+    eventId,
+    name: cleanName,
+    actor,
+    actorUid: uid,
+    assertCanManageEvent: assertCanManageExistingEvent,
+    writeAudit,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    deleteField: () => FieldValue.delete(),
+    HttpsErrorCtor: HttpsError
   });
+});
 
-  const attendanceSnapshot = await db.collection(`institutions/${institutionId}/attendanceRecords`)
-    .where('eventId', '==', eventId)
-    .get();
-  for (let offset = 0; offset < attendanceSnapshot.docs.length; offset += BATCH_LIMIT) {
-    const batch = db.batch();
-    attendanceSnapshot.docs.slice(offset, offset + BATCH_LIMIT).forEach((document) => {
-      batch.update(document.ref, { eventName: cleanName });
-    });
-    await batch.commit();
+export const resumeSessionName = onCall({ region: REGION }, async (request) => {
+  const { uid, signInProvider } = requireSignedIn(request);
+  const { institutionId, eventId } = request.data || {};
+  if (typeof eventId !== 'string' || !validId.test(eventId)) {
+    throw new HttpsError('invalid-argument', 'Sesi tidak sah.');
   }
-
-  return { eventId, name: cleanName };
+  const actor = await requireSessionActor(uid, institutionId, signInProvider);
+  return executeResumeSessionNameOperation({
+    db,
+    institutionId,
+    eventId,
+    actor,
+    actorUid: uid,
+    assertCanManageEvent: assertCanManageExistingEvent,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    deleteField: () => FieldValue.delete(),
+    HttpsErrorCtor: HttpsError
+  });
 });
 
 export const manageAttendanceRecord = onCall(
@@ -967,56 +1001,18 @@ export const deleteSession = onCall({ region: REGION, timeoutSeconds: 540, memor
   const actor = await requireSessionActor(uid, institutionId, signInProvider);
 
   const eventRef = db.doc(`institutions/${institutionId}/events/${eventId}`);
-  const activationLockRef = eventRef.collection('_system').doc('activation');
-  let existingReportSlug = null;
-  await db.runTransaction(async (transaction) => {
-    const [eventSnapshot, activationLock] = await Promise.all([
-      transaction.get(eventRef),
-      transaction.get(activationLockRef)
-    ]);
-    if (!eventSnapshot.exists) throw new HttpsError('not-found', 'Sesi tidak ditemui.');
-    const eventData = eventSnapshot.data();
-    assertCanManageExistingEvent(actor, uid, eventData);
-    existingReportSlug = typeof eventData?.reportSlug === 'string' ? eventData.reportSlug.trim() : null;
-    const lockStartedAt = activationLock.data()?.startedAt;
-    if (
-      activationLock.exists &&
-      lockStartedAt instanceof Timestamp &&
-      Date.now() - lockStartedAt.toMillis() < ACTIVATION_LOCK_TTL_MS
-    ) {
-      throw new HttpsError('failed-precondition', 'Sesi sedang diaktifkan. Sila cuba padam semula sebentar lagi.');
-    }
-    transaction.update(eventRef, {
-      status: 'CLOSED',
-      closedAt: FieldValue.serverTimestamp(),
-      closedByUid: uid,
-      updatedAt: FieldValue.serverTimestamp()
-    });
-  });
-
-  const [attendanceSnapshot, remarksSnapshot] = await Promise.all([
-    db.collection(`institutions/${institutionId}/attendanceRecords`)
-      .where('eventId', '==', eventId)
-      .get(),
-    db.collection(`institutions/${institutionId}/attendanceRemarks`)
-      .where('eventId', '==', eventId)
-      .get()
-  ]);
-  const docsToDelete = [...attendanceSnapshot.docs, ...remarksSnapshot.docs];
-  for (let offset = 0; offset < docsToDelete.length; offset += BATCH_LIMIT) {
-    const batch = db.batch();
-    docsToDelete.slice(offset, offset + BATCH_LIMIT).forEach((document) => batch.delete(document.ref));
-    await batch.commit();
-  }
-  await deleteEventReportSlugMapping({
+  return executeDeleteSessionOperation({
     db,
     institutionId,
     eventId,
-    reportSlug: existingReportSlug
-  }).catch(() => {});
-  await db.recursiveDelete(eventRef);
-
-  return { eventId, deleted: true };
+    actor,
+    actorUid: uid,
+    assertCanManageEvent: assertCanManageExistingEvent,
+    activationLockRef: eventRef.collection('_system').doc('activation'),
+    activationLockTtlMs: ACTIVATION_LOCK_TTL_MS,
+    serverTimestamp: () => FieldValue.serverTimestamp(),
+    HttpsErrorCtor: HttpsError
+  });
 });
 
 async function requirePlatformOwner(uid, { email: tokenEmail, signInProvider }) {
@@ -2278,6 +2274,168 @@ export const getAuthorizedAttendanceReport = onCall({ region: REGION, invoker: '
     endDate,
     HttpsErrorCtor: HttpsError
   });
+});
+
+export const getPublicSessionReport = onCall({ region: REGION, invoker: 'public' }, async (request) => {
+  const slug = request.data?.slug;
+  if (typeof slug !== 'string') return { available: false };
+  return resolvePublicSessionReport({ db, slug });
+});
+
+// CSV staff writes remain authorized by the existing Firestore Rules. Credential
+// provisioning is exclusively server-side and runs from the committed staff row.
+export const provisionPsadCredentialOnStaffWrite = onDocumentWritten({
+  document: 'institutions/{institutionId}/staff/{staffId}',
+  region: REGION,
+  secrets: [psadPinPepper]
+}, async (event) => {
+  const { institutionId, staffId } = event.params;
+  try {
+    return await provisionPsadStaffCredential({
+      db,
+      institutionId,
+      staffId,
+      pepper: psadPinPepper.value()
+    });
+  } catch (error) {
+    // No email, PIN material, secret value, activation data or token is logged.
+    console.error('PSAD credential provisioning failed.', {
+      institutionId,
+      staffId,
+      errorCode: typeof error?.code === 'string' ? error.code : 'provisioning-failed'
+    });
+    throw error;
+  }
+});
+
+export const backfillPsadCredentials = onCall({
+  region: REGION,
+  timeoutSeconds: 540,
+  secrets: [psadPinPepper]
+}, async (request) => {
+  const actor = requireSignedIn(request);
+  const institutionId = request.data?.institutionId;
+  const cursor = request.data?.cursor || null;
+  const pageSize = request.data?.pageSize === undefined
+    ? PSAD_BACKFILL_PAGE_SIZE
+    : request.data.pageSize;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > PSAD_BACKFILL_PAGE_SIZE ||
+      (cursor !== null && (typeof cursor !== 'string' || !validId.test(cursor)))) {
+    throw new HttpsError('invalid-argument', 'Parameter backfill PSAD tidak sah.');
+  }
+  await requireInstitutionMemberAdmin(actor.uid, institutionId, actor);
+
+  let query = db.collection(`institutions/${institutionId}/staff`)
+    .orderBy(FieldPath.documentId())
+    .limit(pageSize);
+  if (cursor) query = query.startAfter(cursor);
+  const page = await query.get();
+  const summary = { processed: 0, provisioned: 0, alreadyProvisioned: 0, duplicates: 0, inactive: 0 };
+  for (const staffDocument of page.docs) {
+    summary.processed += 1;
+    try {
+      const result = await provisionPsadStaffCredential({
+        db,
+        institutionId,
+        staffId: staffDocument.id,
+        actorUid: actor.uid,
+        pepper: psadPinPepper.value()
+      });
+      if (result.status === 'PROVISIONED') summary.provisioned += 1;
+      else if (result.status === 'ALREADY_PROVISIONED') summary.alreadyProvisioned += 1;
+      else if (result.status === 'DUPLICATE') summary.duplicates += 1;
+      else summary.inactive += 1;
+    } catch {
+      throw new HttpsError('internal', 'Backfill credential PSAD gagal; ulang halaman yang sama dengan selamat.');
+    }
+  }
+  return {
+    ...summary,
+    cursor: page.docs.at(-1)?.id || cursor,
+    hasMore: page.size === pageSize
+  };
+});
+
+export const activatePsadStaffCredential = onCall({ region: REGION, invoker: 'public' }, async (request) => {
+  const uid = request.auth?.uid;
+  const token = request.auth?.token;
+  if (typeof uid !== 'string' || !validId.test(uid) || token?.email_verified !== true) {
+    throw new HttpsError('unauthenticated', 'Sahkan alamat emel institusi sebelum mengaktifkan akaun PSAD.');
+  }
+  const institutionId = request.data?.institutionId;
+  if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
+    throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
+  }
+  try {
+    assertRecentPsadActivationAuthTime(token.auth_time);
+    const userRecord = await auth.getUser(uid);
+    const email = assertVerifiedPsadActivationIdentity(userRecord, token.email);
+    const result = await activatePsadCredentialForVerifiedEmail({ db, institutionId, email, uid });
+    return { activated: true, mustChangePin: true, status: result.status };
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
+    if (error?.message?.includes('Recent Firebase authentication')) {
+      throw new HttpsError('unauthenticated', 'Log masuk semula selepas mengesahkan emel institusi.');
+    }
+    if (error?.message?.includes('verified email') || error?.message?.includes('approved')) {
+      throw new HttpsError('permission-denied', 'Akaun ini tidak sepadan dengan emel staf berdaftar.');
+    }
+    throw new HttpsError('failed-precondition', 'Pemetaan staf atau activation PSAD tidak tersedia.');
+  }
+});
+
+export const psadPinLogin = onCall({
+  region: REGION,
+  invoker: 'public',
+  secrets: [psadPinPepper],
+  maxInstances: 20
+}, async (request) => {
+  try {
+    return await authenticatePsadPin({
+      db,
+      auth,
+      institutionId: request.data?.institutionId,
+      email: request.data?.email,
+      pin: request.data?.pin,
+      ipAddress: request.rawRequest?.ip,
+      pepper: psadPinPepper.value()
+    });
+  } catch (error) {
+    if (error?.code === 'unauthenticated') {
+      throw new HttpsError('unauthenticated', 'Emel institusi atau PIN tidak sah.');
+    }
+    console.error('PSAD PIN authentication failed.', {
+      errorCode: typeof error?.code === 'string' ? error.code : 'authentication-failed'
+    });
+    throw new HttpsError('internal', 'Log masuk PSAD tidak dapat diproses. Sila cuba lagi.');
+  }
+});
+
+export const changePsadStaffPin = onCall({
+  region: REGION,
+  invoker: 'public',
+  secrets: [psadPinPepper],
+  maxInstances: 20
+}, async (request) => {
+  try {
+    return await executePsadPinChange({
+      db,
+      auth,
+      request,
+      currentPin: request.data?.currentPin,
+      newPin: request.data?.newPin,
+      pepper: psadPinPepper.value()
+    });
+  } catch (error) {
+    if (error?.code === 'unauthenticated' || error?.code === 'permission-denied' ||
+        error?.code === 'failed-precondition' || error?.code === 'invalid-argument') {
+      throw new HttpsError(error.code, error.message);
+    }
+    console.error('PSAD PIN change failed.', {
+      errorCode: typeof error?.code === 'string' ? error.code : 'pin-change-failed'
+    });
+    throw new HttpsError('internal', 'PIN PSAD tidak dapat dikemas kini. Sila cuba lagi.');
+  }
 });
 
 

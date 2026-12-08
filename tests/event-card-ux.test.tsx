@@ -202,6 +202,38 @@ test('Top-right three-dot menu consolidates all 5 required secondary actions wit
   assert.doesNotMatch(menuMarkup, /Reopen/);
 });
 
+test('closed and archived sessions expose their existing public link while archived sessions hide mutations', () => {
+  assert.match(eventMgmtSource, /Copy Public Report Link/);
+  assert.match(eventMgmtSource, /event\.reportSlug && \['CLOSED', 'ARCHIVED'\]\.includes\(event\.status\)/);
+  assert.match(eventMgmtSource, /Anyone with the link can view this report; share it responsibly/);
+  assert.match(eventMgmtSource, /canEditEvent && event\.status !== 'ARCHIVED'/);
+  assert.match(eventMgmtSource, /event\.status === 'ARCHIVED' \|\| isSubmitting/);
+});
+
+test('pending rename exposes a locked-target recovery action only to session managers', () => {
+  const pendingRename = makeEvent({
+    id: 'EV-RENAME-PENDING',
+    name: 'Stored target title',
+    status: 'CLOSED',
+    renameRecoveryAvailable: true
+  });
+  const authorizedMarkup = renderEventsView({
+    events: [pendingRename],
+    onResumeRenameEvent: async () => {}
+  });
+  const unauthorizedMarkup = renderEventsView({
+    events: [pendingRename],
+    isInstitutionAdmin: false,
+    isDepartmentManager: false,
+    onResumeRenameEvent: async () => {}
+  });
+
+  assert.match(authorizedMarkup, /Rename interrupted; the original target is locked\./);
+  assert.match(authorizedMarkup, /Resume interrupted rename/);
+  assert.doesNotMatch(authorizedMarkup, /Rename Event/);
+  assert.doesNotMatch(unauthorizedMarkup, /Resume interrupted rename|original target is locked/);
+});
+
 test('Department manager sees Activate Session primary action on their own department DRAFT event', () => {
   const ownDeptDraft = makeEvent({
     id: 'EV-DEPT-DRAFT-1',

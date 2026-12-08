@@ -15,7 +15,8 @@ import {
   Check,
   X,
   Play,
-  QrCode
+  QrCode,
+  Link2
 } from 'lucide-react';
 import { EventItem, EventStatus, AttendanceRecord, Staff } from '../types';
 import { groupEventsIntoActivityCards, normalizeActivityKey } from '../utils/activityGroups';
@@ -52,6 +53,7 @@ interface EventManagementViewProps {
     targetDepartments: string[] | null;
   }) => Promise<void>;
   onRenameEvent: (eventId: string, name: string) => Promise<void>;
+  onResumeRenameEvent?: (eventId: string) => Promise<void>;
   onDeleteEvent: (eventId: string) => Promise<void>;
   onOpenEventReport: (eventId: string) => void;
   onOpenScanner?: (eventId: string) => void;
@@ -75,6 +77,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   onCreateEvent,
   onCreateAndActivateEvent,
   onRenameEvent,
+  onResumeRenameEvent,
   onDeleteEvent,
   onOpenEventReport,
   onOpenScanner,
@@ -89,6 +92,9 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [renameInProgressEventId, setRenameInProgressEventId] = useState<string | null>(null);
+  const [renameStatus, setRenameStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (!openActionMenuId) return;
@@ -256,7 +262,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   };
 
   const handleDeleteEvent = async (event: EventItem, attendeeCount: number) => {
-    if (!canManageThisEvent(event) || isSubmitting) return;
+    if (!canManageThisEvent(event) || event.status === 'ARCHIVED' || isSubmitting) return;
     setOpenActionMenuId(null);
     const attendanceWarning = attendeeCount > 0
       ? ` ${attendeeCount} attendance ${attendeeCount === 1 ? 'record' : 'records'} will also be deleted.`
@@ -277,11 +283,43 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   };
 
   const handleStartRename = (event: EventItem) => {
-    if (!canManageThisEvent(event) || isSubmitting) return;
+    if (!canManageThisEvent(event) || event.status === 'ARCHIVED' || event.renameRecoveryAvailable || isSubmitting) return;
     setOpenActionMenuId(null);
     setCreateError(null);
+    setRenameStatus('Normal rename ready.');
     setEditingEventId(event.id);
     setEditingTitle(event.name);
+  };
+
+  const handleResumeRename = async (event: EventItem) => {
+    if (!canManageThisEvent(event) || !event.renameRecoveryAvailable || !onResumeRenameEvent || isSubmitting) return;
+    setOpenActionMenuId(null);
+    setCreateError(null);
+    setIsSubmitting(true);
+    setRenameInProgressEventId(event.id);
+    setRenameStatus('Rename in progress…');
+    try {
+      await onResumeRenameEvent(event.id);
+      setRenameStatus(`Rename completed: ${event.name}`);
+    } catch (error) {
+      setRenameStatus('Rename recovery did not finish. You can safely resume it again.');
+      setCreateError(error instanceof Error ? error.message : 'Failed to resume rename.');
+    } finally {
+      setRenameInProgressEventId(null);
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyReportLink = async (event: EventItem) => {
+    if (!event.reportSlug || !['CLOSED', 'ARCHIVED'].includes(event.status)) return;
+    const url = `${window.location.origin}/public-report/${encodeURIComponent(event.reportSlug)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyFeedback('Public report link copied. Anyone with the link can view this report; share it responsibly.');
+    } catch {
+      setCopyFeedback('Could not copy the report link. Please try again.');
+    }
+    window.setTimeout(() => setCopyFeedback(null), 5000);
   };
 
   const handleCancelRename = () => {
@@ -293,6 +331,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
   const handleSubmitRename = async (e: React.FormEvent, event: EventItem) => {
     e.preventDefault();
     if (!canManageThisEvent(event) || isSubmitting) return;
+    if (event.renameRecoveryAvailable) return;
     const trimmed = editingTitle.trim();
     if (!trimmed) return;
     if (trimmed === event.name.trim()) {
@@ -302,20 +341,27 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
     }
 
     setIsSubmitting(true);
+    setRenameInProgressEventId(event.id);
+    setRenameStatus('Rename in progress…');
     try {
       await onRenameEvent(event.id, trimmed);
       setEditingEventId(null);
       setEditingTitle('');
       setCreateError(null);
+      setRenameStatus(`Rename completed: ${trimmed}`);
     } catch (error) {
       setCreateError(error instanceof Error ? error.message : 'Failed to rename event.');
+      setRenameStatus('Rename did not finish. If a pending rename is shown, resume it to continue.');
     } finally {
+      setRenameInProgressEventId(null);
       setIsSubmitting(false);
     }
   };
 
   return (
     <div id="event-management-view" className="space-y-5">
+      {copyFeedback && <div role="status" className="rounded-xl border border-indigo-500/30 bg-indigo-950/40 px-4 py-3 text-xs text-indigo-100">{copyFeedback}</div>}
+      {renameStatus && <div role="status" className="rounded-xl border border-sky-500/30 bg-sky-950/30 px-4 py-3 text-xs text-sky-100">{renameStatus}</div>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 text-white">
         <div className="space-y-1">
@@ -512,6 +558,24 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                 <div className="space-y-3.5">
                   {/* A. Header: Event Title + Top-Right Three-Dot Menu + Session Count Badge */}
                   <div className="space-y-2">
+                    {canEditEvent && event.renameRecoveryAvailable && (
+                      <div className="rounded-lg border border-amber-500/30 bg-amber-950/30 px-3 py-2 space-y-2">
+                        <p role="status" className="text-xs text-amber-200">
+                          {renameInProgressEventId === event.id ? 'Rename in progress' : 'Rename interrupted; the original target is locked.'}
+                        </p>
+                        {onResumeRenameEvent && (
+                          <button
+                            type="button"
+                            disabled={isSubmitting}
+                            onClick={() => void handleResumeRename(event)}
+                            className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            {renameInProgressEventId === event.id ? 'Rename in progress' : 'Resume interrupted rename'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {canEditEvent && editingEventId === event.id ? (
                       <form
                         onSubmit={(e) => void handleSubmitRename(e, event)}
@@ -605,7 +669,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                 <span>View Session History</span>
                               </button>
 
-                              {canEditEvent && (
+                              {canEditEvent && event.status !== 'ARCHIVED' && !event.renameRecoveryAvailable && (
                                 <button
                                   type="button"
                                   role="menuitem"
@@ -616,6 +680,18 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                 >
                                   <Pencil className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                   <span>Rename Event</span>
+                                </button>
+                              )}
+
+                              {event.reportSlug && ['CLOSED', 'ARCHIVED'].includes(event.status) && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => void handleCopyReportLink(event)}
+                                  className="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors cursor-pointer"
+                                >
+                                  <Link2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  <span>Copy Public Report Link</span>
                                 </button>
                               )}
 
@@ -632,7 +708,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                                 </button>
                               )}
 
-                              {canEditEvent && (
+                              {canEditEvent && event.status !== 'ARCHIVED' && (
                                 <>
                                   <div className="my-1 border-t border-slate-800" role="separator" />
                                   <button
@@ -1148,7 +1224,7 @@ export const EventManagementView: React.FC<EventManagementViewProps> = ({
                   </button>
                 )}
 
-                {canManageSelected && (
+                {canManageSelected && selectedEventForDetail.status !== 'ARCHIVED' && (
                   <button
                     type="button"
                     disabled={isSubmitting}
