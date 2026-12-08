@@ -77,12 +77,21 @@ const staffId = 'ST001';
 const email = 'staff@example.org';
 const uid = 'uid_staff_1';
 const pepper = 'phase-two-test-pepper'.repeat(2);
+const institutionPath = `institutions/${institutionId}`;
 const staffPath = `institutions/${institutionId}/staff/${staffId}`;
 const credentialPath = `institutions/${institutionId}/psadCredentials/${staffId}`;
 
-async function createFixture({ status = 'ACTIVE', emailValue = email, pin = '1234', mustChangePin = true } = {}) {
+async function createFixture({
+  institutionStatus = 'ACTIVE',
+  status = 'ACTIVE',
+  emailValue = email,
+  mustChangePin = true
+} = {}) {
   const initial = await buildInitialPsadCredential({ institutionId, staffId, pepper });
-  return createMemoryFirestore({
+  const seed = {
+    ...(institutionStatus === null ? {} : {
+      [institutionPath]: { id: institutionId, name: 'Institusi A', code: 'INSTA', status: institutionStatus }
+    }),
     [staffPath]: { id: staffId, institutionId, email: emailValue, status, department: 'Akademik' },
     [credentialPath]: {
       ...initial,
@@ -92,7 +101,8 @@ async function createFixture({ status = 'ACTIVE', emailValue = email, pin = '123
       activatedAt: new Date('2026-12-08T00:00:00Z'),
       mustChangePin
     }
-  });
+  };
+  return createMemoryFirestore(seed);
 }
 
 function createAuthStub() {
@@ -228,4 +238,243 @@ test('inactive staff, pending email activation, missing pepper, and PIN reuse ca
   await assert.rejects(changePsadStaffPin({ db, auth, request, currentPin: '1234', newPin: '1234', pepper }), /1234/);
   await assert.rejects(changePsadStaffPin({ db, auth, request, currentPin: '0000', newPin: '7391', pepper }), /PIN semasa/i);
   await assert.rejects(authenticatePsadPin(loginArgs(db, auth, { pepper: undefined, ipAddress: '203.0.113.30' })), /PSAD_PIN_PEPPER/);
+});
+
+test('incorrect currentPin atomically increments failedAttempts, locks on 5/6 attempts, and blocks rotation even with correct currentPin', async () => {
+  const db = await createFixture();
+  const auth = createAuthStub();
+  await authenticatePsadPin(loginArgs(db, auth));
+  const request = { auth: { uid, token: { ...auth.issued[0].claims, firebase: { sign_in_provider: 'custom' } } } };
+  const t0 = Date.parse('2026-12-08T02:00:00Z');
+
+  // Spread attempts >60s apart so per-minute rate limit window expires and account lockout is specifically proven.
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    await assert.rejects(
+      changePsadStaffPin({
+        db, auth, request, currentPin: '9999', newPin: '7391', pepper,
+        now: new Date(t0 + attempt * 70 * 1000)
+      }),
+      (error) => error.code === 'permission-denied' && /PIN semasa/i.test(error.message)
+    );
+    assert.equal(db._store.get(credentialPath).failedAttempts, attempt);
+  }
+  const lockedCred = db._store.get(credentialPath);
+  assert.equal(lockedCred.failedAttempts, 5);
+  assert.ok(lockedCred.lockedUntil instanceof Date);
+  const originalPinHash = lockedCred.pinHash;
+
+  // 6th incorrect attempt while locked must reject without altering failedAttempts.
+  await assert.rejects(
+    changePsadStaffPin({
+      db, auth, request, currentPin: '9999', newPin: '7391', pepper,
+      now: new Date(t0 + 6 * 70 * 1000)
+    }),
+    (error) => error.code === 'permission-denied' && /dikunci/i.test(error.message)
+  );
+  assert.equal(db._store.get(credentialPath).failedAttempts, 5);
+
+  // Even the correct currentPin cannot rotate PIN while locked.
+  await assert.rejects(
+    changePsadStaffPin({
+      db, auth, request, currentPin: '1234', newPin: '7391', pepper,
+      now: new Date(t0 + 6 * 70 * 1000 + 1000)
+    }),
+    (error) => error.code === 'permission-denied' && /dikunci/i.test(error.message)
+  );
+  assert.equal(db._store.get(credentialPath).pinVersion, 1);
+  assert.equal(db._store.get(credentialPath).mustChangePin, true);
+  assert.equal(db._store.get(credentialPath).pinHash, originalPinHash);
+});
+
+test('concurrent incorrect currentPin attempts serialize into lockout without bypass', async () => {
+  const db = await createFixture();
+  const auth = createAuthStub();
+  await authenticatePsadPin(loginArgs(db, auth));
+  const request = { auth: { uid, token: { ...auth.issued[0].claims, firebase: { sign_in_provider: 'custom' } } } };
+  const now = new Date('2026-12-08T03:00:00Z');
+
+  const results = await Promise.allSettled(
+    Array.from({ length: 6 }, () =>
+      changePsadStaffPin({ db, auth, request, currentPin: '9999', newPin: '7391', pepper, now })
+    )
+  );
+  assert.ok(results.every((result) => result.status === 'rejected' && result.reason.code === 'permission-denied'));
+  const credential = db._store.get(credentialPath);
+  assert.equal(credential.failedAttempts, 5);
+  assert.ok(credential.lockedUntil instanceof Date);
+  assert.equal(credential.pinVersion, 1);
+});
+
+test('disabled, unverified, or mismatched Firebase account fails with generic error and preserves lockout counters', async () => {
+  const expiredLock = new Date('2026-12-08T00:30:00Z');
+  const loginTime = new Date('2026-12-08T01:00:00Z');
+
+  for (const variant of [
+    { email, emailVerified: true, disabled: true },
+    { email, emailVerified: false, disabled: false },
+    { email: 'other@example.org', emailVerified: true, disabled: false }
+  ]) {
+    const db = await createFixture();
+    db._store.set(credentialPath, {
+      ...db._store.get(credentialPath),
+      failedAttempts: 4,
+      lockedUntil: expiredLock
+    });
+    const auth = createAuthStub();
+    auth.getUser = async (tokenUid) => ({ uid: tokenUid, ...variant });
+
+    await assert.rejects(
+      authenticatePsadPin(loginArgs(db, auth, { now: loginTime })),
+      (error) => error.code === 'unauthenticated' && error.message === 'Emel institusi atau PIN tidak sah.'
+    );
+    assert.equal(auth.issued.length, 0);
+    const cred = db._store.get(credentialPath);
+    assert.equal(cred.failedAttempts, 4);
+    assert.equal(cred.lockedUntil.getTime(), expiredLock.getTime());
+  }
+});
+
+test('concurrent PIN change and login cannot bypass credential version checks', async () => {
+  const db = await createFixture();
+  const baseAuth = createAuthStub();
+  await authenticatePsadPin(loginArgs(db, baseAuth));
+  const v1Request = { auth: { uid, token: { ...baseAuth.issued[0].claims, firebase: { sign_in_provider: 'custom' } } } };
+
+  // Test 1: Parallel changePsadStaffPin calls — only one succeeds and increments pinVersion to 2.
+  const parallelChanges = await Promise.allSettled([
+    changePsadStaffPin({ db, auth: baseAuth, request: v1Request, currentPin: '1234', newPin: '7391', pepper }),
+    changePsadStaffPin({ db, auth: baseAuth, request: v1Request, currentPin: '1234', newPin: '8426', pepper })
+  ]);
+  const fulfilled = parallelChanges.filter((item) => item.status === 'fulfilled');
+  const rejected = parallelChanges.filter((item) => item.status === 'rejected');
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.code, 'unauthenticated');
+  assert.equal(db._store.get(credentialPath).pinVersion, 2);
+
+  // Test 2: Login paused after PIN verification rejects when PIN rotates concurrently before final transaction.
+  const db2 = await createFixture();
+  const auth2 = createAuthStub();
+  let releaseGetUser;
+  const pausedInAuth = new Promise((resolve) => { releaseGetUser = resolve; });
+  let signalPaused;
+  const reachedGetUser = new Promise((resolve) => { signalPaused = resolve; });
+  const slowLoginAuth = {
+    ...createAuthStub(),
+    async getUser(tokenUid) {
+      signalPaused();
+      await pausedInAuth;
+      return { uid: tokenUid, email, emailVerified: true, disabled: false };
+    }
+  };
+  const loginFirst = await authenticatePsadPin(loginArgs(db2, auth2));
+  const changeRequest = {
+    auth: {
+      uid,
+      token: {
+        psadSession: true,
+        institutionId,
+        staffId,
+        credentialVersion: loginFirst.credentialVersion,
+        mustChangePin: loginFirst.mustChangePin,
+        firebase: { sign_in_provider: 'custom' }
+      }
+    }
+  };
+  const concurrentLogin = authenticatePsadPin(loginArgs(db2, slowLoginAuth, { ipAddress: '203.0.113.55' }));
+  await reachedGetUser;
+  await changePsadStaffPin({ db: db2, auth: auth2, request: changeRequest, currentPin: '1234', newPin: '7391', pepper });
+  releaseGetUser();
+
+  await assert.rejects(
+    concurrentLogin,
+    (error) => error.code === 'unauthenticated' && error.message === 'Emel institusi atau PIN tidak sah.'
+  );
+  assert.equal(slowLoginAuth.issued.length, 0);
+  assert.equal(db2._store.get(credentialPath).pinVersion, 2);
+});
+
+test('suspended or missing institution blocks PIN login, session verification, and PIN change', async () => {
+  for (const institutionStatus of ['SUSPENDED', null]) {
+    const db = await createFixture({ institutionStatus, mustChangePin: false });
+    const auth = createAuthStub();
+    const request = {
+      auth: {
+        uid,
+        token: {
+          psadSession: true, institutionId, staffId, credentialVersion: 1, mustChangePin: false,
+          firebase: { sign_in_provider: 'custom' }
+        }
+      }
+    };
+    await assert.rejects(
+      authenticatePsadPin(loginArgs(db, auth)),
+      (error) => error.code === 'unauthenticated' && error.message === 'Emel institusi atau PIN tidak sah.'
+    );
+    await assert.rejects(
+      requirePsadStaffSession({ db, auth, request }),
+      (error) => error.code === 'unauthenticated' && /sesi PSAD tidak lagi sah/i.test(error.message)
+    );
+    await assert.rejects(
+      changePsadStaffPin({ db, auth, request, currentPin: '1234', newPin: '7391', pepper }),
+      (error) => error.code === 'unauthenticated' && /sesi PSAD tidak lagi sah/i.test(error.message)
+    );
+    assert.equal(auth.issued.length, 0);
+  }
+});
+
+test('missing or untrustworthy IP skips IP bucket instead of sharing unavailable bucket while keeping email rate limit and lockout', async () => {
+  const db = await createFixture();
+  const initial2 = await buildInitialPsadCredential({ institutionId, staffId: 'ST002', pepper });
+  const email2 = 'staff2@example.org';
+  db._store.set(`institutions/${institutionId}/staff/ST002`, {
+    id: 'ST002', institutionId, email: email2, status: 'ACTIVE', department: 'Akademik'
+  });
+  db._store.set(`institutions/${institutionId}/psadCredentials/ST002`, {
+    ...initial2,
+    emailDigest: createHash('sha256').update(email2).digest('hex'),
+    activationStatus: 'ACTIVE',
+    activatedUid: 'uid_staff_2',
+    activatedAt: new Date('2026-12-08T00:00:00Z'),
+    mustChangePin: true
+  });
+
+  const auth = {
+    issued: [],
+    async getUser(tokenUid) {
+      return {
+        uid: tokenUid,
+        email: tokenUid === 'uid_staff_2' ? email2 : email,
+        emailVerified: true,
+        disabled: false
+      };
+    },
+    async createCustomToken(tokenUid, claims) {
+      this.issued.push({ uid: tokenUid, claims: structuredClone(claims) });
+      return `custom-token-${this.issued.length}`;
+    }
+  };
+
+  for (const missingIp of [undefined, null, '', '   ', 'unavailable']) {
+    await assert.rejects(
+      authenticatePsadPin(loginArgs(db, auth, { pin: '9999', ipAddress: missingIp })),
+      (error) => error.code === 'unauthenticated' && error.message === 'Emel institusi atau PIN tidak sah.'
+    );
+  }
+
+  const ipBuckets = [...db._store.keys()].filter((path) => path.includes('/psadLoginRateLimits/ip_'));
+  assert.equal(ipBuckets.length, 0);
+  const emailBuckets = [...db._store.keys()].filter((path) => path.includes('/psadLoginRateLimits/email_'));
+  assert.equal(emailBuckets.length, 1);
+
+  // First staff email is now locked/rate-limited even with correct PIN and no IP.
+  await assert.rejects(
+    authenticatePsadPin(loginArgs(db, auth, { pin: '1234', ipAddress: undefined })),
+    (error) => error.code === 'unauthenticated' && error.message === 'Emel institusi atau PIN tidak sah.'
+  );
+
+  // Another staff member without an IP is unaffected and still logs in cleanly.
+  const otherLogin = await authenticatePsadPin(loginArgs(db, auth, { email: email2, pin: '1234', ipAddress: undefined }));
+  assert.equal(otherLogin.credentialVersion, 1);
+  assert.equal(auth.issued.length, 1);
 });

@@ -27,6 +27,23 @@ function sha256(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+function institutionPath(institutionId) {
+  return `institutions/${institutionId}`;
+}
+
+function isInstitutionDocActive(snapshot) {
+  return Boolean(snapshot?.exists && snapshot.data()?.status === 'ACTIVE');
+}
+
+function normalizeClientIp(ipAddress) {
+  if (typeof ipAddress !== 'string') return null;
+  const trimmed = ipAddress.trim();
+  if (!trimmed || trimmed.length > 128) return null;
+  const lowered = trimmed.toLowerCase();
+  if (lowered === 'unavailable' || lowered === 'unknown') return null;
+  return trimmed;
+}
+
 function staffPath(institutionId, staffId) {
   return `institutions/${institutionId}/staff/${staffId}`;
 }
@@ -112,14 +129,19 @@ function getPsadSessionClaims(request) {
 }
 
 async function readCurrentPsadSession(transaction, db, claims, { allowMustChangePin = false } = {}) {
+  const institutionRef = db.doc(institutionPath(claims.institutionId));
   const staffCollection = db.collection(staffCollectionPath(claims.institutionId));
   const staffRef = db.doc(staffPath(claims.institutionId, claims.staffId));
   const credentialRef = db.doc(credentialPath(claims.institutionId, claims.staffId));
-  const [allStaffSnapshot, staffDocument, credentialSnapshot] = await Promise.all([
+  const [institutionDocument, allStaffSnapshot, staffDocument, credentialSnapshot] = await Promise.all([
+    transaction.get(institutionRef),
     transaction.get(staffCollection),
     transaction.get(staffRef),
     transaction.get(credentialRef)
   ]);
+  if (!isInstitutionDocActive(institutionDocument)) {
+    throw psadError('unauthenticated', 'Sesi PSAD tidak lagi sah.');
+  }
   const credential = snapshotData(credentialSnapshot);
   let email;
   try { email = normalizePsadStaffEmail(staffDocument.data()?.email); } catch {
@@ -171,6 +193,14 @@ async function assertActivatedFirebaseAccount(auth, uid, registeredEmail) {
   }
 }
 
+async function verifyActivatedAccountOrGenericLoginError(auth, uid, registeredEmail) {
+  try {
+    await assertActivatedFirebaseAccount(auth, uid, registeredEmail);
+  } catch {
+    throw genericLoginError();
+  }
+}
+
 /**
  * Authenticates only by tenant + normalized registered email + PIN. Rate buckets
  * are transactionally reserved before scrypt work; the account lockout itself is
@@ -191,16 +221,22 @@ export async function authenticatePsadPin({
   try { email = normalizePsadStaffEmail(rawEmail); } catch { throw genericLoginError(); }
   if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) throw genericLoginError();
   const nowDate = now instanceof Date ? now : new Date(now);
-  const ip = typeof ipAddress === 'string' && ipAddress.trim() ? ipAddress.trim().slice(0, 128) : 'unavailable';
+  const ip = normalizeClientIp(ipAddress);
+  const institutionRef = db.doc(institutionPath(institutionId));
   const emailRateRef = rateLimitRef(db, institutionId, 'email', email);
-  const ipRateRef = rateLimitRef(db, institutionId, 'ip', ip);
+  const ipRateRef = ip ? rateLimitRef(db, institutionId, 'ip', ip) : null;
   const staffCollection = db.collection(staffCollectionPath(institutionId));
 
   const reservation = await db.runTransaction(async (transaction) => {
-    const staffSnapshot = await transaction.get(staffCollection);
-    const [emailRateSnapshot, ipRateSnapshot] = await Promise.all([
-      transaction.get(emailRateRef), transaction.get(ipRateRef)
+    const [institutionSnapshot, staffSnapshot, emailRateSnapshot, ipRateSnapshot] = await Promise.all([
+      transaction.get(institutionRef),
+      transaction.get(staffCollection),
+      transaction.get(emailRateRef),
+      ipRateRef ? transaction.get(ipRateRef) : Promise.resolve(null)
     ]);
+    if (!isInstitutionDocActive(institutionSnapshot)) {
+      return { status: 'INACTIVE_INSTITUTION' };
+    }
     const matches = activeEmailMatches(staffSnapshot, email);
     let staffId = null;
     let credentialRef = null;
@@ -224,11 +260,13 @@ export async function authenticatePsadPin({
       bucketType: 'EMAIL',
       ...buildRateWindowUpdate(emailRate, nowDate, 5)
     }, { merge: true });
-    transaction.set(ipRateRef, {
-      institutionId,
-      bucketType: 'IP',
-      ...buildRateWindowUpdate(ipRate, nowDate, IP_RATE_LIMIT)
-    }, { merge: true });
+    if (ipRateRef) {
+      transaction.set(ipRateRef, {
+        institutionId,
+        bucketType: 'IP',
+        ...buildRateWindowUpdate(ipRate, nowDate, IP_RATE_LIMIT)
+      }, { merge: true });
+    }
 
     if (matches.length !== 1 || !credential || credential.institutionId !== institutionId ||
         credential.staffId !== staffId || credential.emailDigest !== emailDigest(email) ||
@@ -248,8 +286,11 @@ export async function authenticatePsadPin({
   const pinMatches = await verifyPsadPin(pin, reservation.credential, { pepper });
   if (!pinMatches) {
     await db.runTransaction(async (transaction) => {
-      const currentSnapshot = await transaction.get(reservation.credentialRef);
-      if (!currentSnapshot.exists) return;
+      const [institutionSnapshot, currentSnapshot] = await Promise.all([
+        transaction.get(institutionRef),
+        transaction.get(reservation.credentialRef)
+      ]);
+      if (!isInstitutionDocActive(institutionSnapshot) || !currentSnapshot.exists) return;
       const current = currentSnapshot.data();
       if (current.pinVersion !== reservation.credential.pinVersion || current.pinHash !== reservation.credential.pinHash) return;
       if (evaluatePsadBruteForceState(current, { now: nowDate }).blocked) return;
@@ -258,32 +299,44 @@ export async function authenticatePsadPin({
     throw genericLoginError();
   }
 
+  // Validate Firebase account state before clearing failedAttempts/lockedUntil.
+  await verifyActivatedAccountOrGenericLoginError(auth, reservation.credential.activatedUid, email);
+
   const authenticated = await db.runTransaction(async (transaction) => {
-    const [allStaffSnapshot, staffDocument, currentCredentialSnapshot] = await Promise.all([
+    const [institutionSnapshot, allStaffSnapshot, staffDocument, currentCredentialSnapshot] = await Promise.all([
+      transaction.get(institutionRef),
       transaction.get(staffCollection),
       transaction.get(db.doc(staffPath(institutionId, reservation.staffId))),
       transaction.get(reservation.credentialRef)
     ]);
+    if (!isInstitutionDocActive(institutionSnapshot)) {
+      throw genericLoginError();
+    }
     const currentCredential = snapshotData(currentCredentialSnapshot);
     const staffMatches = activeEmailMatches(allStaffSnapshot, email);
     if (staffMatches.length !== 1 || staffMatches[0].id !== reservation.staffId ||
         !currentCredential || currentCredential.pinVersion !== reservation.credential.pinVersion ||
-        currentCredential.pinHash !== reservation.credential.pinHash) {
+        currentCredential.pinHash !== reservation.credential.pinHash ||
+        currentCredential.activatedUid !== reservation.credential.activatedUid ||
+        evaluatePsadBruteForceState(currentCredential, { now: nowDate }).blocked) {
       throw genericLoginError();
     }
-    checkCredentialIdentity({
-      staffDocument,
-      credential: currentCredential,
-      institutionId,
-      staffId: reservation.staffId,
-      uid: currentCredential.activatedUid,
-      email
-    });
+    try {
+      checkCredentialIdentity({
+        staffDocument,
+        credential: currentCredential,
+        institutionId,
+        staffId: reservation.staffId,
+        uid: currentCredential.activatedUid,
+        email
+      });
+    } catch {
+      throw genericLoginError();
+    }
     transaction.update(reservation.credentialRef, buildSuccessfulPinAuthUpdate({ now: nowDate }));
     return currentCredential;
   });
 
-  await assertActivatedFirebaseAccount(auth, authenticated.activatedUid, email);
   const customToken = await auth.createCustomToken(authenticated.activatedUid, tokenClaims({
     institutionId,
     staffId: reservation.staffId,
@@ -314,10 +367,14 @@ export async function changePsadStaffPin({
   now = new Date()
 }) {
   const claims = getPsadSessionClaims(request);
+  const nowDate = now instanceof Date ? now : new Date(now);
   const currentSession = await db.runTransaction((transaction) =>
     readCurrentPsadSession(transaction, db, claims, { allowMustChangePin: true })
   );
   await assertActivatedFirebaseAccount(auth, claims.uid, currentSession.email);
+  if (evaluatePsadBruteForceState(currentSession.credential, { now: nowDate }).blocked) {
+    throw psadError('permission-denied', 'Akaun dikunci sementara kerana terlalu banyak cubaan PIN gagal. Sila cuba lagi sebentar lagi.');
+  }
   if (typeof currentPin !== 'string' || typeof newPin !== 'string' || !/^\d{4}$/.test(currentPin) || !/^\d{4}$/.test(newPin)) {
     throw psadError('invalid-argument', 'PIN semasa dan PIN baharu mesti mengandungi empat digit.');
   }
@@ -328,9 +385,24 @@ export async function changePsadStaffPin({
   }
   if (currentPin === newPin) throw psadError('invalid-argument', 'PIN baharu mesti berbeza daripada PIN semasa.');
   if (!await verifyPsadPin(currentPin, currentSession.credential, { pepper })) {
+    let wasAlreadyBlocked = false;
+    await db.runTransaction(async (transaction) => {
+      const latest = await readCurrentPsadSession(transaction, db, claims, { allowMustChangePin: true });
+      if (latest.credential.pinHash !== currentSession.credential.pinHash ||
+          latest.credential.pinVersion !== currentSession.credential.pinVersion) {
+        throw psadError('unauthenticated', 'Sesi PSAD tidak lagi sah.');
+      }
+      if (evaluatePsadBruteForceState(latest.credential, { now: nowDate }).blocked) {
+        wasAlreadyBlocked = true;
+        return;
+      }
+      transaction.update(latest.credentialRef, buildFailedPinAttemptUpdate(latest.credential, { now: nowDate }));
+    });
+    if (wasAlreadyBlocked) {
+      throw psadError('permission-denied', 'Akaun dikunci sementara kerana terlalu banyak cubaan PIN gagal. Sila cuba lagi sebentar lagi.');
+    }
     throw psadError('permission-denied', 'PIN semasa tidak sah.');
   }
-  const nowDate = now instanceof Date ? now : new Date(now);
   const pinUpdate = await buildPinChangeCredentialUpdate({
     currentCredential: currentSession.credential,
     newPin,
@@ -344,6 +416,9 @@ export async function changePsadStaffPin({
     if (latest.credential.pinHash !== currentSession.credential.pinHash ||
         latest.credential.pinVersion !== currentSession.credential.pinVersion) {
       throw psadError('unauthenticated', 'Sesi PSAD tidak lagi sah.');
+    }
+    if (evaluatePsadBruteForceState(latest.credential, { now: nowDate }).blocked) {
+      throw psadError('permission-denied', 'Akaun dikunci sementara kerana terlalu banyak cubaan PIN gagal. Sila cuba lagi sebentar lagi.');
     }
     transaction.update(latest.credentialRef, pinUpdate);
     transaction.create(db.doc(auditPath(claims.institutionId)), {

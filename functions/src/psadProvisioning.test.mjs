@@ -171,6 +171,8 @@ test('concurrent provisioning serializes duplicate emails and never provisions e
 
 test('verified activation is tenant-scoped, single-use and idempotent only for the same Firebase UID', async () => {
   const db = createMemoryFirestore({
+    'institutions/inst_a': { id: 'inst_a', status: 'ACTIVE' },
+    'institutions/inst_b': { id: 'inst_b', status: 'ACTIVE' },
     'institutions/inst_a/staff/ST001': staff('ST001', 'inst_a', 'staff@example.org'),
     'institutions/inst_a/psadCredentials/ST001': {
       staffId: 'ST001', institutionId: 'inst_a',
@@ -188,4 +190,29 @@ test('verified activation is tenant-scoped, single-use and idempotent only for t
   await assert.rejects(activatePsadCredentialForVerifiedEmail({ ...activation, uid: 'uid_other' }), /already been activated/i);
   assert.equal(db._store.get('institutions/inst_a/psadCredentials/ST001').activatedUid, 'uid_staff_1');
   assert.equal(db._store.has('institutions/inst_b/psadCredentials/ST009'), false);
+});
+
+test('suspended or missing institution cannot activate PSAD credentials', async () => {
+  for (const status of ['SUSPENDED', null]) {
+    const db = createMemoryFirestore({
+      ...(status === null ? {} : { 'institutions/inst_a': { id: 'inst_a', status } }),
+      'institutions/inst_a/staff/ST001': staff('ST001', 'inst_a', 'staff@example.org'),
+      'institutions/inst_a/psadCredentials/ST001': {
+        staffId: 'ST001', institutionId: 'inst_a',
+        emailDigest: createHash('sha256').update('staff@example.org').digest('hex'),
+        activationStatus: 'PENDING_EMAIL_VERIFICATION', mustChangePin: true
+      }
+    });
+    await assert.rejects(
+      activatePsadCredentialForVerifiedEmail({
+        db, institutionId: 'inst_a', email: 'staff@example.org', uid: 'uid_staff_1',
+        now: new Date('2026-12-07T00:00:00Z')
+      }),
+      /unavailable or inactive/i
+    );
+    assert.equal(
+      db._store.get('institutions/inst_a/psadCredentials/ST001').activationStatus,
+      'PENDING_EMAIL_VERIFICATION'
+    );
+  }
 });

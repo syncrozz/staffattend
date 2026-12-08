@@ -243,8 +243,15 @@ export async function activatePsadCredentialForVerifiedEmail({
     throw new Error('Invalid PSAD activation context.');
   }
   return db.runTransaction(async (transaction) => {
+    const institutionRef = db.doc(`institutions/${institutionId}`);
     const staffCollection = db.collection(staffCollectionPath(institutionId));
-    const staffSnapshot = await transaction.get(staffCollection);
+    const [institutionSnapshot, staffSnapshot] = await Promise.all([
+      transaction.get(institutionRef),
+      transaction.get(staffCollection)
+    ]);
+    if (!institutionSnapshot?.exists || institutionSnapshot.data()?.status !== 'ACTIVE') {
+      throw new Error('Institution is unavailable or inactive.');
+    }
     const matches = matchingActiveStaff(staffSnapshot, normalizedEmail);
     if (matches.length !== 1) throw new Error('Registered staff mapping is unavailable or ambiguous.');
     const staffId = matches[0].id;
