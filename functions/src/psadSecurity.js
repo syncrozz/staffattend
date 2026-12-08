@@ -66,11 +66,15 @@ function deriveScryptAsync(secretInput, saltBuffer, params) {
 }
 
 function resolvePepper(explicitPepper) {
-  if (typeof explicitPepper === 'string') return explicitPepper;
-  if (typeof process !== 'undefined' && typeof process.env?.[PSAD_PIN_PEPPER_SECRET_NAME] === 'string') {
-    return process.env[PSAD_PIN_PEPPER_SECRET_NAME];
+  const pepper = typeof explicitPepper === 'string'
+    ? explicitPepper
+    : typeof process !== 'undefined'
+      ? process.env?.[PSAD_PIN_PEPPER_SECRET_NAME]
+      : undefined;
+  if (typeof pepper !== 'string' || pepper.trim().length < 32) {
+    throw new Error(`${PSAD_PIN_PEPPER_SECRET_NAME} must be configured with at least 32 characters.`);
   }
-  return '';
+  return pepper;
 }
 
 function composePinInput(pin, pepper) {

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { defineSecret } from 'firebase-functions/params';
 import { selectEligibleAudienceMembers } from './sessionAudience.js';
 import {
   ASSIGNABLE_INVITATION_ROLES,
@@ -32,6 +34,17 @@ import {
   executeUpdateSessionNameOperation
 } from './sessionOperations.js';
 import { resolvePublicSessionReport } from './publicSessionReport.js';
+import {
+  activatePsadCredentialForVerifiedEmail,
+  assertRecentPsadActivationAuthTime,
+  assertVerifiedPsadActivationIdentity,
+  provisionPsadStaffCredential
+} from './psadProvisioning.js';
+import {
+  authenticatePsadPin,
+  changePsadStaffPin as executePsadPinChange
+} from './psadAuth.js';
+import { PSAD_PIN_PEPPER_SECRET_NAME } from './psadSecurity.js';
 import {
   buildSessionDraftDocument,
   normalizeEventCategory,
@@ -84,6 +97,8 @@ const db = getFirestore();
 const auth = getAuth();
 const REGION = 'asia-southeast1';
 const BATCH_LIMIT = 400;
+const PSAD_BACKFILL_PAGE_SIZE = 100;
+const psadPinPepper = defineSecret(PSAD_PIN_PEPPER_SECRET_NAME);
 const ACTIVATION_LOCK_TTL_MS = 15 * 60 * 1000;
 const validId = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -2265,6 +2280,162 @@ export const getPublicSessionReport = onCall({ region: REGION, invoker: 'public'
   const slug = request.data?.slug;
   if (typeof slug !== 'string') return { available: false };
   return resolvePublicSessionReport({ db, slug });
+});
+
+// CSV staff writes remain authorized by the existing Firestore Rules. Credential
+// provisioning is exclusively server-side and runs from the committed staff row.
+export const provisionPsadCredentialOnStaffWrite = onDocumentWritten({
+  document: 'institutions/{institutionId}/staff/{staffId}',
+  region: REGION,
+  secrets: [psadPinPepper]
+}, async (event) => {
+  const { institutionId, staffId } = event.params;
+  try {
+    return await provisionPsadStaffCredential({
+      db,
+      institutionId,
+      staffId,
+      pepper: psadPinPepper.value()
+    });
+  } catch (error) {
+    // No email, PIN material, secret value, activation data or token is logged.
+    console.error('PSAD credential provisioning failed.', {
+      institutionId,
+      staffId,
+      errorCode: typeof error?.code === 'string' ? error.code : 'provisioning-failed'
+    });
+    throw error;
+  }
+});
+
+export const backfillPsadCredentials = onCall({
+  region: REGION,
+  timeoutSeconds: 540,
+  secrets: [psadPinPepper]
+}, async (request) => {
+  const actor = requireSignedIn(request);
+  const institutionId = request.data?.institutionId;
+  const cursor = request.data?.cursor || null;
+  const pageSize = request.data?.pageSize === undefined
+    ? PSAD_BACKFILL_PAGE_SIZE
+    : request.data.pageSize;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > PSAD_BACKFILL_PAGE_SIZE ||
+      (cursor !== null && (typeof cursor !== 'string' || !validId.test(cursor)))) {
+    throw new HttpsError('invalid-argument', 'Parameter backfill PSAD tidak sah.');
+  }
+  await requireInstitutionMemberAdmin(actor.uid, institutionId, actor);
+
+  let query = db.collection(`institutions/${institutionId}/staff`)
+    .orderBy(FieldPath.documentId())
+    .limit(pageSize);
+  if (cursor) query = query.startAfter(cursor);
+  const page = await query.get();
+  const summary = { processed: 0, provisioned: 0, alreadyProvisioned: 0, duplicates: 0, inactive: 0 };
+  for (const staffDocument of page.docs) {
+    summary.processed += 1;
+    try {
+      const result = await provisionPsadStaffCredential({
+        db,
+        institutionId,
+        staffId: staffDocument.id,
+        actorUid: actor.uid,
+        pepper: psadPinPepper.value()
+      });
+      if (result.status === 'PROVISIONED') summary.provisioned += 1;
+      else if (result.status === 'ALREADY_PROVISIONED') summary.alreadyProvisioned += 1;
+      else if (result.status === 'DUPLICATE') summary.duplicates += 1;
+      else summary.inactive += 1;
+    } catch {
+      throw new HttpsError('internal', 'Backfill credential PSAD gagal; ulang halaman yang sama dengan selamat.');
+    }
+  }
+  return {
+    ...summary,
+    cursor: page.docs.at(-1)?.id || cursor,
+    hasMore: page.size === pageSize
+  };
+});
+
+export const activatePsadStaffCredential = onCall({ region: REGION, invoker: 'public' }, async (request) => {
+  const uid = request.auth?.uid;
+  const token = request.auth?.token;
+  if (typeof uid !== 'string' || !validId.test(uid) || token?.email_verified !== true) {
+    throw new HttpsError('unauthenticated', 'Sahkan alamat emel institusi sebelum mengaktifkan akaun PSAD.');
+  }
+  const institutionId = request.data?.institutionId;
+  if (typeof institutionId !== 'string' || !validId.test(institutionId)) {
+    throw new HttpsError('invalid-argument', 'Konteks institusi tidak sah.');
+  }
+  try {
+    assertRecentPsadActivationAuthTime(token.auth_time);
+    const userRecord = await auth.getUser(uid);
+    const email = assertVerifiedPsadActivationIdentity(userRecord, token.email);
+    const result = await activatePsadCredentialForVerifiedEmail({ db, institutionId, email, uid });
+    return { activated: true, mustChangePin: true, status: result.status };
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
+    if (error?.message?.includes('Recent Firebase authentication')) {
+      throw new HttpsError('unauthenticated', 'Log masuk semula selepas mengesahkan emel institusi.');
+    }
+    if (error?.message?.includes('verified email') || error?.message?.includes('approved')) {
+      throw new HttpsError('permission-denied', 'Akaun ini tidak sepadan dengan emel staf berdaftar.');
+    }
+    throw new HttpsError('failed-precondition', 'Pemetaan staf atau activation PSAD tidak tersedia.');
+  }
+});
+
+export const psadPinLogin = onCall({
+  region: REGION,
+  invoker: 'public',
+  secrets: [psadPinPepper],
+  maxInstances: 20
+}, async (request) => {
+  try {
+    return await authenticatePsadPin({
+      db,
+      auth,
+      institutionId: request.data?.institutionId,
+      email: request.data?.email,
+      pin: request.data?.pin,
+      ipAddress: request.rawRequest?.ip,
+      pepper: psadPinPepper.value()
+    });
+  } catch (error) {
+    if (error?.code === 'unauthenticated') {
+      throw new HttpsError('unauthenticated', 'Emel institusi atau PIN tidak sah.');
+    }
+    console.error('PSAD PIN authentication failed.', {
+      errorCode: typeof error?.code === 'string' ? error.code : 'authentication-failed'
+    });
+    throw new HttpsError('internal', 'Log masuk PSAD tidak dapat diproses. Sila cuba lagi.');
+  }
+});
+
+export const changePsadStaffPin = onCall({
+  region: REGION,
+  invoker: 'public',
+  secrets: [psadPinPepper],
+  maxInstances: 20
+}, async (request) => {
+  try {
+    return await executePsadPinChange({
+      db,
+      auth,
+      request,
+      currentPin: request.data?.currentPin,
+      newPin: request.data?.newPin,
+      pepper: psadPinPepper.value()
+    });
+  } catch (error) {
+    if (error?.code === 'unauthenticated' || error?.code === 'permission-denied' ||
+        error?.code === 'failed-precondition' || error?.code === 'invalid-argument') {
+      throw new HttpsError(error.code, error.message);
+    }
+    console.error('PSAD PIN change failed.', {
+      errorCode: typeof error?.code === 'string' ? error.code : 'pin-change-failed'
+    });
+    throw new HttpsError('internal', 'PIN PSAD tidak dapat dikemas kini. Sila cuba lagi.');
+  }
 });
 
 

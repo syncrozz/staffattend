@@ -2116,14 +2116,23 @@ test('19. PSAD Phase 1 security rules: psadCredentials & publicReportSlugs deny-
   const adminDb = testEnv.authenticatedContext(INST_A_ADMIN_UID, googleAuth(INST_A_ADMIN_UID, 'admin.psad@inst.edu.my')).firestore();
   const deptMgrDb = testEnv.authenticatedContext(deptMgrUid, googleAuth(deptMgrUid, 'mgr.psad@inst.edu.my')).firestore();
   const operatorDb = testEnv.authenticatedContext(operatorUid, googleAuth(operatorUid, 'op.psad@inst.edu.my')).firestore();
+  const psadCustomTokenDb = testEnv.authenticatedContext('uid_psad_custom', providerAuth('uid_psad_custom', 'staff.psad@inst.edu.my', 'custom')).firestore();
 
-  // 1) psadCredentials and publicReportSlugs deny ALL client reads and writes (even admin and platform owner)
-  for (const ctxDb of [unauthDb, ownerDb, adminDb, deptMgrDb, operatorDb]) {
+  // 1) PSAD credentials, email uniqueness indexes, audit events, and public slugs deny ALL client reads and writes.
+  for (const ctxDb of [unauthDb, ownerDb, adminDb, deptMgrDb, operatorDb, psadCustomTokenDb]) {
     await assertFails(getDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadCredentials', 'ST001')));
     await assertFails(setDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadCredentials', 'ST002'), { staffId: 'ST002' }));
+    await assertFails(getDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadStaffEmailMappings', 'email_digest')));
+    await assertFails(setDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadStaffEmailMappings', 'email_digest'), { staffId: 'ST002' }));
+    await assertFails(getDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadCredentialAudit', 'audit_1')));
+    await assertFails(setDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadCredentialAudit', 'audit_2'), { action: 'CREDENTIAL_PROVISIONED' }));
+    await assertFails(getDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadLoginRateLimits', 'email_bucket')));
+    await assertFails(setDoc(doc(ctxDb, 'institutions', 'inst_psad', 'psadLoginRateLimits', 'email_bucket'), { rateLimitAttempts: 1 }));
     await assertFails(getDoc(doc(ctxDb, 'publicReportSlugs', 'psad_report_slug_0001')));
     await assertFails(setDoc(doc(ctxDb, 'publicReportSlugs', 'psad_report_slug_9999'), { eventId: 'EVT_1' }));
   }
+  await assertFails(getDoc(doc(psadCustomTokenDb, 'institutions', 'inst_psad')));
+  await assertFails(getDoc(doc(psadCustomTokenDb, 'institutions', 'inst_psad', 'attendanceDeclarations', 'EVT_1__ST_AKAD')));
 
   // 2) Staff writes enforce non-empty normalized lowercase valid email
   await assertFails(

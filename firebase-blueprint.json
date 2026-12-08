@@ -274,6 +274,10 @@
         "hashAlgorithm": { "type": "string", "enum": ["scrypt-v1"] },
         "pinVersion": { "type": "number" },
         "mustChangePin": { "type": "boolean" },
+        "emailDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "SHA-256 digest of the current normalized registered email; never the raw address" },
+        "activationStatus": { "type": "string", "enum": ["PENDING_EMAIL_VERIFICATION", "ACTIVE"] },
+        "activatedUid": { "type": ["string", "null"], "maxLength": 128 },
+        "activatedAt": { "type": ["string", "null"], "format": "date-time" },
         "failedAttempts": { "type": "number" },
         "lockedUntil": { "type": "string", "format": "date-time" },
         "lastFailedAt": { "type": "string", "format": "date-time" },
@@ -286,7 +290,47 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["staffId", "institutionId", "pinHash", "pinSalt", "hashAlgorithm", "pinVersion", "mustChangePin", "failedAttempts", "createdAt", "updatedAt"]
+      "required": ["staffId", "institutionId", "pinHash", "pinSalt", "hashAlgorithm", "pinVersion", "mustChangePin", "emailDigest", "activationStatus", "failedAttempts", "createdAt", "updatedAt"]
+    },
+    "PsadStaffEmailMapping": {
+      "title": "PSAD Staff Email Mapping",
+      "description": "Server-only normalized-email uniqueness marker; contains no raw email or credential material",
+      "type": "object",
+      "properties": {
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["UNIQUE", "DUPLICATE"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["institutionId", "status", "updatedAt"]
+    },
+    "PsadCredentialAudit": {
+      "title": "PSAD Credential Audit Event",
+      "description": "Server-only audit event; excludes email, PIN, hashes, tokens, salts and verification secrets",
+      "type": "object",
+      "properties": {
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "enum": ["CREDENTIAL_PROVISIONED", "CREDENTIAL_EMAIL_REBOUND", "CREDENTIAL_REVOKED", "CREDENTIAL_PROVISIONING_BLOCKED", "CREDENTIAL_ACTIVATED", "CREDENTIAL_PIN_CHANGED"] },
+        "reason": { "type": "string", "maxLength": 80 },
+        "actorType": { "type": "string", "enum": ["SYSTEM", "USER"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["institutionId", "staffId", "action", "reason", "actorType", "createdAt"]
+    },
+    "PsadLoginRateLimit": {
+      "title": "PSAD Login Rate Limit Bucket",
+      "description": "Server-only hashed email/IP throttle state; contains no raw email, IP address or PIN",
+      "type": "object",
+      "properties": {
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bucketType": { "type": "string", "enum": ["EMAIL", "IP"] },
+        "rateLimitWindowStart": { "type": "string", "format": "date-time" },
+        "rateLimitAttempts": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["institutionId", "bucketType", "rateLimitWindowStart", "rateLimitAttempts", "updatedAt"]
     },
     "PublicReportSlug": {
       "title": "Public Report Slug Mapping",
@@ -349,6 +393,18 @@
     "/institutions/{institutionId}/psadCredentials/{staffId}": {
       "schema": "PsadCredential",
       "description": "Server-only PSAD salted scrypt PIN credentials (deny-all for client reads and writes)"
+    },
+    "/institutions/{institutionId}/psadStaffEmailMappings/{emailDigest}": {
+      "schema": "PsadStaffEmailMapping",
+      "description": "Server-only unique registered-email mapping and duplicate fail-closed marker"
+    },
+    "/institutions/{institutionId}/psadCredentialAudit/{auditId}": {
+      "schema": "PsadCredentialAudit",
+      "description": "Server-only credential lifecycle audit events without secrets or raw email"
+    },
+    "/institutions/{institutionId}/psadLoginRateLimits/{bucketId}": {
+      "schema": "PsadLoginRateLimit",
+      "description": "Server-only hashed email/IP rate limits for PSAD PIN authentication"
     },
     "/institutions/{institutionId}/scannerDevices/{deviceId}": {
       "schema": "ScannerDevice",

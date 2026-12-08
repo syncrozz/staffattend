@@ -772,6 +772,19 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // PSAD email indexes and credential audit entries are server-only.
+      match /psadStaffEmailMappings/{mappingId} {
+        allow read, write: if false;
+      }
+
+      match /psadCredentialAudit/{auditId} {
+        allow read, write: if false;
+      }
+
+      match /psadLoginRateLimits/{bucketId} {
+        allow read, write: if false;
+      }
+
       // Post-Session Attendance Declarations (PSAD) — separate from attendanceRecords; server-written only
       // INSTITUTION_ADMIN: institution-wide read; DEPARTMENT_MANAGER: strictly managedDepartments read;
       // OPERATOR / VIEWER / unauthenticated: denied; all direct client writes denied.
